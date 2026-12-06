@@ -4,8 +4,7 @@ import { r2 } from './core.js';
 import { COUNTRIES, BHD_TO_USD } from '../data/standards.js';
 
 const VALIDITY_DAYS = 90;
-const SUPPLY_SHARE = 0.62;      // share of the installed plate rate attributable to supply + fabrication
-const IMPORT_ASSEMBLY = 0.06;   // extra site assembly for transported sections
+const pctTxt = (v) => `${r2(v * 100, 1)}%`;
 
 const METHOD_CATALOG = [
   {
@@ -84,6 +83,28 @@ export function buildProposal(ctx) {
   const country = COUNTRIES.find((c) => c.id === inp.country) || COUNTRIES[0];
   const fx = Number(boq.fx) || Number(inp.fx) || 0.00444;
 
+  // Price build-up factors. Every value below is editable from the Proposal tab
+  // and persisted with the project; the defaults are the estimating baseline.
+  const fact = (k, d, lo, hi) => {
+    const x = Number(inp[k]);
+    return Math.min(hi, Math.max(lo, Number.isFinite(x) ? x : d));
+  };
+  const supplyShare = fact('propSupplyShare', 0.62, 0.2, 0.95);
+  const appurtShare = fact('propAppurtShare', 0.90, 0, 1);
+  const engShare = fact('propEngShare', 0.50, 0, 1);
+  const mobShare = fact('propMobShare', 0.60, 0, 1);
+  const uplift = fact('propUplift', 0.05, 0, 0.5);
+  const fabKsa = fact('propFabKsa', 0.92, 0.3, 1.5);
+  const fabUae = fact('propFabUae', 0.90, 0.3, 1.5);
+  const fabInd = fact('propFabInd', 0.72, 0.3, 1.5);
+  const frKsa = fact('propFrKsa', 4200, 0, 1e6);
+  const frUae = fact('propFrUae', 5800, 0, 1e6);
+  const frInd = fact('propFrInd', 9500, 0, 1e6);
+  const dutyRate = fact('propDuty', 0.05, 0, 0.5);
+  const assemblyRate = fact('propAssembly', 0.06, 0, 0.5);
+  const threshold = fact('propThreshold', 0.05, 0, 0.5);
+  const scaleCap = fact('propScaleCap', 0.05, 0, 0.5);
+
   const group = (g) => boq.items.filter((i) => i.group === g).reduce((a, i) => a + i.amount, 0);
   const steelwork = group('Tank steelwork');
   const appurtValue = group('Appurtenances');
@@ -96,9 +117,31 @@ export function buildProposal(ctx) {
   const contingency = boq.contingency;
 
   // ---------------------------------------------------------------- options
-  const optA = (steelwork * SUPPLY_SHARE + (appurtValue + sealValue) * 0.9 + engineering * 0.5) * 1.05;
-  const optB = (boq.subtotal - civilCost - bundCost - systems + engineering + mobilisation * 0.6) * 1.05;
-  const optC = boq.subtotal + engineering + mobilisation + contingency;
+  const otherItems = Math.max(0, boq.subtotal - steelwork - appurtValue - sealValue - civilCost - bundCost - systems);
+  const aSteel = steelwork * supplyShare;
+  const aApp = (appurtValue + sealValue) * appurtShare;
+  const aEng = engineering * engShare;
+  const aBase = aSteel + aApp + aEng;
+  const bMob = mobilisation * mobShare;
+  const bBase = steelwork + appurtValue + sealValue + otherItems + engineering + bMob;
+  const cBase = boq.subtotal + engineering + mobilisation + contingency;
+  const optA = aBase * (1 + uplift);
+  const optB = bBase * (1 + uplift);
+  const optC = cBase;
+  const buildUp = {
+    rows: [
+      { label: 'Steelwork plates, rolling & fabrication', note: `${pctTxt(supplyShare)} of the installed plate rate`, A: aSteel, B: steelwork, C: steelwork },
+      { label: 'Appurtenances, seals & internals', note: `${pctTxt(appurtShare)} in supply-only`, A: aApp, B: appurtValue + sealValue, C: appurtValue + sealValue },
+      { label: 'Other BOQ items', note: 'testing, consumables and sundries in the BOQ', A: 0, B: otherItems, C: otherItems },
+      { label: 'Civil, bund, fire, CP & leak detection', note: 'turnkey only', A: 0, B: 0, C: civilCost + bundCost + systems },
+      { label: 'Engineering & documentation', note: `${pctTxt(engShare)} in supply-only`, A: aEng, B: engineering, C: engineering },
+      { label: 'Site mobilisation & craneage', note: `${pctTxt(mobShare)} in supply + erect`, A: 0, B: bMob, C: mobilisation },
+      { label: 'Contingency', note: 'turnkey only', A: 0, B: 0, C: contingency },
+    ].map((r) => ({ ...r, A: r2(r.A, 0), B: r2(r.B, 0), C: r2(r.C, 0) })),
+    subtotal: { A: r2(aBase, 0), B: r2(bBase, 0), C: r2(cBase, 0) },
+    uplift: { pct: r2(uplift * 100, 1), A: r2(optA - aBase, 0), B: r2(optB - bBase, 0), C: 0 },
+    totals: { A: r2(optA, 0), B: r2(optB, 0), C: r2(optC, 0) },
+  };
   const optionRows = [
     { id: 'A', name: 'Supply only (ex-works Bahrain)', amount: optA, note: 'Plates, appurtenances, structure; transport, erection, civil and systems by client.' },
     { id: 'B', name: 'Supply + erection (tank only)', amount: optB, note: 'Complete tank erected, tested and painted; civil, bund and systems excluded.' },
@@ -232,24 +275,29 @@ export function buildProposal(ctx) {
   };
 
   // --------------------------------------------------------------- sourcing
-  const localFab = steelwork * SUPPLY_SHARE;
-  const common = steelwork * (1 - SUPPLY_SHARE) + appurtValue + sealValue;
+  const localFab = steelwork * supplyShare;
+  const common = steelwork * (1 - supplyShare) + appurtValue + sealValue;
   const sources = [
-    { id: 'bh', name: 'Bahrain — local fabrication', country: 'Bahrain', mode: 'Road within Bahrain', fabFactor: 1.0, freight: 0, duty: 0, lead: 0, imported: false, extra: 0, note: 'Baseline. Local shop rolling, short delivery, easiest inspection and no customs.' },
-    { id: 'ksa', name: 'Saudi Arabia — Dammam / Jubail', country: 'KSA', mode: 'Road via King Fahd Causeway', fabFactor: 0.92, freight: 4200, duty: 0, lead: 3, imported: true, extra: 0, note: 'GCC goods in free circulation — no customs duty. Road permits for wide loads.' },
-    { id: 'uae', name: 'UAE — Jebel Ali / Sharjah', country: 'UAE', mode: 'Sea freight to Khalifa Bin Salman', fabFactor: 0.9, freight: 5800, duty: 0, lead: 4, imported: true, extra: 0, note: 'GCC duty-free, 2–3 days sailing, well-established heavy fabrication yards.' },
-    { id: 'ind', name: 'India — Mundra / Chennai', country: 'India', mode: 'Sea freight, break-bulk', fabFactor: 0.72, freight: 9500, duty: 0.05, lead: 10, imported: true, extra: 0, note: 'Lowest fabrication cost, but 5% customs duty, longer voyage and mandatory TPI before shipment.' },
-    { id: 'onsite', name: 'On-site fabrication in Bahrain (mobile rolling line)', country: 'Bahrain', mode: 'Site workshop', fabFactor: 1.06, freight: 0, duty: 0, lead: 2, imported: false, extra: ROLLING.mobilisation + 900000, note: 'Rolling machine and workshop mobilised to site; avoids all transport limits and large crane lifts of fabricated sections.' },
+    { id: 'bh', short: 'Bahrain', name: 'Bahrain — local fabrication', country: 'Bahrain', mode: 'Road within Bahrain', fabFactor: 1.0, freight: 0, duty: 0, lead: 0, imported: false, extra: 0, note: 'Baseline. Local shop rolling, short delivery, easiest inspection and no customs.' },
+    { id: 'ksa', short: 'KSA', name: 'Saudi Arabia — Dammam / Jubail', country: 'KSA', mode: 'Road via King Fahd Causeway', fabFactor: fabKsa, freight: frKsa, duty: 0, lead: 3, imported: true, extra: 0, note: 'GCC goods in free circulation — no customs duty. Road permits for wide loads.' },
+    { id: 'uae', short: 'UAE', name: 'UAE — Jebel Ali / Sharjah', country: 'UAE', mode: 'Sea freight to Khalifa Bin Salman', fabFactor: fabUae, freight: frUae, duty: 0, lead: 4, imported: true, extra: 0, note: 'GCC duty-free, 2–3 days sailing, well-established heavy fabrication yards.' },
+    { id: 'ind', short: 'India', name: 'India — Mundra / Chennai', country: 'India', mode: 'Sea freight, break-bulk', fabFactor: fabInd, freight: frInd, duty: dutyRate, lead: 10, imported: true, extra: 0, note: `Lowest fabrication cost, but ${pctTxt(dutyRate)} customs duty, longer voyage and mandatory TPI before shipment.` },
+    { id: 'onsite', short: 'On-site BH', name: 'On-site fabrication in Bahrain (mobile rolling line)', country: 'Bahrain', mode: 'Site workshop', fabFactor: 1.06, freight: 0, duty: 0, lead: 2, imported: false, extra: ROLLING.mobilisation + 900000, note: 'Rolling machine and workshop mobilised to site; avoids all transport limits and large crane lifts of fabricated sections.' },
   ];
-  const scale = Math.min(0.05, tonnes / 20000);   // larger packages attract better shop and freight rates
+  const scale = Math.min(scaleCap, tonnes / 20000);   // larger packages attract better shop and freight rates
   const sourcing = sources.map((s) => {
     const factor = s.imported ? Math.max(0.65, s.fabFactor - scale) : s.fabFactor;
     const fab = localFab * factor;
-    const freight = tonnes * s.freight;
-    const duty = (fab + freight) * s.duty;
-    const assembly = s.imported ? localFab * IMPORT_ASSEMBLY : 0;
-    const amount = fab + common + freight + duty + s.extra + assembly;
-    return { ...s, fabFactor: r2(factor, 3), amount: r2(amount, 0), delta: r2(amount - (localFab + common), 0), leadTotal: schedule.projectWeeks + s.lead };
+    const freightCost = tonnes * s.freight;
+    const dutyCost = (fab + freightCost) * s.duty;
+    const assemblyCost = s.imported ? localFab * assemblyRate : 0;
+    const amount = fab + common + freightCost + dutyCost + s.extra + assemblyCost;
+    return {
+      ...s, fabFactor: r2(factor, 3), fab: r2(fab, 0), common: r2(common, 0),
+      freightCost: r2(freightCost, 0), dutyCost: r2(dutyCost, 0), assemblyCost: r2(assemblyCost, 0),
+      extraCost: r2(s.extra, 0), amount: r2(amount, 0), delta: r2(amount - (localFab + common), 0),
+      leadTotal: schedule.projectWeeks + s.lead,
+    };
   });
   const best = sourcing.reduce((a, b) => (b.amount < a.amount ? b : a), sourcing[0]);
   const local = sourcing[0];
@@ -259,9 +307,9 @@ export function buildProposal(ctx) {
   let recommendWhy = '';
   if (best.id === 'bh') {
     recommendWhy = `Local fabrication in Bahrain is the lowest-cost route at ${r2(tonnes, 0)} t — imported plate savings are absorbed by freight, duty and re-assembly.`;
-  } else if (savingPct < 0.05) {
+  } else if (savingPct < threshold) {
     recommended = local;
-    recommendWhy = `${best.name} is marginally cheaper (${r2(savingPct * 100, 1)}%), but the saving does not cover customs duty, mandatory pre-shipment inspection and the ${best.lead}-week longer lead time. Local fabrication is recommended.`;
+    recommendWhy = `${best.name} is ${r2(savingPct * 100, 1)}% cheaper, below the ${pctTxt(threshold)} minimum saving set for imports — duty, pre-shipment inspection and the ${best.lead}-week longer lead time absorb the difference. Local fabrication is recommended.`;
   } else {
     recommendWhy = `${best.name} lands about ${r2(savingPct * 100, 1)}% below local fabrication at ${r2(tonnes, 0)} t. Recommended subject to a ${best.lead}-week longer lead time, pre-shipment TPI and firm freight quotes.`;
   }
@@ -342,6 +390,22 @@ export function buildProposal(ctx) {
       recommendation: recommendSource,
       rolling,
       crane: lifts,
+    },
+    buildUp,
+    priceBasis: {
+      supplyShare: r2(supplyShare * 100, 1),
+      appurtShare: r2(appurtShare * 100, 1),
+      engShare: r2(engShare * 100, 1),
+      mobShare: r2(mobShare * 100, 1),
+      uplift: r2(uplift * 100, 1),
+      importAssembly: r2(assemblyRate * 100, 1),
+      duty: r2(dutyRate * 100, 1),
+      threshold: r2(threshold * 100, 1),
+      scaleCap: r2(scaleCap * 100, 1),
+      scale: r2(scale * 100, 2),
+      fabFloor: 65,
+      freight: { ksa: r2(frKsa, 0), uae: r2(frUae, 0), ind: r2(frInd, 0) },
+      fab: { ksa: r2(fabKsa * 100, 0), uae: r2(fabUae * 100, 0), ind: r2(fabInd * 100, 0) },
     },
     attachments,
     attachmentGroups,

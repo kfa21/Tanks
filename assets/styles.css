@@ -173,6 +173,12 @@ body.side-hidden .sidebar { display: none; }
 .field.check { flex-direction: row; align-items: center; gap: 8px; font-size: 12px; color: #cbd5e1; }
 .field.check input { accent-color: var(--accent); }
 
+/* proposal assumption editor — light inputs inside a card */
+.assump-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 0 14px; margin-bottom: 12px; }
+.assump-grid .field > span { color: #475569; }
+.assump-grid .field input[type="number"] { background: #fff; border: 1px solid var(--line-2); color: var(--ink); }
+.assump-grid .field input[type="number"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(245, 158, 11, .18); }
+
 .hint { font-size: 10.5px; color: #64748b; line-height: 1.45; margin: 4px 0 0; }
 .link {
   background: none; border: none; padding: 0; margin-top: 2px;

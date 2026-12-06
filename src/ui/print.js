@@ -193,7 +193,13 @@ export function proposalHTML(d) {
   const options = `<h2>1. Commercial options</h2>${ptbl(['Option', 'Scope', 'Basis', `Price (${esc(p.currency)})`],
     p.options.map((o) => [`<b>${o.id}</b>`, esc(o.name), esc(o.note), `<b>${M(o.amount)}</b>`]))}
     <p class="note">Budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the invoice. Option C is the full scope described below.</p>
-    <h3>Payment milestones</h3>${ptbl(['Milestone', 'Share', 'Trigger'], p.payment.map((m) => [esc(m.milestone), `${m.pct}%`, esc(m.trigger)]))}`;
+    <h3>Payment milestones</h3>${ptbl(['Milestone', 'Share', 'Trigger'], p.payment.map((m) => [esc(m.milestone), `${m.pct}%`, esc(m.trigger)]))}
+    <h3>Price build-up</h3>${ptbl(['Cost element', 'A · Supply only', 'B · Supply + erect', 'C · Turnkey'],
+      [...p.buildUp.rows.map((r) => [esc(r.label), r.A ? M(r.A) : '—', r.B ? M(r.B) : '—', r.C ? M(r.C) : '—']),
+        ['Subtotal', M(p.buildUp.subtotal.A), M(p.buildUp.subtotal.B), M(p.buildUp.subtotal.C)],
+        [`Commercial uplift ${p.buildUp.uplift.pct}%`, M(p.buildUp.uplift.A), M(p.buildUp.uplift.B), '—'],
+        ['<b>Quoted price (ex-VAT)</b>', `<b>${M(p.buildUp.totals.A)}</b>`, `<b>${M(p.buildUp.totals.B)}</b>`, `<b>${M(p.buildUp.totals.C)}</b>`]])}
+    <p class="note">The splits behind this build-up are estimating assumptions (see the cost basis table). Adjust them to firm shop and subcontract quotes before issue.</p>`;
 
   const technical = `<h2>2. Technical scope</h2>${ptbl(['Discipline', 'Scope of work', 'Deliverables'],
     p.technicalScope.map((s) => [esc(s.area), esc(s.scope), esc(s.deliverable)]))}`;
@@ -226,7 +232,20 @@ export function proposalHTML(d) {
     ['Option', 'Transport', `Landed cost (${esc(p.currency)})`, 'Δ vs local', 'Lead time', 'Comment'],
     p.sourcing.options.map((s) => [esc(s.name), esc(s.mode), M(s.amount), s.delta === 0 ? 'baseline' : `${s.delta > 0 ? '+' : '−'}${M(Math.abs(s.delta))}`, `${s.leadTotal} w`, esc(s.note)]),
   )}<p><b>Recommendation:</b> ${esc(p.sourcing.recommendation.text)}</p>
-  <p class="note">Freight on ${n1(p.tank.tonnes)} t of steel; 5% customs duty applies to non-GCC origin only. VAT excluded. Add 2–3% for marine insurance and port handling on sea freight.</p>
+  <p class="note">Freight on ${n1(p.tank.tonnes)} t of steel; ${p.priceBasis.duty}% customs duty applies to non-GCC origin only. VAT excluded. Add 2–3% for marine insurance and port handling on sea freight.</p>
+  <h3>Cost basis used</h3>${ptbl(['Assumption', 'Value'], [
+    ['Supply &amp; fabrication share of installed steelwork', `${p.priceBasis.supplyShare}%`],
+    ['Appurtenances &amp; seals in supply-only', `${p.priceBasis.appurtShare}%`],
+    ['Engineering fee in supply-only', `${p.priceBasis.engShare}%`],
+    ['Mobilisation in supply + erection', `${p.priceBasis.mobShare}%`],
+    ['Commercial uplift on options A and B', `${p.priceBasis.uplift}%`],
+    ['Import re-assembly allowance', `${p.priceBasis.importAssembly}% of local fabrication`],
+    ['Customs duty — non-GCC origin', `${p.priceBasis.duty}%`],
+    ['Minimum saving to recommend an import', `${p.priceBasis.threshold}%`],
+    ['Volume discount cap', `${p.priceBasis.scaleCap}% (${p.priceBasis.scale}% applied at this tonnage)`],
+    ['Fabrication index KSA / UAE / India', `${p.priceBasis.fab.ksa}% / ${p.priceBasis.fab.uae}% / ${p.priceBasis.fab.ind}% of Bahrain`],
+    ['Freight KSA / UAE / India', `${M(p.priceBasis.freight.ksa)} / ${M(p.priceBasis.freight.uae)} / ${M(p.priceBasis.freight.ind)} per tonne`],
+  ])}
   <h3>On-site rolling machine</h3>${ptbl(['Parameter', 'Value'], [
     ['Required', p.sourcing.rolling.needed ? 'Yes' : 'No — shop rolling'],
     ['Machine', esc(p.sourcing.rolling.spec)],

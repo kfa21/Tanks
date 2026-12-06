@@ -57,5 +57,24 @@ console.log(`best D=${opt.best.D} H=${opt.best.H} ratio=${opt.best.ratio} pw=${o
 console.log(`savings vs current design: ${opt.savings.toLocaleString()} (${opt.savingsPct}%)`);
 if (!opt.best || !(opt.best.cost > 0)) { console.log('  FAIL optimiser returned nothing'); failed++; }
 
+// Proposal price build-up and editable assumption knobs
+const pb = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr' });
+const pAdj = computeDesign({
+  ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr',
+  propSupplyShare: 0.5, propFrInd: 12000, propThreshold: 0.01, propDuty: 0.1, propUplift: 0.08,
+});
+const bu = pb.proposal.buildUp;
+const priceOf = (p, id) => p.options.find((o) => o.id === id).amount;
+const totalsOK = ['A', 'B', 'C'].every((id) => Math.abs(bu.subtotal[id] + bu.uplift[id] - priceOf(pb.proposal, id)) < 2);
+const lineSumOK = ['A', 'B', 'C'].every((id) => Math.abs(bu.rows.reduce((a, r) => a + r[id], 0) - bu.subtotal[id]) < 5);
+const supplyOnlyDropped = priceOf(pAdj.proposal, 'A') < priceOf(pb.proposal, 'A');
+const indiaFreightRaised = pAdj.proposal.sourcing.options.find((s) => s.id === 'ind').freightCost > pb.proposal.sourcing.options.find((s) => s.id === 'ind').freightCost;
+const basisOK = pAdj.proposal.priceBasis.supplyShare === 50 && pAdj.proposal.priceBasis.duty === 10 && pAdj.proposal.sourcing.options.find((s) => s.id === 'ind').dutyCost > 0;
+console.log(`\nproposal knobs: supply-only ${Math.round(priceOf(pb.proposal, 'A') * pb.boq.fx).toLocaleString()} -> ${Math.round(priceOf(pAdj.proposal, 'A') * pAdj.boq.fx).toLocaleString()} ${pb.boq.currency}`);
+console.log(`build-up: subtotal+uplift ${totalsOK ? 'OK' : 'FAIL'}  lines sum ${lineSumOK ? 'OK' : 'FAIL'}  knobs applied ${supplyOnlyDropped && indiaFreightRaised && basisOK ? 'OK' : 'FAIL'}`);
+if (!totalsOK) { console.log('  FAIL build-up subtotal does not match option price'); failed++; }
+if (!lineSumOK) { console.log('  FAIL build-up lines do not sum to subtotal'); failed++; }
+if (!(supplyOnlyDropped && indiaFreightRaised && basisOK)) { console.log('  FAIL assumption knobs not applied'); failed++; }
+
 console.log(failed ? `\n${failed} FAILURES` : '\nALL ENGINE CHECKS PASSED');
 process.exit(failed ? 1 : 0);

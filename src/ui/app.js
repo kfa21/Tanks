@@ -223,10 +223,15 @@ function toast(msg, kind = '') {
 }
 
 function setField(name, el) {
+  const contentEl = document.querySelector('.content');
+  const scrollTop = contentEl ? contentEl.scrollTop : 0;
   const isCheck = el.type === 'checkbox';
   let v = isCheck ? el.checked : el.value;
   if (!isCheck && el.type !== 'text' && el.type !== 'date' && el.tagName !== 'SELECT') {
     v = v === '' ? 0 : Number(v);
+  }
+  if (!isCheck && el.dataset && el.dataset.scale) {
+    v = Number(v) * Number(el.dataset.scale);
   }
   if (name === 'taxPctDisplay') {
     state.input.taxPct = Math.max(0, Number(v) / 100);
@@ -258,6 +263,7 @@ function setField(name, el) {
     state.input[name] = v;
   }
   recompute();
+  if (contentEl) contentEl.scrollTop = scrollTop;
 }
 
 function renderProjectSelect() {

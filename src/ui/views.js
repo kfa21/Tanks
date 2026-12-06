@@ -128,6 +128,17 @@ function proposalTab(d) {
   const src = p.sourcing;
   const c = p.construction;
   const mx = (v) => (v === '●' ? '<span class="mx y">●</span>' : v === '○' ? '<span class="mx s">○</span>' : '<span class="mx n">—</span>');
+  const basis = p.priceBasis;
+  const bu = p.buildUp;
+  const F = d.boq.fx || 1;
+  const curSym = (SYM[p.currency] || p.currency + ' ').trim();
+  const propIn = (label, name, shown, opts = {}) => {
+    const scale = opts.scale === undefined ? 1 : opts.scale;
+    const ds = scale !== 1 ? ` data-scale="${scale}"` : '';
+    const val = Number.isFinite(Number(shown)) ? Math.round(Number(shown) * 1000) / 1000 : '';
+    return `<label class="field"><span>${label}</span><input type="number" data-field="${name}"${ds} value="${val}" step="${opts.step || 'any'}"${opts.min !== undefined ? ` min="${opts.min}"` : ''}${opts.max !== undefined ? ` max="${opts.max}"` : ''}></label>`;
+  };
+  const money = (v) => (Math.abs(Number(v) || 0) < 0.5 ? '<span class="muted">—</span>' : M(v));
 
   const optionRows = p.options.map((o) => [
     `<strong>${o.id}</strong>`, esc(o.name), `<span class="muted">${esc(o.note)}</span>`,
@@ -151,6 +162,29 @@ function proposalTab(d) {
     s.id === src.recommendedId ? badge(true, 'Recommended') : s.id === src.bestId ? '<span class="muted">lowest cost</span>' : '',
     `<span class="muted">${esc(s.note)}</span>`,
   ]);
+
+  const buRows = bu.rows.map((r) => [esc(r.label), `<span class="muted small">${esc(r.note)}</span>`, money(r.A), money(r.B), money(r.C)]);
+  buRows.push(['<strong>Subtotal</strong>', '', `<strong>${M(bu.subtotal.A)}</strong>`, `<strong>${M(bu.subtotal.B)}</strong>`, `<strong>${M(bu.subtotal.C)}</strong>`]);
+  buRows.push([`Commercial uplift ${bu.uplift.pct}%`, '<span class="muted small">options A and B only</span>', money(bu.uplift.A), money(bu.uplift.B), '<span class="muted">—</span>']);
+  buRows.push(['<strong>Quoted price (ex-VAT)</strong>', '', `<strong>${M(bu.totals.A)}</strong>`, `<strong>${M(bu.totals.B)}</strong>`, `<strong>${M(bu.totals.C)}</strong>`]);
+
+  const srcCell = (s, key, opts = {}) => {
+    if (key === 'fabFactor') return `${Math.round(s.fabFactor * 100)}%`;
+    const v = s[key];
+    if (opts.dashZero && !v) return '<span class="muted">—</span>';
+    return M(v);
+  };
+  const srcBuildRows = [
+    ['Fabrication index applied', ...src.options.map((s) => `<span class="muted">${srcCell(s, 'fabFactor')}</span>`)],
+    ['Fabricated supply', ...src.options.map((s) => srcCell(s, 'fab'))],
+    ['Equipment, seals & site share', ...src.options.map((s) => srcCell(s, 'common'))],
+    ['Freight', ...src.options.map((s) => srcCell(s, 'freightCost', { dashZero: true }))],
+    ['Customs duty', ...src.options.map((s) => srcCell(s, 'dutyCost', { dashZero: true }))],
+    ['Site re-assembly', ...src.options.map((s) => srcCell(s, 'assemblyCost', { dashZero: true }))],
+    ['Workshop / mobilisation', ...src.options.map((s) => srcCell(s, 'extraCost', { dashZero: true }))],
+    ['<strong>Landed cost</strong>', ...src.options.map((s) => `<strong>${M(s.amount)}</strong>`)],
+    ['Δ vs local', ...src.options.map((s) => (s.delta ? `${s.delta > 0 ? '+' : '−'}${M0(Math.abs(s.delta))}` : '<span class="muted">baseline</span>'))],
+  ];
 
   const attachRows = [];
   let lastGroup = '';
@@ -180,6 +214,18 @@ function proposalTab(d) {
     ['', 'Scope', 'Basis', `Price (${esc(p.currency)})`, 'USD equivalent'],
     optionRows, 'num',
   ) + `<p class="muted small">Prices are budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the commercial invoice. Option C includes the foundation, bund, fire, CP and leak detection.</p>`)}
+
+  ${card('Price build-up — options A / B / C', `
+    <div class="assump-grid">
+      ${propIn('Supply share of steelwork <em>%</em>', 'propSupplyShare', basis.supplyShare, { scale: 0.01, step: 1, min: 20, max: 95 })}
+      ${propIn('Appurtenances in supply-only <em>%</em>', 'propAppurtShare', basis.appurtShare, { scale: 0.01, step: 5, min: 0, max: 100 })}
+      ${propIn('Engineering in supply-only <em>%</em>', 'propEngShare', basis.engShare, { scale: 0.01, step: 5, min: 0, max: 100 })}
+      ${propIn('Mobilisation in supply + erect <em>%</em>', 'propMobShare', basis.mobShare, { scale: 0.01, step: 5, min: 0, max: 100 })}
+      ${propIn('Commercial uplift A / B <em>%</em>', 'propUplift', basis.uplift, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+    </div>
+    ${tbl(['Cost element', 'Basis', `A · Supply only (${esc(p.currency)})`, `B · Supply + erect (${esc(p.currency)})`, `C · Turnkey (${esc(p.currency)})`], buRows, 'compact num')}
+    <p class="muted small">Edit any factor above — the options, the sourcing study and the printed proposal recalculate immediately. These splits are estimating assumptions, not measured costs; replace them with your own shop loading and subcontract quotes before issuing.</p>`,
+    'editable splits · amounts ex-VAT')}
 
   ${card('Payment milestones', tbl(['Milestone', 'Share', 'Trigger'], paymentRows, 'num'), 'standard terms, negotiable against a bank guarantee')}
 
@@ -230,7 +276,24 @@ function proposalTab(d) {
     ['Option', 'Transport', `Landed cost (${esc(p.currency)})`, 'Δ vs local', 'Lead time', 'Route', 'Comment'],
     srcRows, 'compact num',
   ) + `<div class="savings">${esc(src.recommendation.text)}</div>
-    <p class="muted small">Freight is estimated on ${n1(p.tank.tonnes)} t of steel; customs duty at 5% applies to non-GCC origin only. VAT is excluded throughout. Add 2–3% for marine insurance and port handling on sea freight.</p>`)}
+    <p class="muted small">Freight is estimated on ${n1(p.tank.tonnes)} t of steel; customs duty at ${basis.duty}% applies to non-GCC origin only. VAT is excluded throughout. Add 2–3% for marine insurance and port handling on sea freight.</p>`)}
+
+  ${card('Sourcing cost build-up & assumptions', `
+    <div class="assump-grid">
+      ${propIn(`Freight — KSA <em>${curSym}/t</em>`, 'propFrKsa', basis.freight.ksa * F, { scale: 1 / F, step: 0.1, min: 0 })}
+      ${propIn(`Freight — UAE <em>${curSym}/t</em>`, 'propFrUae', basis.freight.uae * F, { scale: 1 / F, step: 0.1, min: 0 })}
+      ${propIn(`Freight — India <em>${curSym}/t</em>`, 'propFrInd', basis.freight.ind * F, { scale: 1 / F, step: 0.1, min: 0 })}
+      ${propIn('Customs duty (non-GCC) <em>%</em>', 'propDuty', basis.duty, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+      ${propIn('Import re-assembly <em>% of local fab</em>', 'propAssembly', basis.importAssembly, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+      ${propIn('Minimum import saving <em>%</em>', 'propThreshold', basis.threshold, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+      ${propIn('Volume discount cap <em>%</em>', 'propScaleCap', basis.scaleCap, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+      ${propIn('Fabrication index — KSA <em>% of local</em>', 'propFabKsa', basis.fab.ksa, { scale: 0.01, step: 1, min: 30, max: 150 })}
+      ${propIn('Fabrication index — UAE <em>% of local</em>', 'propFabUae', basis.fab.uae, { scale: 0.01, step: 1, min: 30, max: 150 })}
+      ${propIn('Fabrication index — India <em>% of local</em>', 'propFabInd', basis.fab.ind, { scale: 0.01, step: 1, min: 30, max: 150 })}
+    </div>
+    ${tbl(['Cost element', ...src.options.map((s) => esc(s.short))], srcBuildRows, 'compact num')}
+    <p class="muted small">Freight is charged on ${n1(p.tank.tonnes)} t. Import fabricators are discounted ${basis.scale}% for package size (cap ${basis.scaleCap}%) and floored at ${basis.fabFloor}% of the local index. Duty applies to fabrication plus freight on non-GCC origin; an import is only recommended when it beats local by more than ${basis.threshold}%.</p>`,
+    'used by the location study above')}
 
   ${card('On-site rolling machine', `<div class="grid2">${dl([
     ['Required for this tank', src.rolling.needed ? badge(true, 'Yes') : badge(true, 'No — shop rolling')],

@@ -18,6 +18,9 @@ export const SCALAR_KEYS = [
   'ca', 'caManual', 'G', 'gManual', 'freeboard', 'freeboardManual', 'ratioManual', 'roofSlope', 'windSpeed', 'ss', 's1',
   'siteClass', 'importance', 'soil', 'soilBearing', 'bottomSlope', 'bundHeight', 'foamType',
   'cpCurrentDensity', 'leakSystem', 'insulate', 'currency', 'fx', 'rateFactor', 'taxPct', 'rtPct', 'startDate',
+  'propSupplyShare', 'propAppurtShare', 'propEngShare', 'propMobShare', 'propUplift',
+  'propFabKsa', 'propFabUae', 'propFabInd', 'propFrKsa', 'propFrUae', 'propFrInd',
+  'propDuty', 'propAssembly', 'propThreshold', 'propScaleCap',
 ];
 
 export function defaultInput() {
@@ -29,6 +32,10 @@ export function defaultInput() {
     roofSlope: 16, windSpeed: 150, ss: 0.36, s1: 0.15, siteClass: 'C', importance: 1.0,
     soil: 'medium', soilBearing: 0, bottomSlope: 120, bundHeight: 1.2, foamType: 'AFFF 3%',
     cpCurrentDensity: 100, leakSystem: 'double-bottom', insulate: false, currency: 'BHD', fx: 0.00444,
+    propSupplyShare: 0.62, propAppurtShare: 0.90, propEngShare: 0.50, propMobShare: 0.60, propUplift: 0.05,
+    propFabKsa: 0.92, propFabUae: 0.90, propFabInd: 0.72,
+    propFrKsa: 4200, propFrUae: 5800, propFrInd: 9500,
+    propDuty: 0.05, propAssembly: 0.06, propThreshold: 0.05, propScaleCap: 0.05,
     rateFactor: 1, taxPct: 0.10, rtPct: 10, startDate: new Date().toISOString().slice(0, 10), rates: {},
   };
 }
@@ -66,6 +73,21 @@ export function normalizeInput(raw = {}) {
   inp.taxPct = Math.min(0.5, Math.max(0, n(inp.taxPct, 0.18)));
   inp.rtPct = Math.min(100, Math.max(0, n(inp.rtPct, 10)));
   inp.fx = Math.max(0.0001, n(inp.fx, 1));
+  inp.propSupplyShare = Math.min(0.95, Math.max(0.2, n(inp.propSupplyShare, 0.62)));
+  inp.propAppurtShare = Math.min(1, Math.max(0, n(inp.propAppurtShare, 0.9)));
+  inp.propEngShare = Math.min(1, Math.max(0, n(inp.propEngShare, 0.5)));
+  inp.propMobShare = Math.min(1, Math.max(0, n(inp.propMobShare, 0.6)));
+  inp.propUplift = Math.min(0.5, Math.max(0, n(inp.propUplift, 0.05)));
+  inp.propFabKsa = Math.min(1.5, Math.max(0.3, n(inp.propFabKsa, 0.92)));
+  inp.propFabUae = Math.min(1.5, Math.max(0.3, n(inp.propFabUae, 0.9)));
+  inp.propFabInd = Math.min(1.5, Math.max(0.3, n(inp.propFabInd, 0.72)));
+  inp.propFrKsa = Math.max(0, n(inp.propFrKsa, 4200));
+  inp.propFrUae = Math.max(0, n(inp.propFrUae, 5800));
+  inp.propFrInd = Math.max(0, n(inp.propFrInd, 9500));
+  inp.propDuty = Math.min(0.5, Math.max(0, n(inp.propDuty, 0.05)));
+  inp.propAssembly = Math.min(0.5, Math.max(0, n(inp.propAssembly, 0.06)));
+  inp.propThreshold = Math.min(0.5, Math.max(0, n(inp.propThreshold, 0.05)));
+  inp.propScaleCap = Math.min(0.5, Math.max(0, n(inp.propScaleCap, 0.05)));
   inp.fluidId = fluid.id;
   inp.tankType = tt.id;
   inp.materialId = mat.id;
