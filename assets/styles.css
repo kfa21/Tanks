@@ -371,6 +371,7 @@ td.grp {
 .drawing .note { font-size: 9.5px; fill: #475569; }
 .drawing .dtext { font-size: 10px; fill: #b45309; font-weight: 600; }
 .drawing .platetxt { font-size: 8px; fill: #0369a1; }
+.drawing .halo { paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
 .drawing .ganttlabel { font-size: 9.5px; fill: #334155; }
 .drawing .tbproj { font-size: 10px; font-weight: 700; fill: #0f172a; }
 .drawing .tbtitle { font-size: 11px; font-weight: 700; fill: #0f172a; }

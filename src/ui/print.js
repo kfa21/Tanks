@@ -9,6 +9,15 @@ const n2 = (v) => (Number(v) || 0).toFixed(2);
 
 const CSS = `
 @page { size: A4; margin: 14mm 12mm; }
+@media screen { body { padding: 22px 26px; max-width: 940px; margin: 0 auto; } }
+@page land { size: A4 landscape; margin: 9mm; }
+@page land3 { size: A3 landscape; margin: 9mm; }
+.land { page: land; }
+.land3 { page: land3; }
+@media print {
+  .land .draw svg { max-height: 160mm; }
+  .land3 .draw svg { max-height: 255mm; }
+}
 * { box-sizing: border-box; }
 body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10px; color: #111827; line-height: 1.45; margin: 0; }
 h1 { font-size: 22px; margin: 0 0 4px; }
@@ -127,9 +136,9 @@ export function reportHTML(d) {
 
   const methodTxt = `<h2 class="pb">Construction methodology</h2>${d.docs.methodology.map((s) => `<h3>${esc(s.no)} ${esc(s.title)}</h3>${s.paras.map((p) => `<p>${esc(p)}</p>`).join('')}<ul>${s.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`).join('')}`;
 
-  const schedTxt = `<h2 class="pb">Project schedule</h2><p>${schedule.projectDur} working days, ${esc(schedule.start)} to ${esc(schedule.end)}. Peak manpower ${schedule.peakManpower}.</p>
+  const schedTxt = `<div class="pb land"><h2>Project schedule</h2><p>${schedule.projectDur} working days, ${esc(schedule.start)} to ${esc(schedule.end)}. Peak manpower ${schedule.peakManpower}.</p>
   <div class="draw">${DW.ganttSVG(d)}</div>
-  ${ptbl(['ID', 'Activity', 'Days', 'Start', 'Finish', 'Critical'], schedule.tasks.map((t) => [t.id, esc(t.name), t.dur, esc(t.start), esc(t.finish), t.critical ? 'Yes' : '-']))}`;
+  ${ptbl(['ID', 'Activity', 'Days', 'Start', 'Finish', 'Critical'], schedule.tasks.map((t) => [t.id, esc(t.name), t.dur, esc(t.start), esc(t.finish), t.critical ? 'Yes' : '-']))}</div>`;
 
   const drawings = [
     ['Elevation', DW.elevationSVG(d)],
@@ -142,7 +151,7 @@ export function reportHTML(d) {
     ['Bottom & annular layout', DW.bottomLayoutSVG(d)],
     ['Roof layout', DW.roofLayoutSVG(d)],
     ['Weld joint map', DW.weldMapSVG(d)],
-  ].map(([t, s]) => `<div class="pb"><h2>${esc(t)}</h2><div class="draw">${s}</div></div>`).join('');
+  ].map(([t, s]) => `<div class="pb land"><h2>${esc(t)}</h2><div class="draw">${s}</div></div>`).join('');
 
   const deliverables = `<h2 class="pb">Deliverable register</h2>${ptbl(['Doc.', 'Title'], d.deliverables.map((x) => [esc(x.no), esc(x.title)]))}
   <h2>Sign-off</h2><div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
@@ -167,9 +176,9 @@ export function drawingsHTML(d) {
     ['Weld joint map', DW.weldMapSVG(d)],
   ];
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(d.inp.docNo)} drawing set</title><style>${CSS}</style></head><body>
-  <h1>${esc(d.inp.projectName || 'Tank Package')}</h1>
-  <p class="note">${esc(d.tt.name)} · ${n2(d.geo.D)} m × ${n2(d.geo.H)} m · Dwg ${esc(d.inp.docNo)} Rev ${esc(d.inp.rev)}</p>
-  ${items.map(([t, s], i) => `<div class="${i ? 'pb' : ''}"><h2>${esc(t)}</h2><div class="draw">${s}</div></div>`).join('')}
+  <div class="land3"><h1>${esc(d.inp.projectName || 'Tank Package')}</h1>
+  <p class="note">${esc(d.tt.name)} · ${n2(d.geo.D)} m × ${n2(d.geo.H)} m · Dwg ${esc(d.inp.docNo)} Rev ${esc(d.inp.rev)}</p></div>
+  ${items.map(([t, s]) => `<div class="pb land3"><h2>${esc(t)}</h2><div class="draw">${s}</div></div>`).join('')}
   </body></html>`;
 }
 

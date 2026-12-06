@@ -11,7 +11,7 @@ export function buildLayouts(d) {
     for (let p = 0; p < c.nPlates; p++) {
       plates.push({
         no: `${c.no}-${p + 1}`,
-        devLength: r2(c.plateDevLength, 0),
+        devLength: r2(c.plateDevLength * 1000, 0),
         width: r2(c.height * 1000, 0),
         thickness: c.t,
         weight: r2((c.plateDevLength * c.height * c.t * STEEL_DENSITY), 0),
@@ -20,7 +20,7 @@ export function buildLayouts(d) {
     }
     return {
       no: c.no, height: c.height, t: c.t, nPlates: c.nPlates,
-      devTotal: r2(Math.PI * D, 0), plateDev: r2(c.plateDevLength, 0),
+      devTotal: r2(Math.PI * D * 1000, 0), plateDev: r2(c.plateDevLength * 1000, 0),
       plates, stagger: idx % 3,
       staggerNote: idx === 0 ? 'Vertical joints of adjacent courses staggered by 1/3 plate length (min 300 mm).' : '',
       buttWeld: r2(c.nPlates * c.height, 1),

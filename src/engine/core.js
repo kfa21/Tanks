@@ -88,7 +88,7 @@ export function buildShell(geo, inp, mat) {
     const tMin = minTab + ca;
     const tProv = nextThickness(Math.max(tReq, tMin, 4));
     const tMid = geo.D + tProv / 1000;
-    const nPlates = Math.max(1, Math.ceil((Math.PI * tMid) / plateLength));
+    const nPlates = Math.max(1, Math.ceil((Math.PI * tMid * 1000) / plateLength));   // circumference (mm) / plate length (mm)
     const plateDevLength = r2((Math.PI * tMid) / nPlates, 1);
     const area = Math.PI * tMid * h;
     const weight = area * tProv * STEEL_DENSITY * 1.05;      // +5% laps & wastage

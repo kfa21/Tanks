@@ -13,21 +13,24 @@ const f0 = (n) => Math.round(Number(n) || 0).toLocaleString('en-IN');
 const f1 = (n) => (Number(n) || 0).toFixed(1);
 const f2 = (n) => (Number(n) || 0).toFixed(2);
 
-function titleBlock(d, title, sub) {
-  const { inp, geo, boq } = d;
+function titleBlock(d, title, sub, h) {
+  const { inp } = d;
+  const y0 = h - 146;
+  const y1 = y0 + 36;
+  const y2 = y0 + 72;
   return `
   <g class="tb">
-    <rect x="820" y="620" width="366" height="126" fill="#fff"/>
-    <line x1="820" y1="620" x2="1186" y2="620"/>
-    <line x1="820" y1="656" x2="1186" y2="656"/>
-    <line x1="820" y1="692" x2="1186" y2="692"/>
-    <line x1="1050" y1="692" x2="1050" y2="746"/>
-    <text x="830" y="640" class="tbproj">${esc(inp.projectName || 'Tank Package')}</text>
-    <text x="830" y="676" class="tbtitle">${esc(title)}</text>
-    <text x="830" y="712" class="tbsmall">${esc(sub || '')}</text>
-    <text x="830" y="736" class="tbsmall">Dwg: ${esc(inp.docNo || '')}-${esc(geo.D)}x${esc(geo.H)}  Rev ${esc(inp.rev || '0')}</text>
-    <text x="1060" y="712" class="tbsmall">Date: ${fmtDate(inp.startDate)}</text>
-    <text x="1060" y="736" class="tbsmall">Scale: NTS  Units: mm</text>
+    <rect x="820" y="${y0}" width="366" height="126" fill="#fff"/>
+    <line x1="820" y1="${y0}" x2="1186" y2="${y0}"/>
+    <line x1="820" y1="${y1}" x2="1186" y2="${y1}"/>
+    <line x1="820" y1="${y2}" x2="1186" y2="${y2}"/>
+    <line x1="1050" y1="${y2}" x2="1050" y2="${y0 + 126}"/>
+    <text x="830" y="${y0 + 21}" class="tbproj">${esc(inp.projectName || 'Tank Package')}</text>
+    <text x="830" y="${y1 + 20}" class="tbtitle">${esc(title)}</text>
+    <text x="830" y="${y2 + 20}" class="tbsmall">${esc(sub || '')}</text>
+    <text x="830" y="${y2 + 44}" class="tbsmall">Dwg: ${esc(inp.docNo || '')}  Rev ${esc(inp.rev || '0')}</text>
+    <text x="1060" y="${y2 + 20}" class="tbsmall">Date: ${fmtDate(inp.startDate)}</text>
+    <text x="1060" y="${y2 + 44}" class="tbsmall">NTS | mm</text>
   </g>`;
 }
 
@@ -41,7 +44,7 @@ function sheet(d, title, sub, body, w = 1200, h = 760) {
   <rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff"/>
   <rect x="14" y="14" width="${w - 28}" height="${h - 28}" fill="none" stroke="#0f172a" stroke-width="1.6"/>
   ${body}
-  ${titleBlock(d, title, sub)}
+  ${titleBlock(d, title, sub, h)}
   </svg>`;
 }
 
@@ -80,9 +83,9 @@ export function elevationSVG(d) {
   const D = geo.D;
   const H = geo.H;
   const rise = roof.rise || 0;
-  const k = Math.min(760 / (D + 12), 470 / (H + rise + 5));
-  const cx = 520;
-  const yb = 620 - 60;                         // tank bottom (base) line
+  const k = Math.min(660 / (D + 6), 450 / (H + rise + 6));
+  const cx = 460;
+  const yb = 575;                              // tank bottom (base) line
   const groundY = yb + 0.18 * k;
   const topY = yb - H * k;
   const halfW = (D / 2) * k;
@@ -113,7 +116,7 @@ export function elevationSVG(d) {
   if (roof.type === 'external-floating' || roof.type.startsWith('internal-floating')) {
     const deckY = yb - geo.liquidLevel * k;
     deck = `<line x1="${cx - halfW + 4}" y1="${deckY}" x2="${cx + halfW - 4}" y2="${deckY}" stroke="#0e7490" stroke-width="4"/>
-      <text x="${cx + halfW + 10}" y="${deckY + 4}" class="note">Floating roof deck @ ${f1(geo.liquidLevel)} m</text>`;
+      <text x="${cx - halfW + 12}" y="${deckY + 14}" class="note halo">Floating roof deck @ ${f1(geo.liquidLevel)} m</text>`;
     if (roof.type === 'external-floating') {
       deck += `<line x1="${cx - halfW}" y1="${topY}" x2="${cx + halfW}" y2="${topY}" class="ln" stroke-dasharray="6 4"/>
         <text x="${cx}" y="${topY - 8}" class="note" text-anchor="middle">Open top - rim + wind girder</text>`;
@@ -137,19 +140,23 @@ export function elevationSVG(d) {
   }
 
   // stair
-  const stairX = cx - halfW - 46;
+  const stairX = cx - halfW - 96;
   let stair = `<line x1="${stairX}" y1="${yb}" x2="${stairX}" y2="${topY}" class="ln2"/>`;
   for (let i = 0; i < 14; i++) {
     const yy = yb - ((yb - topY) * i) / 13;
     stair += `<line x1="${stairX}" y1="${yy}" x2="${stairX + 12}" y2="${yy}" class="ln2"/>`;
   }
+  const riseNote = rise ? `<line x1="${cx}" y1="${topY - rise * k}" x2="${cx + 44}" y2="${topY - rise * k - 20}" class="ln2"/>
+    <text x="${cx + 48}" y="${topY - rise * k - 22}" class="note halo">roof rise ${f1(rise)} m</text>` : '';
 
   const body = `
   <text x="40" y="46" class="dwgtitle">GENERAL ARRANGEMENT - ELEVATION</text>
   <text x="40" y="66" class="dwgsub">${esc(tt.name)}  |  ${esc(d.fluid.name)}  |  ${f0(geo.capacity)} m3 gross / ${f0(geo.working)} m3 working</text>
 
-  <rect x="${cx - rw / 2}" y="${groundY}" width="${rw}" height="${(civil.ringH) * k * 1000 / 1000}" fill="url(#hatch)" stroke="#334155"/>
-  <rect x="${cx - halfW}" y="${yb}" width="${halfW * 2}" height="${H * k}" class="shellfill"/>
+  <rect x="${cx - halfW}" y="${groundY}" width="${halfW * 2}" height="${civil.ringH * k}" fill="url(#hatch)" stroke="#334155"/>
+  <rect x="${cx - halfW}" y="${groundY}" width="${rw}" height="${civil.ringH * k}" fill="#cbd5e1" stroke="#334155"/>
+  <rect x="${cx + halfW - rw}" y="${groundY}" width="${rw}" height="${civil.ringH * k}" fill="#cbd5e1" stroke="#334155"/>
+  <rect x="${cx - halfW}" y="${topY}" width="${halfW * 2}" height="${H * k}" class="shellfill"/>
   <line x1="${cx - halfW}" y1="${yb}" x2="${cx + halfW}" y2="${yb}" class="ln"/>
   <line x1="${cx - halfW}" y1="${topY}" x2="${cx - halfW}" y2="${yb}" class="ln"/>
   <line x1="${cx + halfW}" y1="${topY}" x2="${cx + halfW}" y2="${yb}" class="ln"/>
@@ -159,13 +166,12 @@ export function elevationSVG(d) {
   ${noz}
   ${stair}
 
-  <line x1="${cx - halfW - 90}" y1="${groundY}" x2="${cx + halfW + 150}" y2="${groundY}" class="ground"/>
-  <text x="${cx + halfW + 154}" y="${groundY + 4}" class="note">FGL</text>
+  <line x1="${cx - halfW - 116}" y1="${groundY}" x2="${cx + halfW + 64}" y2="${groundY}" class="ground"/>
+  <text x="${cx + halfW + 10}" y="${groundY + 14}" class="note">FGL</text>
+  ${riseNote}
 
-  ${dimH(cx - halfW, cx + halfW, groundY + 100, 'D = ' + f2(D) + ' m')}
-  ${dimV(topY, yb, cx + halfW + 58, 'H = ' + f2(H) + ' m')}
-  ${roof.rise ? dimV(topY - roof.rise * k, topY, cx - halfW - 62, 'rise ' + f1(roof.rise) + ' m') : ''}
-  ${dimV(yb, groundY + civil.ringH * k, cx - halfW - 20, '')}
+  ${dimH(cx - halfW, cx + halfW, groundY + 96, 'D = ' + f2(D) + ' m')}
+  ${dimV(topY, yb, cx - halfW - 46, 'H = ' + f2(H) + ' m')}
   ${tag(820, 200, [
     'DESIGN DATA',
     `Type: ${tt.short}`,
@@ -194,9 +200,9 @@ export function elevationSVG(d) {
 export function planSVG(d) {
   const { geo, roof, shell } = d;
   const D = geo.D;
-  const k = Math.min(560, 940) / D;
+  const k = 440 / D;                 // fixed 220 px plan radius, NTS
   const cx = 430;
-  const cy = 390;
+  const cy = 400;
   const R = (D / 2) * k;
 
   let rafters = '';
@@ -246,7 +252,7 @@ export function planSVG(d) {
   <text x="${cx}" y="${cy + 26}" class="note" text-anchor="middle">Sump</text>
   <line x1="${cx - R - 20}" y1="${cy}" x2="${cx + R + 20}" y2="${cy}" stroke="#b45309" stroke-width="0.8" stroke-dasharray="14 4 2 4"/>
   <line x1="${cx}" y1="${cy - R - 20}" x2="${cx}" y2="${cy + R + 20}" stroke="#b45309" stroke-width="0.8" stroke-dasharray="14 4 2 4"/>
-  ${dimH(cx - R, cx + R, cy + R + 96, 'D = ' + f2(D) + ' m')}
+  ${dimH(cx - R, cx + R, cy + R + 72, 'D = ' + f2(D) + ' m')}
   ${tag(880, 180, ['PLAN DATA', `Shell dia: ${f2(geo.D)} m`, `Circumference: ${f1(geo.circumference)} m`,
     `Roof: ${roof.shape}`, `Roof plates: ${f0(roof.plateArea)} m2`, `Deck t: ${roof.deckT} mm`,
     `Nozzle count: ${d.appurts.find((a) => a.code === 'APP-03')?.qty || 0}`])}
@@ -302,7 +308,7 @@ export function shellLayoutSVG(d) {
   <text x="${x0 + 10}" y="${y0 - 12}" class="note">Course 1 is the bottom course; vertical joints staggered 1/3 plate length between adjacent courses.</text>
   ${tag(880, 470, ['PLATE SCHEDULE', `Plates per course: ${shell.courses.map((c) => c.nPlates).join(' / ')}`,
     `Plate width: ${d.inp.plateWidth} mm`, `Plate length: ${d.inp.plateLength} mm`,
-    `Developed plate: ${f0(shell.courses[0].plateDevLength)} mm`, `Total shell plates: ${shell.courses.reduce((a, c) => a + c.nPlates, 0)}`])}
+    `Developed plate: ${f0(shell.courses[0].plateDevLength * 1000)} mm`, `Total shell plates: ${shell.courses.reduce((a, c) => a + c.nPlates, 0)}`])}
   <text x="40" y="700" class="note">Unrolled shell development. Weld symbols and NDT percentages are given in the weld plan (D-08).</text>`;
 
   return sheet(d, 'SHELL PLATE LAYOUT', `${geo.nCourses} courses, ${shell.courses.map((c) => c.t).join('/')} mm`, body);
@@ -411,59 +417,88 @@ export function roofLayoutSVG(d) {
 
 /* ------------------------------------------------------------------ foundation */
 export function foundationSVG(d) {
-  const { geo, civil, bottom, shell, anchor, inp } = d;
+  const { geo, civil, anchor } = d;
   const D = geo.D;
-  const half = D / 2;
   const ringW = civil.ringW;
   const ringH = civil.ringH;
-  const k = Math.min(760 / (D + 10), 260 / (ringH + 2));
-  const cx = 520;
-  const yb = 470;                          // bottom plate level
-  const Rw = ringW * k;
-  const Rh = ringH * k;
-  const Rhalf = half * k;
+  const cx = 470;
+  const yb = 240;
+  const k1 = Math.min(620 / (D + 3), 70 / (ringH + 0.4));
+  const Rhalf = (D / 2) * k1;
+  const Rw1 = ringW * k1;
+  const Rh1 = ringH * k1;
+  const gnd1 = yb + 0.15 * k1;
+  const lay1 = 0.175 * k1;
+  const k2 = Math.min(200, 230 / ringH);
+  const dx = 200;
+  const dy = 380;
+  const dW = ringW * k2;
+  const dH = ringH * k2;
+  const dGround = dy + 0.15 * k2;
+  const sand = 0.1 * k2;
+  const bit = 0.075 * k2;
+  const shellX = dx + dW;
+  const end = 640;
+  const pcc = 0.1 * k2;
 
   const body = `
   <text x="40" y="46" class="dwgtitle">FOUNDATION - RINGWALL SECTION</text>
   <text x="40" y="66" class="dwgsub">Ringwall ${f2(ringW)} m wide x ${f2(ringH)} m deep  |  M30 concrete  |  bearing ${f1(civil.pressure)} kPa (allow ${f1(civil.bearing)})</text>
 
-  <rect x="${cx - Rhalf - Rw}" y="${yb + 8}" width="${Rw * 2 + Rhalf * 2}" height="${Rh}" fill="#e7e5e4" stroke="#334155"/>
-  <rect x="${cx - Rhalf - Rw}" y="${yb + 8}" width="${Rw * 2 + Rhalf * 2}" height="${Rh}" fill="url(#hatch)" opacity="0.35"/>
-  <rect x="${cx - Rhalf - Rw - 22}" y="${yb + Rh + 8}" width="${(Rw * 2 + Rhalf * 2) + 44}" height="26" fill="#cbd5e1" stroke="#475569"/>
-  <text x="${cx}" y="${yb + Rh + 26}" class="note" text-anchor="middle">PCC M10 - 100 mm</text>
+  <text x="40" y="106" class="note">OVERALL SECTION</text>
+  <line x1="${cx - Rhalf - Rw1 - 34}" y1="${gnd1}" x2="${cx + Rhalf + Rw1 + 34}" y2="${gnd1}" stroke="#64748b" stroke-dasharray="10 4 2 4"/>
+  <rect x="${cx - Rhalf - Rw1}" y="${yb}" width="${Rw1}" height="${Rh1}" fill="#e7e5e4" stroke="#334155"/>
+  <rect x="${cx + Rhalf}" y="${yb}" width="${Rw1}" height="${Rh1}" fill="#e7e5e4" stroke="#334155"/>
+  <rect x="${cx - Rhalf}" y="${yb}" width="${Rhalf * 2}" height="${lay1}" fill="#e8dcc0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="${cx - Rhalf}" y1="${yb - 3}" x2="${cx + Rhalf}" y2="${yb - 3}" stroke="#0f172a" stroke-width="2.4"/>
+  <line x1="${cx - Rhalf}" y1="${yb - 30}" x2="${cx - Rhalf}" y2="${yb}" stroke="#0f172a" stroke-width="2"/>
+  <line x1="${cx + Rhalf}" y1="${yb - 30}" x2="${cx + Rhalf}" y2="${yb}" stroke="#0f172a" stroke-width="2"/>
+  <text x="${cx}" y="${yb + lay1 + 15}" class="note" text-anchor="middle">sand 100 mm + bituminous sand 75 mm on compacted subgrade</text>
+  <text x="${cx - Rhalf - Rw1 - 6}" y="${yb + Rh1 + 16}" class="note" text-anchor="end">RINGWALL</text>
+  <text x="${cx + Rhalf + Rw1 + 6}" y="${gnd1 + 4}" class="note">FGL</text>
+  ${dimH(cx - Rhalf - Rw1, cx + Rhalf + Rw1, yb - 62, 'D = ' + f2(D) + ' m')}
 
-  <rect x="${cx - Rhalf}" y="${yb}" width="${Rhalf * 2}" height="8" fill="#0f172a"/>
-  <rect x="${cx - Rhalf}" y="${yb - 6}" width="${Rhalf * 2}" height="6" fill="#94a3b8"/>
-  <text x="${cx + Rhalf * 0.35}" y="${yb + 24}" class="note">Bituminous sand 75 mm + sand 100 mm</text>
+  <text x="40" y="336" class="note">DETAIL A - RINGWALL / SHELL JUNCTION (ENLARGED)</text>
+  <line x1="112" y1="${dGround}" x2="${end}" y2="${dGround}" stroke="#64748b" stroke-dasharray="10 4 2 4"/>
+  <text x="112" y="${dGround + 14}" class="note">FGL</text>
 
-  <rect x="${cx - Rhalf}" y="${yb - 12}" width="12" height="12" fill="#334155"/>
-  <rect x="${cx + Rhalf - 12}" y="${yb - 12}" width="12" height="12" fill="#334155"/>
-  <line x1="${cx - Rhalf - 4}" y1="${yb - 30}" x2="${cx - Rhalf - 4}" y2="${yb}" stroke="#0f172a" stroke-width="3"/>
-  <line x1="${cx + Rhalf + 4}" y1="${yb - 30}" x2="${cx + Rhalf + 4}" y2="${yb}" stroke="#0f172a" stroke-width="3"/>
+  <rect x="${dx}" y="${dy}" width="${dW}" height="${dH}" fill="#e7e5e4" stroke="#334155" stroke-width="1.4"/>
+  <rect x="${dx}" y="${dy}" width="${dW}" height="${dH}" fill="url(#hatch)" opacity="0.45"/>
+  <rect x="${dx - 6}" y="${dy + dH}" width="${dW + 12}" height="${pcc}" fill="#cbd5e1" stroke="#475569"/>
+  <rect x="${shellX}" y="${dy}" width="${end - shellX}" height="${sand}" fill="#e8dcc0" stroke="#475569" stroke-width="0.8"/>
+  <rect x="${shellX}" y="${dy + sand}" width="${end - shellX}" height="${bit}" fill="#44403c" opacity="0.7"/>
+  <line x1="${shellX}" y1="${dy - 2}" x2="${end}" y2="${dy - 2}" stroke="#0f172a" stroke-width="3"/>
+  <line x1="${shellX - 0.05 * k2}" y1="${dy - 2}" x2="${shellX + 0.6 * k2}" y2="${dy - 2}" stroke="#b45309" stroke-width="6"/>
+  <rect x="${shellX - 1}" y="${dy - 62}" width="7" height="62" fill="#94a3b8" stroke="#0f172a"/>
 
-  <!-- rebar -->
-  ${[0.2, 0.5, 0.8].map((f) => `<line x1="${cx - Rhalf - Rw + 6}" y1="${yb + 8 + Rh * f}" x2="${cx - Rhalf + 2}" y2="${yb + 8 + Rh * f}" stroke="#b91c1c" stroke-width="1.6"/>`).join('')}
-  ${[0.2, 0.5, 0.8].map((f) => `<line x1="${cx + Rhalf - 2}" y1="${yb + 8 + Rh * f}" x2="${cx + Rhalf + Rw - 6}" y2="${yb + 8 + Rh * f}" stroke="#b91c1c" stroke-width="1.6"/>`).join('')}
+  <line x1="${dx + dW / 2}" y1="${dy - 48}" x2="${dx + dW / 2}" y2="${dy + dH - 26}" stroke="#0f172a" stroke-width="3"/>
+  <rect x="${dx + dW / 2 - 9}" y="${dy - 54}" width="18" height="6" fill="#334155"/>
+  <rect x="${dx + dW / 2 - 6}" y="${dy - 48}" width="12" height="9" fill="#334155"/>
+  ${[0.16, 0.42, 0.68, 0.9].map((f) => `<line x1="${dx + 4}" y1="${dy + dH * f}" x2="${dx + dW - 4}" y2="${dy + dH * f}" stroke="#b91c1c" stroke-width="1.3"/>`).join('')}
+  ${[0.16, 0.5, 0.84].map((f) => `<line x1="${dx + dW * f}" y1="${dy + 5}" x2="${dx + dW * f}" y2="${dy + dH - 5}" stroke="#b91c1c" stroke-width="1.1"/>`).join('')}
 
-  <!-- anchor bolt -->
-  <line x1="${cx - Rhalf - Rw / 2}" y1="${yb - 46}" x2="${cx - Rhalf - Rw / 2}" y2="${yb + Rh * 0.75}" stroke="#0f172a" stroke-width="3"/>
-  <rect x="${cx - Rhalf - Rw / 2 - 7}" y="${yb - 50}" width="14" height="6" fill="#334155"/>
-  <text x="${cx - Rhalf - Rw / 2 + 12}" y="${yb - 40}" class="note">${d.anchor.required ? anchor.n + ' x ' + anchor.dia : 'no anchor'}</text>
+  <line x1="${dx - 6}" y1="${dy - 34}" x2="${dx + dW / 2 - 10}" y2="${dy - 44}" stroke="#64748b" stroke-width="1"/>
+  <text x="${dx - 10}" y="${dy - 32}" class="note" text-anchor="end">ANCHOR BOLT</text>
+  <text x="${shellX + 42}" y="${dy - 16}" class="note halo">ANNULAR PLATE</text>
+  <text x="${shellX + 16}" y="${dy - 46}" class="note">SHELL</text>
 
-  <line x1="${cx - Rhalf - 220}" y1="${yb + Rh + 34}" x2="${cx + Rhalf + 220}" y2="${yb + Rh + 34}" stroke="#64748b" stroke-dasharray="10 4 2 4"/>
-  <text x="${cx + Rhalf + 226}" y="${yb + Rh + 38}" class="note">FGL</text>
+  ${dimH(dx, dx + dW, dy + dH + pcc + 52, 'w = ' + f2(ringW) + ' m')}
+  ${dimV(dy, dy + dH, dx - 46, 'd = ' + f2(ringH) + ' m')}
 
-  ${dimH(cx - Rhalf - Rw, cx - Rhalf, yb + Rh + 62, 'w = ' + f2(ringW) + ' m')}
-  ${dimV(yb, yb + Rh, cx + Rhalf + Rw + 34, 'd = ' + f2(ringH) + ' m')}
-  ${dimH(cx - Rhalf, cx + Rhalf, yb - 70, 'D = ' + f2(D) + ' m')}
+  <rect x="40" y="652" width="14" height="10" fill="#e7e5e4" stroke="#334155"/>
+  <text x="62" y="661" class="note">RCC M30 ringwall ${f2(ringW)} x ${f2(ringH)} m</text>
+  <rect x="40" y="669" width="14" height="10" fill="#cbd5e1" stroke="#475569"/>
+  <text x="62" y="678" class="note">PCC M10 - 100 mm</text>
+  <rect x="40" y="686" width="14" height="10" fill="#e8dcc0" stroke="#475569"/>
+  <text x="62" y="695" class="note">Sand 100 mm</text>
+  <rect x="430" y="652" width="14" height="10" fill="#44403c" opacity="0.7"/>
+  <text x="452" y="661" class="note">Bituminous sand 75 mm</text>
+  <line x1="430" y1="674" x2="444" y2="674" stroke="#b45309" stroke-width="6"/>
+  <text x="452" y="678" class="note">Annular plate, 50 mm outside shell</text>
+  <line x1="430" y1="691" x2="444" y2="691" stroke="#0f172a" stroke-width="3"/>
+  <text x="452" y="695" class="note">Anchor bolts with template</text>
 
-  ${tag(820, 120, ['FOUNDATION DATA', `Excavation: ${f0(civil.excavation)} m3`, `PCC M10: ${f1(civil.pccVolume)} m3`,
-    `RCC M30 ringwall: ${f1(civil.ringVolume)} m3`, `Rebar Fe500: ${f0(civil.rebarKg)} kg`, `Formwork: ${f0(civil.formArea)} m2`,
-    `Sand: ${f1(civil.sandVolume)} m3`, `Bitumen sand: ${f1(civil.bitumenVolume)} m3`])}
-  ${tag(820, 310, ['BEARING CHECK', `Ring pressure: ${f1(civil.ringPressure)} kPa`, `Soil pressure: ${f1(civil.soilPressure)} kPa`,
-    `Allowable: ${f1(civil.bearing)} kPa`, `Utilisation: ${Math.round(civil.util * 100)}%`,
-    `Settlement points: ${civil.settlementPoints}`])}
-  <text x="40" y="700" class="note">Ringwall per API 650 Appendix B: top of ringwall 150 mm above finished grade, 50 mm projection of annular plate outside the shell.</text>`;
+  <text x="40" y="734" class="note">Ringwall per API 650 Appendix B: top 150 mm above finished grade, annular plate projects 50 mm outside the shell.</text>`;
 
   return sheet(d, 'FOUNDATION - RINGWALL SECTION', `${f2(ringW)} m wide, ${f2(ringH)} m deep`, body);
 }
@@ -505,9 +540,9 @@ export function bundSVG(d) {
 /* ------------------------------------------------------------------------ foam */
 export function foamSVG(d) {
   const { geo, fire, roof } = d;
-  const k = Math.min(520, 860) / geo.D;
+  const k = 400 / geo.D;             // fixed 200 px tank radius, NTS
   const cx = 400;
-  const cy = 380;
+  const cy = 410;
   const R = (geo.D / 2) * k;
   const n = Math.max(4, Math.min(12, fire.pourers));
   let pourers = '';
@@ -530,8 +565,8 @@ export function foamSVG(d) {
   let hydrants = '';
   for (let i = 0; i < hyd; i++) {
     const a = (i / hyd) * Math.PI * 2 + 0.2;
-    const x = cx + Math.cos(a) * (R + 86);
-    const y = cy + Math.sin(a) * (R + 86);
+    const x = cx + Math.cos(a) * (R + 70);
+    const y = cy + Math.sin(a) * (R + 70);
     hydrants += `<circle cx="${x}" cy="${y}" r="5" fill="#0284c7"/><text x="${x + 8}" y="${y + 4}" class="note">H</text>`;
   }
 
@@ -541,13 +576,13 @@ export function foamSVG(d) {
   <circle cx="${cx}" cy="${cy}" r="${R}" fill="#fef2f2" stroke="#0f172a" stroke-width="2"/>
   <circle cx="${cx}" cy="${cy}" r="${R - 10}" fill="none" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="5 4"/>
   <text x="${cx}" y="${cy - 4}" class="note" text-anchor="middle">${roof.type === 'external-floating' ? 'Rim seal foam dam' : 'Foam application point'}</text>
-  <circle cx="${cx}" cy="${cy}" r="${R + 86}" fill="none" stroke="#0284c7" stroke-width="2" stroke-dasharray="10 5"/>
-  <text x="${cx}" y="${cy + R + 108}" class="note" text-anchor="middle">Fire water ring main</text>
+  <circle cx="${cx}" cy="${cy}" r="${R + 70}" fill="none" stroke="#0284c7" stroke-width="2" stroke-dasharray="10 5"/>
+  <text x="${cx}" y="${cy - R - 82}" class="note" text-anchor="middle">Fire water ring main</text>
   ${pourers}${monitors}${hydrants}
-  <rect x="${cx - R - 130}" y="${cy - R - 96}" width="86" height="52" fill="#fff" stroke="#0f172a"/>
-  <text x="${cx - R - 87}" y="${cy - R - 72}" class="note" text-anchor="middle">Foam tank</text>
-  <text x="${cx - R - 87}" y="${cy - R - 56}" class="note" text-anchor="middle">${f0(fire.foamStock)} L</text>
-  <line x1="${cx - R - 44}" y1="${cy - R - 44}" x2="${cx - R + 10}" y2="${cy - R + 10}" stroke="#dc2626" stroke-width="2"/>
+  <rect x="${cx - R - 150}" y="${cy - R - 100}" width="86" height="52" fill="#fff" stroke="#0f172a"/>
+  <text x="${cx - R - 107}" y="${cy - R - 76}" class="note" text-anchor="middle">Foam tank</text>
+  <text x="${cx - R - 107}" y="${cy - R - 60}" class="note" text-anchor="middle">${f0(fire.foamStock)} L</text>
+  <line x1="${cx - R - 64}" y1="${cy - R - 48}" x2="${cx - R + 6}" y2="${cy - R + 6}" stroke="#dc2626" stroke-width="2"/>
   ${tag(880, 140, ['FOAM DESIGN', `${fire.foamPct}% AFFF / AR`, `Solution: ${f0(fire.foamSolution)} L/min`,
     `Concentrate: ${f1(fire.foamConcentrate)} L/min`, `Stock: ${f0(fire.foamStock)} L`, `Duration: ${fire.foamDuration} min`])}
   ${tag(880, 300, ['WATER DESIGN', `Cooling: ${f0(fire.coolingWater)} L/min`, `Total demand: ${f0(fire.waterDemand)} L/min`,
@@ -589,12 +624,16 @@ export function cpSVG(d) {
   <rect x="${cx - half}" y="${yb - H}" width="${half * 2}" height="${H}" fill="#f1f5f9" stroke="#0f172a" stroke-width="2"/>
   <line x1="${cx - half}" y1="${yb}" x2="${cx + half}" y2="${yb}" stroke="#0f172a" stroke-width="4"/>
   <line x1="${cx - half - 40}" y1="${yb + 10}" x2="${cx + half + 40}" y2="${yb + 10}" stroke="#64748b" stroke-dasharray="8 4"/>
+  <text x="${cx - half + 10}" y="${yb - H + 16}" class="note">Tank (steel shell)</text>
+  <text x="${cx}" y="${yb - 58}" class="note" text-anchor="middle">Internal anodes (MMO / Ti)</text>
   ${anodes}
   ${wells}
   <rect x="${cx + half + 40}" y="${yb - H * 0.75}" width="96" height="60" fill="#fff" stroke="#0f172a" stroke-width="2"/>
   <text x="${cx + half + 88}" y="${yb - H * 0.75 + 22}" class="note" text-anchor="middle">Rectifier</text>
   <text x="${cx + half + 88}" y="${yb - H * 0.75 + 38}" class="note" text-anchor="middle">${cp.rectifierA} A / ${cp.rectifierV} V</text>
-  <line x1="${cx + half + 40}" y1="${yb - H * 0.55}" x2="${cx + half + 6}" y2="${yb - H * 0.4}" stroke="#7c3aed" stroke-width="2"/>
+  <line x1="${cx + half + 40}" y1="${yb - H * 0.75 + 30}" x2="${cx + half}" y2="${yb - H * 0.75 + 30}" stroke="#7c3aed" stroke-width="2"/>
+  <line x1="${cx + half - 8}" y1="${yb - H * 0.75 + 30}" x2="${cx + half - 8}" y2="${yb - 44}" stroke="#7c3aed" stroke-width="2" stroke-dasharray="5 3"/>
+  <line x1="${cx + half - 8}" y1="${yb - 44}" x2="${cx + half - 40}" y2="${yb - 44}" stroke="#7c3aed" stroke-width="2"/>
   <circle cx="${cx - half - 20}" cy="${yb + 10}" r="5" fill="#0f172a"/>
   <text x="${cx - half - 20}" y="${yb + 34}" class="note" text-anchor="middle">Test point</text>
 
@@ -617,7 +656,7 @@ export function weldMapSVG(d) {
   const w = devLen * k;
   const h = H * k;
   const x0 = 80;
-  const y0 = 560 - h;
+  const y0 = 100 + Math.max(0, (480 - h) / 2);
 
   let g = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="#f8fafc" stroke="#0f172a" stroke-width="1.6"/>`;
   const nC = d.shell.courses.length;
@@ -660,16 +699,17 @@ export function ganttSVG(d) {
   const left = 62;
   const chartW = 1200 - labelW - left - 60;
   const rowH = 22;
-  const top = 96;
-  const h = top + rows.length * rowH + 60;
+  const top = 126;
+  const barsBottom = top + rows.length * rowH;
+  const h = barsBottom + 196;
   const total = schedule.projectDur;
   const x = (day) => left + labelW + (day / total) * chartW;
 
   let grid = '';
   const step = total > 300 ? 30 : total > 120 ? 14 : 7;
   for (let day = 0; day <= total; day += step) {
-    grid += `<line x1="${x(day)}" y1="${top - 12}" x2="${x(day)}" y2="${top + rows.length * rowH}" stroke="#e2e8f0"/>
-      <text x="${x(day)}" y="${top - 18}" class="note" text-anchor="middle">${day}d</text>`;
+    grid += `<line x1="${x(day)}" y1="${top - 10}" x2="${x(day)}" y2="${barsBottom}" stroke="#e2e8f0"/>
+      <text x="${x(day)}" y="${top - 16}" class="note" text-anchor="middle">${day}d</text>`;
   }
   let bars = '';
   rows.forEach((t, i) => {
@@ -682,14 +722,13 @@ export function ganttSVG(d) {
     if (t.milestone) bars += `<polygon points="${bx + bw},${y + 3} ${bx + bw + 8},${y + (rowH - 9) / 2 + 4} ${bx + bw},${y + rowH - 6}" fill="#7c3aed"/>`;
   });
 
-  let months = `<text x="${left}" y="${top - 34}" class="note">Project duration: ${schedule.projectDur} working days (${schedule.projectWeeks} weeks), ${fmtDate(schedule.start)} to ${fmtDate(schedule.end)}</text>`;
-  months += `<text x="${left + 430}" y="${top - 34}" class="note">Critical path (red): ${schedule.critical.length} activities</text>`;
+  const info = `<text x="${left}" y="${top - 30}" class="note">Project duration: ${schedule.projectDur} working days (${schedule.projectWeeks} weeks), ${fmtDate(schedule.start)} to ${fmtDate(schedule.end)}</text>`
+    + `<text x="${left + 430}" y="${top - 30}" class="note">Critical path (red): ${schedule.critical.length} activities</text>`;
 
   const body = `
   <text x="40" y="46" class="dwgtitle">CONSTRUCTION SCHEDULE - GANTT &amp; CRITICAL PATH</text>
   <text x="40" y="66" class="dwgsub">${esc(d.tt.short)} ${f2(d.geo.D)} x ${f2(d.geo.H)} m  |  ${f0(d.quantities.totalSteel)} t steel  |  peak manpower ${schedule.peakManpower}</text>
-  ${months}${grid}${bars}
-  <g class="tb"><rect x="60" y="${h - 52}" width="1080" height="26" fill="#f8fafc" stroke="#cbd5e1"/>
-  <text x="70" y="${h - 34}" class="note">Bar = scheduled duration. Red = zero float (critical). Purple = milestone. Sundays excluded; weather and monsoon allowance not included.</text></g>`;
-  return sheet(d, 'CONSTRUCTION SCHEDULE', `${schedule.projectDur} working days`, body, 1200, h + 40);
+  ${info}${grid}${bars}
+  <text x="${left}" y="${barsBottom + 34}" class="note">Bar = scheduled duration. Red = zero float (critical). Purple = milestone. Sundays excluded; weather and monsoon allowance not included.</text>`;
+  return sheet(d, 'CONSTRUCTION SCHEDULE', `${schedule.projectDur} working days`, body, 1200, h);
 }
