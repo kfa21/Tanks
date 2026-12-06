@@ -82,7 +82,7 @@ export const SITE_CLASSES = [
 
 // Default unit rates in INR (2026 basis). Editable in the Rates / BOQ tab.
 export const RATES = {
-  currency: 'INR', fx: 1,
+  currency: 'BHD', fx: 0.00444,   // rate library is maintained in INR; BHD is the quotation currency
   steelPlate: 118,          // Rs/kg  supply + fabricate + erect carbon steel plates
   steelStruct: 138,         // Rs/kg  supply + fabricate + erect structural steel
   ssPlate: 520,             // Rs/kg  stainless plate supply + fabricate
@@ -130,12 +130,26 @@ export const RATES = {
   mobilisation: 1200000,    // Rs lump sum site establishment
 };
 
+// fx = units of currency per 1 INR (rate-library base). BHD is the quotation currency for Bahrain.
 export const CURRENCIES = [
-  { id: 'INR', symbol: 'Rs', name: 'Indian Rupee', fx: 1 },
-  { id: 'USD', symbol: '$', name: 'US Dollar', fx: 0.0118 },
-  { id: 'AED', symbol: 'AED', name: 'UAE Dirham', fx: 0.0433 },
-  { id: 'SAR', symbol: 'SAR', name: 'Saudi Riyal', fx: 0.0442 },
-  { id: 'EUR', symbol: 'EUR', name: 'Euro', fx: 0.0109 },
+  { id: 'BHD', symbol: 'BD', name: 'Bahraini Dinar', fx: 0.00444, decimals: 3 },
+  { id: 'USD', symbol: '$', name: 'US Dollar', fx: 0.0118, decimals: 2 },
+  { id: 'AED', symbol: 'AED', name: 'UAE Dirham', fx: 0.0433, decimals: 2 },
+  { id: 'SAR', symbol: 'SAR', name: 'Saudi Riyal', fx: 0.0442, decimals: 2 },
+  { id: 'EUR', symbol: 'EUR', name: 'Euro', fx: 0.0109, decimals: 2 },
+  { id: 'OMR', symbol: 'OMR', name: 'Omani Rial', fx: 0.00454, decimals: 3 },
+  { id: 'QAR', symbol: 'QAR', name: 'Qatari Riyal', fx: 0.0429, decimals: 2 },
+  { id: 'INR', symbol: 'Rs', name: 'Indian Rupee', fx: 1, decimals: 0 },
+];
+
+export const BHD_TO_USD = 2.6596;   // pegged
+
+export const COUNTRIES = [
+  { id: 'BH', name: 'Bahrain', currency: 'BHD', vat: 0.10, duty: 0.05 },
+  { id: 'KSA', name: 'Saudi Arabia', currency: 'SAR', vat: 0.15, duty: 0.05 },
+  { id: 'UAE', name: 'United Arab Emirates', currency: 'AED', vat: 0.05, duty: 0.05 },
+  { id: 'OM', name: 'Oman', currency: 'OMR', vat: 0.05, duty: 0.05 },
+  { id: 'QA', name: 'Qatar', currency: 'QAR', vat: 0.0, duty: 0.05 },
 ];
 
 export const NDT_DEFAULTS = {

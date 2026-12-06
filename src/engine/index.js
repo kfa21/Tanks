@@ -10,9 +10,10 @@ import { buildWelding } from './welding.js';
 import { buildSchedule } from './schedule.js';
 import { buildLayouts } from './layouts.js';
 import { buildDocs } from './docs.js';
+import { buildProposal } from './proposal.js';
 
 export const SCALAR_KEYS = [
-  'projectName', 'client', 'location', 'docNo', 'rev', 'tankTag', 'fluidId', 'tankType', 'volume',
+  'projectName', 'client', 'location', 'country', 'docNo', 'rev', 'tankTag', 'fluidId', 'tankType', 'volume',
   'ratio', 'overrideD', 'overrideH', 'overrideLevel', 'plateWidth', 'plateLength', 'materialId',
   'ca', 'caManual', 'G', 'gManual', 'freeboard', 'freeboardManual', 'ratioManual', 'roofSlope', 'windSpeed', 'ss', 's1',
   'siteClass', 'importance', 'soil', 'soilBearing', 'bottomSlope', 'bundHeight', 'foamType',
@@ -21,14 +22,14 @@ export const SCALAR_KEYS = [
 
 export function defaultInput() {
   return {
-    projectName: 'Tank Farm Package', client: '', location: '', docNo: 'TF-DES-001', rev: '0', tankTag: 'TK-001',
+    projectName: 'Tank Farm Package', client: '', location: 'Sitra', country: 'BH', docNo: 'TF-DES-001', rev: '0', tankTag: 'TK-001',
     fluidId: 'diesel', tankType: 'fixed-cone', volume: 5000, ratio: 0.5, overrideD: 0, overrideH: 0,
     overrideLevel: 0, plateWidth: 2000, plateLength: 6000, materialId: 'A283-C',
     ca: 2, caManual: false, G: 0.84, gManual: false, freeboard: 0.3, freeboardManual: false, ratioManual: false,
     roofSlope: 16, windSpeed: 150, ss: 0.36, s1: 0.15, siteClass: 'C', importance: 1.0,
     soil: 'medium', soilBearing: 0, bottomSlope: 120, bundHeight: 1.2, foamType: 'AFFF 3%',
-    cpCurrentDensity: 100, leakSystem: 'double-bottom', insulate: false, currency: 'INR', fx: 1,
-    rateFactor: 1, taxPct: 0.18, rtPct: 10, startDate: new Date().toISOString().slice(0, 10), rates: {},
+    cpCurrentDensity: 100, leakSystem: 'double-bottom', insulate: false, currency: 'BHD', fx: 0.00444,
+    rateFactor: 1, taxPct: 0.10, rtPct: 10, startDate: new Date().toISOString().slice(0, 10), rates: {},
   };
 }
 
@@ -127,7 +128,8 @@ export function computeDesign(raw) {
     { no: 'D-19', title: 'O&M / as-built dossier outline', status: 'Issued' },
   ];
   const docs = buildDocs({ ...core, schedule, layouts, deliverables });
-  return { ...core, schedule, layouts, docs, deliverables };
+  const proposal = buildProposal({ ...core, schedule, layouts, deliverables });
+  return { ...core, schedule, layouts, docs, deliverables, proposal };
 }
 
 export function optimizeDesign(raw) {

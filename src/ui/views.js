@@ -3,6 +3,7 @@ import * as DW from '../render/drawings.js';
 
 export const TABS = [
   { id: 'design', label: 'Design' },
+  { id: 'proposal', label: 'Proposal' },
   { id: 'shell', label: 'Shell design' },
   { id: 'roof', label: 'Roof & bottom' },
   { id: 'layouts', label: 'Plate layouts' },
@@ -24,10 +25,10 @@ const n0 = (v) => Math.round(Number(v) || 0).toLocaleString('en-IN');
 const n1 = (v) => (Number(v) || 0).toFixed(1);
 const n2 = (v) => (Number(v) || 0).toFixed(2);
 
-const SYM = { INR: '₹', USD: '$', AED: 'AED ', SAR: 'SAR ', EUR: '€' };
+const SYM = { INR: '₹', USD: '$', AED: 'AED ', SAR: 'SAR ', EUR: '€', BHD: 'BD ' };
 
 export function fmtMoney(v, boq) {
-  const cur = boq.currency || 'INR';
+  const cur = boq.currency || 'BHD';
   const x = (Number(v) || 0) * (boq.fx || 1);
   if (cur === 'INR') {
     if (Math.abs(x) >= 1e7) return '₹' + (x / 1e7).toFixed(2) + ' Cr';
@@ -35,7 +36,9 @@ export function fmtMoney(v, boq) {
     return '₹' + Math.round(x).toLocaleString('en-IN');
   }
   const sym = SYM[cur] || cur + ' ';
-  return sym + Math.round(x).toLocaleString('en-US');
+  const a = Math.abs(x);
+  const dec = a > 0 && a < 100 ? 3 : a < 10000 ? 2 : 0;
+  return sym + x.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
 
 const badge = (ok, yes = 'PASS', no = 'CHECK') => `<span class="badge ${ok ? 'ok' : 'warn'}">${ok ? yes : no}</span>`;
@@ -107,6 +110,145 @@ function designTab(d) {
     <div><h4 class="fig-title">Plan</h4>${DW.planSVG(d)}</div>
   </div>
   <p class="footnote">Screening-level calculations for tender and preliminary design. Confirm all values against the governing code edition and the project specification before construction.</p>`;
+}
+
+/* ----------------------------------------------------------------- proposal */
+function proposalTab(d) {
+  const p = d.proposal;
+  if (!p) return viewHead('Proposal', 'Proposal data is not available for this design');
+  const M = (v) => fmtMoney(v, d.boq);
+  const M0 = (v) => {
+    const cur = d.boq.currency || 'BHD';
+    const sym = SYM[cur] || cur + ' ';
+    return sym + Math.round((Number(v) || 0) * (d.boq.fx || 1)).toLocaleString('en-US');
+  };
+  const USD = (v) => '$' + Math.round((Number(v) || 0) * (d.boq.fx || 1) * p.usdRate).toLocaleString('en-US');
+  const opt = (id) => p.options.find((o) => o.id === id) || p.options[0];
+  const turnkey = opt('C');
+  const src = p.sourcing;
+  const c = p.construction;
+  const mx = (v) => (v === '●' ? '<span class="mx y">●</span>' : v === '○' ? '<span class="mx s">○</span>' : '<span class="mx n">—</span>');
+
+  const optionRows = p.options.map((o) => [
+    `<strong>${o.id}</strong>`, esc(o.name), `<span class="muted">${esc(o.note)}</span>`,
+    `<strong>${M(o.amount)}</strong>`, `<span class="muted">${USD(o.amount)}</span>`,
+  ]);
+
+  const scopeRows = p.technicalScope.map((s) => [esc(s.area), s.scope, `<span class="muted">${esc(s.deliverable)}</span>`]);
+  const commercialRows = p.commercialScope.map((s) => [esc(s.item), esc(s.detail)]);
+  const paymentRows = p.payment.map((m) => [esc(m.milestone), `<strong>${m.pct}%</strong>`, esc(m.trigger)]);
+  const matrixRows = p.matrix.map((r) => [esc(r.activity), mx(r.A), mx(r.B), mx(r.C)]);
+
+  const methodRows = c.catalog.map((m) => [
+    esc(m.name), `<span class="muted">${esc(m.when)}</span>`, esc(m.cost), esc(m.schedule), `<span class="muted">${esc(m.risk)}</span>`,
+    m.id === c.methodId ? badge(true, 'Selected') : m.id === c.roofId ? badge(true, 'Roof') : '',
+  ]);
+
+  const srcRows = src.options.map((s) => [
+    `<strong>${esc(s.name)}</strong>`, esc(s.mode), M(s.amount),
+    s.delta === 0 ? '<span class="muted">baseline</span>' : `${s.delta > 0 ? '+' : '−'}${M0(Math.abs(s.delta))}`,
+    `${s.leadTotal} weeks`,
+    s.id === src.recommendedId ? badge(true, 'Recommended') : s.id === src.bestId ? '<span class="muted">lowest cost</span>' : '',
+    `<span class="muted">${esc(s.note)}</span>`,
+  ]);
+
+  const attachRows = [];
+  let lastGroup = '';
+  for (const a of p.attachments) {
+    if (a.group !== lastGroup) {
+      attachRows.push(`<tr><td colspan="5" class="grp">${esc(a.group)}</td></tr>`);
+      lastGroup = a.group;
+    }
+    attachRows.push(`<tr><td class="nw">${esc(a.code)}</td><td><strong>${esc(a.desc)}</strong><div class="muted small">${esc(a.spec)}</div></td><td class="nw">${a.qty} ${esc(a.unit)}</td><td class="nw">${M(a.rate)}</td><td class="nw">${M(a.amount)}</td></tr>`);
+  }
+  const attachBody = `<div class="tbl-wrap"><table class="compact"><thead><tr><th>Code</th><th>Item / specification</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${attachRows.join('')}</tbody></table></div>`;
+
+  return `
+  ${viewHead('Commercial & technical proposal', `${esc(p.tank.type)} · ${n2(p.tank.D)} m dia × ${n2(p.tank.H)} m · ${esc(p.city)}, ${esc(p.country)} · ${esc(p.reference)}`,
+    `<button class="btn" data-action="print-proposal">Print proposal</button>`)}
+
+  <div class="kpis">
+    ${kpi('Turnkey (ex-VAT)', M(turnkey.amount), `${USD(turnkey.amount)} · ${esc(p.currency)}`)}
+    ${kpi('Tank package', M(opt('B').amount), 'supply + erection')}
+    ${kpi('Supply only', M(opt('A').amount), 'ex-works Bahrain')}
+    ${kpi('Cost / m³', M(turnkey.amount / Math.max(p.tank.working, 1)), `${n0(p.tank.working)} m³ working`)}
+    ${kpi('Delivery', `${d.schedule.projectWeeks} weeks`, 'fabrication + erection')}
+    ${kpi('Validity', `${p.validityDays} days`, `BHD base · 1 BHD = ${p.usdRate} USD`)}
+  </div>
+
+  ${card('Commercial options', tbl(
+    ['', 'Scope', 'Basis', `Price (${esc(p.currency)})`, 'USD equivalent'],
+    optionRows, 'num',
+  ) + `<p class="muted small">Prices are budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the commercial invoice. Option C includes the foundation, bund, fire, CP and leak detection.</p>`)}
+
+  ${card('Payment milestones', tbl(['Milestone', 'Share', 'Trigger'], paymentRows, 'num'), 'standard terms, negotiable against a bank guarantee')}
+
+  ${card('Technical scope', tbl(['Discipline', 'Scope of work', 'Deliverables'], scopeRows), `${p.tank.tonnes} t of steel · ${p.tank.courses} shell courses`)}
+
+  ${card('Commercial scope & terms', tbl(['Item', 'Basis'], commercialRows), `quoted in ${esc(p.currency)} for ${esc(p.city)}, ${esc(p.country)}`)}
+
+  ${card('Scope matrix', tbl(['Activity', 'A · Supply only', 'B · Supply + erect', 'C · Turnkey'], matrixRows) +
+    `<p class="muted small">${esc(p.matrixLegend)}</p>`, 'who does what')}
+
+  <div class="grid2">
+    ${card('Inclusions', ul(p.inclusions))}
+    ${card('Exclusions', ul(p.exclusions))}
+  </div>
+
+  ${card('Recommended construction method', `
+    <div class="grid2">
+      <div>
+        <h4 class="fig-title">${esc(c.method.name)}</h4>
+        ${ul(c.methodWhy)}
+        <p class="muted small">${esc(c.method.when)}</p>
+      </div>
+      <div>
+        <h4 class="fig-title">Roof erection — ${esc(c.roof.name)}</h4>
+        ${ul(c.roofWhy)}
+        <p class="muted small">${esc(c.roof.when)}</p>
+      </div>
+    </div>`, 'selected from the tank type, diameter and height')}
+
+  ${card('Methods considered', tbl(['Method', 'Applicability', 'Cost impact', 'Programme', 'Principal risk', ''], methodRows, 'compact'))}
+
+  ${card('Lifting plan', `<div class="grid2">${dl([
+    ['Heaviest lift', `${n1(c.lifts.heaviest)} t`],
+    ['Roof package', `${n1(c.lifts.roofPackage)} t`],
+    ['Half bottom course', `${n1(c.lifts.halfRing)} t`],
+    ['Heaviest single plate', `${n0(c.lifts.plate)} kg`],
+    ['Required capacity (1.7×)', `${n1(c.lifts.required)} t`],
+    ['Recommended crane', esc(c.lifts.crane)],
+    ['Working radius', `${n1(c.lifts.radius)} m`],
+    ['Crane mobilisation (budget)', M(c.lifts.cost)],
+  ])}${ul([
+    'Crane capacity includes 1.35 rigging factor and 1.25 radius / boom derating.',
+    'A lift plan and risk assessment are issued for approval before mobilisation.',
+    'Tandem lifts are required only where the roof package exceeds the single-crane chart capacity.',
+  ])}</div>`, 'heaviest lift governs the crane class')}
+
+  ${card('Fabrication location study — Bahrain base', tbl(
+    ['Option', 'Transport', `Landed cost (${esc(p.currency)})`, 'Δ vs local', 'Lead time', 'Route', 'Comment'],
+    srcRows, 'compact num',
+  ) + `<div class="savings">${esc(src.recommendation.text)}</div>
+    <p class="muted small">Freight is estimated on ${n1(p.tank.tonnes)} t of steel; customs duty at 5% applies to non-GCC origin only. VAT is excluded throughout. Add 2–3% for marine insurance and port handling on sea freight.</p>`)}
+
+  ${card('On-site rolling machine', `<div class="grid2">${dl([
+    ['Required for this tank', src.rolling.needed ? badge(true, 'Yes') : badge(true, 'No — shop rolling')],
+    ['Machine', esc(src.rolling.spec)],
+    ['Footprint / mass', esc(src.rolling.footprint)],
+    ['Crew', esc(src.rolling.crew)],
+    ['Output', esc(src.rolling.output)],
+    ['Mobilisation (budget)', M(src.rolling.mobilisation)],
+    ['Monthly rental (budget)', M(src.rolling.monthly)],
+  ])}<div><p>${esc(src.rolling.reason)}</p><p class="muted small">${esc(src.rolling.note)}</p></div></div>`, 'site workshop capability')}
+
+  ${card('Attachment register', attachBody +
+    `<p class="muted small">Attachment total ${M(p.attachmentTotal)}. Rim seals, foam system, cathodic protection, ATG and the overfill switch are priced in their own BOQ sections, not repeated here.</p>`,
+    `${p.attachments.length} line items in ${p.attachmentGroups.length} groups`)}
+
+  ${card('Assumptions & clarifications', ul(p.assumptions))}
+
+  <p class="footnote">Budgetary proposal generated from the parametric design. Firm quotation requires vendor plate prices, freight and duty confirmation, a geotechnical report and the client's specification. All prices in ${esc(p.currency)} unless stated.</p>`;
 }
 
 /* -------------------------------------------------------------------- shell */
@@ -276,7 +418,7 @@ function model3dTab(d) {
       ['Courses', d.geo.nCourses],
       ['Roof', esc(d.roof.shape)],
       ['Floating roof', d.roof.type.includes('floating') ? `deck at ${n1(d.geo.liquidLevel)} m` : 'n/a'],
-      ['Nozzles', `${d.appurts.find((a) => a.code === 'APP-03')?.qty || 0} shell + roof`],
+      ['Nozzles', `${d.appurts.filter((a) => a.group === 'Nozzles & connections').reduce((x, a) => x + a.qty, 0)} shell + roof`],
       ['Stair', 'Spiral / straight stair to roof'],
     ]))}
     ${card('How the model is built', ul([
@@ -505,7 +647,7 @@ function boqTab(d) {
     }
     rows.push([
       esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty),
-      `<input class="inp rate" data-rate="${esc(i.code)}" value="${Math.round(i.rate * boq.fx)}" inputmode="decimal">`,
+      `<input class="inp rate" data-rate="${esc(i.code)}" value="${boq.fx < 0.2 ? Math.round(i.rate * boq.fx * 1000) / 1000 : Math.round(i.rate * boq.fx)}" inputmode="decimal" step="any">`,
       fmtMoney(i.amount, boq),
     ]);
   }
@@ -627,6 +769,7 @@ function docsTab(d) {
 export function renderView(tab, d, opt) {
   switch (tab) {
     case 'design': return designTab(d);
+    case 'proposal': return proposalTab(d);
     case 'shell': return shellTab(d);
     case 'roof': return roofTab(d);
     case 'layouts': return layoutsTab(d);

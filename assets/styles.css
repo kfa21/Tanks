@@ -508,3 +508,10 @@ td.grp {
   .workspace { display: block; }
   .card, .kpi { box-shadow: none; break-inside: avoid; }
 }
+
+/* proposal scope matrix dots */
+.mx { font-weight: 600; font-size: 13px; }
+.mx.y { color: #0f766e; }
+.mx.s { color: #b45309; }
+.mx.n { color: #94a3b8; }
+.nw { white-space: nowrap; }

@@ -162,6 +162,95 @@ export function reportHTML(d) {
   </body></html>`;
 }
 
+export function proposalHTML(d) {
+  const p = d.proposal;
+  if (!p) return reportHTML(d);
+  const M = (v) => fmtMoney(v, d.boq);
+  const mx = (v) => (v === '●' ? '<b>●</b>' : v === '○' ? '○' : '—');
+  const opt = (id) => p.options.find((o) => o.id === id) || p.options[0];
+  const turnkey = opt('C');
+
+  const cover = `
+  <div class="cover">
+    <h1>Commercial &amp; Technical Proposal</h1>
+    <div class="sub">${esc(d.inp.projectName || 'Tank Package')}${d.inp.client ? ' · ' + esc(d.inp.client) : ''}</div>
+    <h2 style="border:none;margin:10px 0 2px">${esc(p.tank.type)} — ${n2(p.tank.D)} m dia × ${n2(p.tank.H)} m high</h2>
+    <div class="sub">${esc(p.tank.fluid)} · ${n0(p.tank.capacity)} m³ gross · ${n0(p.tank.working)} m³ working</div>
+    <div class="meta">
+      <span>Ref: ${esc(p.reference)}</span><span>Date: ${esc(p.date)}</span>
+      <span>Site: ${esc(p.city)}, ${esc(p.country)}</span><span>Currency: ${esc(p.currency)}</span>
+      <span>Validity: ${p.validityDays} days</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi">Turnkey (ex-VAT)<b>${M(turnkey.amount)}</b></div>
+      <div class="kpi">Tank package<b>${M(opt('B').amount)}</b></div>
+      <div class="kpi">Supply only<b>${M(opt('A').amount)}</b></div>
+      <div class="kpi">Total steel<b>${n1(p.tank.tonnes)} t</b></div>
+      <div class="kpi">Programme<b>${d.schedule.projectWeeks} weeks</b></div>
+    </div>
+  </div>`;
+
+  const options = `<h2>1. Commercial options</h2>${ptbl(['Option', 'Scope', 'Basis', `Price (${esc(p.currency)})`],
+    p.options.map((o) => [`<b>${o.id}</b>`, esc(o.name), esc(o.note), `<b>${M(o.amount)}</b>`]))}
+    <p class="note">Budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the invoice. Option C is the full scope described below.</p>
+    <h3>Payment milestones</h3>${ptbl(['Milestone', 'Share', 'Trigger'], p.payment.map((m) => [esc(m.milestone), `${m.pct}%`, esc(m.trigger)]))}`;
+
+  const technical = `<h2>2. Technical scope</h2>${ptbl(['Discipline', 'Scope of work', 'Deliverables'],
+    p.technicalScope.map((s) => [esc(s.area), esc(s.scope), esc(s.deliverable)]))}`;
+
+  const commercial = `<h2>3. Commercial scope &amp; terms</h2>${ptbl(['Item', 'Basis'], p.commercialScope.map((s) => [esc(s.item), esc(s.detail)]))}`;
+
+  const matrix = `<h2>4. Scope matrix</h2>${ptbl(['Activity', 'A · Supply only', 'B · Supply + erect', 'C · Turnkey'],
+    p.matrix.map((r) => [esc(r.activity), mx(r.A), mx(r.B), mx(r.C)]))}
+    <p class="note">${esc(p.matrixLegend)}</p>`;
+
+  const inclExc = `<h2>5. Inclusions and exclusions</h2>${ptbl(['Included', 'Excluded'],
+    Array.from({ length: Math.max(p.inclusions.length, p.exclusions.length) }, (_, i) => [esc(p.inclusions[i] || ''), esc(p.exclusions[i] || '')]))}`;
+
+  const method = `<h2>6. Construction method</h2>
+    <p><b>Shell erection:</b> ${esc(p.construction.method.name)} — ${esc(p.construction.method.when)}</p>
+    <ul>${p.construction.methodWhy.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+    <p><b>Roof:</b> ${esc(p.construction.roof.name)} — ${esc(p.construction.roof.when)}</p>
+    <ul>${p.construction.roofWhy.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+    ${ptbl(['Method', 'Applicability', 'Cost', 'Programme', 'Risk'],
+      p.construction.catalog.map((m) => [esc(m.name), esc(m.when), esc(m.cost), esc(m.schedule), esc(m.risk)]))}
+    <h3>Lifting plan</h3>${ptbl(['Parameter', 'Value'], [
+      ['Heaviest lift', `${n1(p.construction.lifts.heaviest)} t`],
+      ['Roof package', `${n1(p.construction.lifts.roofPackage)} t`],
+      ['Recommended crane', esc(p.construction.lifts.crane)],
+      ['Working radius', `${n1(p.construction.lifts.radius)} m`],
+      ['Crane mobilisation (budget)', M(p.construction.lifts.cost)],
+    ])}`;
+
+  const sourcing = `<h2 class="pb">7. Fabrication location study — ${esc(p.country)} base</h2>${ptbl(
+    ['Option', 'Transport', `Landed cost (${esc(p.currency)})`, 'Δ vs local', 'Lead time', 'Comment'],
+    p.sourcing.options.map((s) => [esc(s.name), esc(s.mode), M(s.amount), s.delta === 0 ? 'baseline' : `${s.delta > 0 ? '+' : '−'}${M(Math.abs(s.delta))}`, `${s.leadTotal} w`, esc(s.note)]),
+  )}<p><b>Recommendation:</b> ${esc(p.sourcing.recommendation.text)}</p>
+  <p class="note">Freight on ${n1(p.tank.tonnes)} t of steel; 5% customs duty applies to non-GCC origin only. VAT excluded. Add 2–3% for marine insurance and port handling on sea freight.</p>
+  <h3>On-site rolling machine</h3>${ptbl(['Parameter', 'Value'], [
+    ['Required', p.sourcing.rolling.needed ? 'Yes' : 'No — shop rolling'],
+    ['Machine', esc(p.sourcing.rolling.spec)],
+    ['Footprint / mass', esc(p.sourcing.rolling.footprint)],
+    ['Crew', esc(p.sourcing.rolling.crew)],
+    ['Output', esc(p.sourcing.rolling.output)],
+    ['Mobilisation (budget)', M(p.sourcing.rolling.mobilisation)],
+    ['Monthly rental (budget)', M(p.sourcing.rolling.monthly)],
+  ])}<p class="note">${esc(p.sourcing.rolling.reason)} ${esc(p.sourcing.rolling.note)}</p>`;
+
+  const attachments = `<h2 class="pb">8. Attachment register</h2>${ptbl(
+    ['Group', 'Code', 'Item', 'Specification', 'Qty', 'Unit', 'Rate', 'Amount'],
+    p.attachments.map((a) => [esc(a.group), esc(a.code), esc(a.desc), esc(a.spec), a.qty, esc(a.unit), M(a.rate), M(a.amount)]),
+  )}<p class="note">Attachment total ${M(p.attachmentTotal)}. Rim seals, foam, cathodic protection, ATG and the overfill switch are priced separately.</p>`;
+
+  const assumptions = `<h2>9. Assumptions &amp; clarifications</h2><ul>${p.assumptions.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
+    <h2>10. Sign-off</h2><div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
+    <p class="note">Budgetary proposal generated from the parametric design. Firm quotation requires vendor plate prices, freight and duty confirmation, a geotechnical report and the client specification.</p>`;
+
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(p.reference)} - Proposal</title><style>${CSS}</style></head><body>
+  ${cover}${options}${technical}${commercial}${matrix}${inclExc}${method}${sourcing}${attachments}${assumptions}
+  </body></html>`;
+}
+
 export function drawingsHTML(d) {
   const items = [
     ['General arrangement - elevation', DW.elevationSVG(d)],

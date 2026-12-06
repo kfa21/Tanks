@@ -19,6 +19,8 @@ for (const c of cases) {
     ['steel t', d.quantities.totalSteel], ['boq total', d.boq.total], ['weld m', d.weld.totalLength],
     ['project days', d.schedule.projectDur], ['tasks', d.schedule.tasks.length], ['itp', d.docs.itp.length],
     ['plates', d.layouts.summary.shellPlates], ['foam L/min', d.fire.foamSolution],
+    ['turnkey', d.proposal.options[2].amount], ['attachments', d.proposal.attachments.length],
+    ['sourcing options', d.proposal.sourcing.options.length],
   ];
   const bad = sanity.filter(([, v]) => !finite(v) || v < 0);
   const courseT = d.shell.courses.map((x) => x.t);
@@ -27,13 +29,14 @@ for (const c of cases) {
   console.log(`\n=== ${c.name}`);
   console.log(`D=${d.geo.D} m  H=${d.geo.H} m  courses=${d.geo.nCourses}  t=${courseT.join('/')} mm  min governing`);
   console.log(`gross=${d.geo.capacity.toFixed(0)} m3  working=${d.geo.working.toFixed(0)} m3  steel=${d.quantities.totalSteel} t`);
-  console.log(`cost=${d.boq.total.toLocaleString()} INR  (${d.boq.costPerM3.toLocaleString()}/m3)  items=${d.boq.items.length}`);
+  console.log(`cost=${Math.round(d.boq.total * d.boq.fx).toLocaleString()} ${d.boq.currency}  (${Math.round(d.boq.costPerM3 * d.boq.fx).toLocaleString()}/m3)  items=${d.boq.items.length}  fx=${d.boq.fx}`);
   console.log(`weld=${d.weld.totalLength} m  NDT RT=${d.weld.rtLength} m  consumables=${d.weld.consumablesKg} kg`);
   console.log(`schedule=${d.schedule.projectDur} d  critical=${d.schedule.critical.join(',')}`);
   console.log(`foundation concrete=${d.civil.concreteM3} m3  bearing util=${(d.civil.util * 100).toFixed(0)}%  bund=${d.bund.capacity} m3`);
   console.log(`anchors=${d.anchor.required ? d.anchor.n + 'x' + d.anchor.dia : 'none'}  uplift=${d.anchor.uplift} kN`);
   console.log(`plates: shell=${d.layouts.summary.shellPlates} bottom=${d.layouts.summary.bottomPlates} roof=${d.layouts.summary.roofPlates} heaviest=${d.layouts.summary.heaviestPlate} kg`);
   console.log(`governed by: ${d.shell.courses[0].governedBy}`);
+  console.log(`proposal: method=${d.proposal.construction.methodId} roof=${d.proposal.construction.roofId} sourcing=${d.proposal.sourcing.bestId}->${d.proposal.sourcing.recommendedId} (${d.proposal.sourcing.savingPct}%) attach=${d.proposal.attachments.length} turnkey=${Math.round(d.proposal.options[2].amount * d.boq.fx).toLocaleString()}`);
   if (bad.length) { console.log('  FAIL non-finite:', bad); failed++; }
   if (!monotonic) { console.log('  FAIL thickness not monotonic'); failed++; }
   if (!capOK) { console.log('  FAIL capacity mismatch'); failed++; }

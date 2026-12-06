@@ -1,10 +1,10 @@
 // Application shell: state, sidebar inputs, tabs, event wiring, storage, exports.
 import { FLUIDS, findFluid } from '../data/fluids.js';
-import { TANK_TYPES, findTankType, MATERIALS, SOILS, SITE_CLASSES, CURRENCIES, PLATE_WIDTHS, PLATE_LENGTHS } from '../data/standards.js';
+import { TANK_TYPES, findTankType, MATERIALS, SOILS, SITE_CLASSES, CURRENCIES, COUNTRIES, PLATE_WIDTHS, PLATE_LENGTHS } from '../data/standards.js';
 import { computeDesign, defaultInput, normalizeInput, optimizeDesign, serializeInput, SCALAR_KEYS } from '../engine/index.js';
 import { TABS, renderView, fmtMoney } from './views.js';
 import { mount3D } from '../render/view3d.js';
-import { reportHTML, drawingsHTML, boqHTML, openPrint } from './print.js';
+import { reportHTML, drawingsHTML, boqHTML, proposalHTML, openPrint } from './print.js';
 
 const STATE_KEY = 'tankforge.current.v1';
 const PROJ_KEY = 'tankforge.projects.v1';
@@ -163,6 +163,7 @@ function sidebarHTML(d) {
   <div class="side-group">
     <h4>Commercial</h4>
     <div class="two">
+      ${selectField('Country', 'country', COUNTRIES.map((c) => ({ value: c.id, label: c.name })), d)}
       ${selectField('Currency', 'currency', CURRENCIES.map((c) => ({ value: c.id, label: `${c.id} (${c.symbol.trim()})` })), d)}
       ${field('FX rate', 'fx', d, { step: '0.0001', min: 0.0001 })}
     </div>
@@ -245,6 +246,14 @@ function setField(name, el) {
     state.input.currency = v;
     const c = CURRENCIES.find((x) => x.id === v);
     if (c) state.input.fx = c.fx;
+  } else if (name === 'country') {
+    state.input.country = v;
+    const c = COUNTRIES.find((x) => x.id === v);
+    if (c) {
+      const cur = CURRENCIES.find((x) => x.id === c.currency);
+      if (cur) { state.input.currency = cur.id; state.input.fx = cur.fx; }
+      state.input.taxPct = c.vat;
+    }
   } else {
     state.input[name] = v;
   }
@@ -362,6 +371,8 @@ function init() {
         openPrint(drawingsHTML(state.design));
       } else if (a === 'print-boq') {
         openPrint(boqHTML(state.design));
+      } else if (a === 'print-proposal') {
+        openPrint(proposalHTML(state.design));
       } else if (a === 'print-opt') {
         if (state.opt) openPrint(reportHTML(state.design));
       } else if (a === 'csv') {

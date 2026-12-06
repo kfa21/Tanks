@@ -3,22 +3,70 @@ import { r2 } from './core.js';
 
 export function buildAppurtenances(geo, tt, inp, fluid) {
   const D = geo.D;
-  const isFloating = !tt.fixed || tt.roofShape === 'ifr' || tt.roofShape === 'alu';
+  const H = geo.H;
   const big = D >= 30;
+  const small = D < 6;
+  const isFloating = !tt.fixed || tt.roofShape === 'ifr' || tt.roofShape === 'alu';
+  const efr = tt.id === 'efr';
   const items = [];
-  const add = (code, desc, spec, qty, unit, rate) => items.push({ code, desc, spec, qty: r2(qty, 0), unit, rate });
+  const add = (group, code, desc, spec, qty, unit, rate) => {
+    if (!(qty > 0)) return;
+    items.push({ code, group, desc, spec, qty: r2(qty, 0), unit, rate });
+  };
 
-  add('APP-01', 'Shell manhole', '24" (600 NB) Class 150, API 650 Fig. 5-7, with cover & gasket', D < 20 ? 2 : 3, 'each', 62000);
-  add('APP-02', 'Roof manhole', '24" (600 NB) hinged, with gasket & davit', 1, 'each', 58000);
-  add('APP-03', 'Shell nozzles & reinforcing pads', 'Inlet / outlet / drain / vent / foam / instrument / sample / spare, 4"-16" with WN flanges', big ? 11 : 8, 'each', 54000);
-  add('APP-04', 'Spiral / straight stairway', 'Galvanised stair, 30 deg, with handrail to roof', 1, 'lot', 1200 + 780 * geo.H);
-  add('APP-05', 'Roof perimeter handrail & toe plate', 'Galvanised, 1.05 m high, 50 mm ball standard', r2(Math.PI * D, 0), 'm', 3400);
-  add('APP-06', 'Gauge hatch / float & tape gauge', 'API MPMS compliant, 8" gauge hatch', isFloating ? 1 : 1, 'each', 48000);
-  add('APP-07', 'Grounding lugs & earthing', '2-hole lug, 4 per tank with 25x6 Cu strip', 4, 'each', 6500);
-  add('APP-08', 'Tank nameplate & hold-down', 'SS nameplate with design data', 1, 'each', 9500);
-  add('APP-09', 'Overflow / emergency drain', '12" overflow with deflector' + (isFloating ? ' and roof drain sump' : ''), 1, 'each', 68000);
-  if (tt.fixed && tt.roofShape !== 'dome') add('APP-10', 'Roof drain & sump', '100 NB with strainer and swing joint', 2, 'each', 42000);
-  if (fluid && fluid.insulate) add('APP-11', 'Steam coil / suction heater', 'Heating coil sized for 15 C rise, 10 bar steam', 1, 'lot', 950000);
+  // access & openings
+  add('Access & openings', 'APP-01', 'Shell manhole', '24" (600 NB) Class 150 to API 650 Fig. 5-7, cover, gasket and davit', small ? 1 : D < 20 ? 2 : 3, 'each', 62000);
+  if (!efr) add('Access & openings', 'APP-02', 'Roof manhole', '24" hinged with gasket, davit and safety interlock', 1, 'each', 58000);
+  add('Access & openings', 'APP-03', 'Shell cleanout door', '24" x 36" rectangular, reinforced, gasketed and hinged', 1, 'each', 56000);
+  add('Access & openings', 'APP-04', 'Gauge / dip hatch', '8" API MPMS with cap, chain and vapour seal', 1, 'each', 48000);
+  add('Access & openings', 'APP-05', 'Sampling hatch', '4" vapour-tight sampling hatch with closure', 1, 'each', 36000);
+
+  // nozzles & connections
+  const inlet = D >= 20 ? '12"' : '8"';
+  add('Nozzles & connections', 'APP-06', 'Inlet nozzle', `${inlet} WN RF 150# with reinforcing pad and blind`, 1, 'each', 54000);
+  add('Nozzles & connections', 'APP-07', 'Outlet nozzle', `${inlet} WN RF 150# with reinforcing pad`, 1, 'each', 54000);
+  add('Nozzles & connections', 'APP-08', 'Drain / water draw-off nozzle', '6" with internal sump, isolation valve and blind', 1, 'each', 48000);
+  add('Nozzles & connections', 'APP-09', 'Vent nozzle with flame arrestor', '8" open vent with SS flame arrestor and weather hood', 1, 'each', 92000);
+  add('Nozzles & connections', 'APP-10', 'Foam connection nozzle', '4" with blind, foam chamber and deflector', 1, 'each', 52000);
+  add('Nozzles & connections', 'APP-11', 'Instrument nozzle', '4" for level gauge / ATG with reinforcing pad', 1, 'each', 38000);
+  add('Nozzles & connections', 'APP-12', 'Sample connection', '2" with valve, cooler and closure', 1, 'each', 30000);
+  add('Nozzles & connections', 'APP-13', 'Spare nozzle', '6" blanked with reinforcing pad', big ? 2 : 1, 'each', 34000);
+
+  // relief & pressure protection
+  if (!efr) add('Relief & pressure protection', 'APP-14', 'Pressure / vacuum relief valve', '8" breather valve set to design pressure and vacuum', 1, 'each', 98000);
+  if (!efr) add('Relief & pressure protection', 'APP-15', 'Emergency vent', '12" emergency vent with flame arrestor', 1, 'each', 125000);
+  if (isFloating) add('Relief & pressure protection', 'APP-16', 'Rim vent', '4" rim vent with flame arrestor', Math.max(2, Math.round((Math.PI * D) / 12)), 'each', 26000);
+  if (isFloating) add('Relief & pressure protection', 'APP-17', 'Vacuum breaker', '4" vacuum breaker on roof drain / rim', 2, 'each', 38000);
+
+  // level & instrumentation
+  add('Level & instrumentation', 'APP-18', 'Float & tape level gauge', 'API MPMS float, tape, guide and calibrated scale', 1, 'each', 62000);
+  if (small) add('Level & instrumentation', 'APP-19', 'Sight glass level indicator', 'Reflex glass, 3/4" connections with isolation valves', 1, 'each', 26000);
+  add('Level & instrumentation', 'APP-20', 'Stilling well for level gauge', '6" perforated well with bracket', 1, 'each', 42000);
+
+  // ladders & platforms
+  add('Ladders & platforms', 'APP-21', 'Spiral / straight stairway to roof', 'Galvanised, 30 deg, handrail and toe plate', 1, 'lot', 1200 + 780 * H);
+  if (efr) add('Ladders & platforms', 'APP-22', 'Rolling roof ladder', 'Rail-mounted rolling ladder with counterweight and self-levelling steps', 1, 'each', 175000);
+  if (small) add('Ladders & platforms', 'APP-23', 'Caged shell ladder', 'Galvanised with safety cage and rest platform', 1, 'each', 145000);
+  add('Ladders & platforms', 'APP-24', 'Roof walkway and platform', 'Galvanised grating 1.0 m wide with handrail', 1, 'lot', 85000);
+
+  // sumps & drains
+  add('Sumps & drains', 'APP-25', 'Bottom sump', '600 x 600 x 300 with drain connection and grating', 1, 'each', 34000);
+  if (isFloating) add('Sumps & drains', 'APP-26', 'Roof drain with swing joint', '6" with strainer, swing joint, check valve and sump', efr ? 4 : 2, 'each', 46000);
+  else if (tt.roofShape !== 'dome') add('Sumps & drains', 'APP-26', 'Roof drain with sump', '4" with strainer and downpipe', 2, 'each', 42000);
+  add('Sumps & drains', 'APP-27', 'Overflow / emergency drain', '12" overflow with deflector and seal', 1, 'each', 68000);
+
+  // heating
+  if ((fluid && fluid.insulate) || inp.insulate) {
+    add('Heating', 'APP-28', 'Steam coil / suction heater', 'Sized for 15 C rise, 10 bar steam, with traps and valves', 1, 'lot', 950000);
+    add('Heating', 'APP-29', 'Steam tracing and pipe insulation', 'Tracing on outlet and drain lines with mineral wool and Al cladding', 1, 'lot', 380000);
+  }
+
+  // earthing & miscellaneous
+  add('Earthing & miscellaneous', 'APP-30', 'Grounding lugs and earthing strip', '4 lugs with 25 x 6 mm Cu strip', 4, 'each', 6500);
+  add('Earthing & miscellaneous', 'APP-31', 'Tank nameplate', 'SS with design data and calibration table', 1, 'each', 9500);
+  if (efr) add('Earthing & miscellaneous', 'APP-32', 'Foam dam', 'SS 300 mm high on rim with drain slots', 1, 'lot', 48000);
+  if (isFloating) add('Earthing & miscellaneous', 'APP-33', 'Guide pole and well', 'With roller, seal and sampling platform', 1, 'each', 78000);
+  if (isFloating) add('Earthing & miscellaneous', 'APP-34', 'Earthing shunts', 'SS braid between roof and shell', 8, 'each', 4500);
   return items;
 }
 
@@ -65,7 +113,7 @@ export function buildBoq(ctx) {
   add('A-03', 'Tank steelwork', 'Annular plates / sketch plates', 'kg', bottom.weightAnn, plateRate);
   if (!aluRoof) add('A-04', 'Tank steelwork', `${roof.shape} plates`, 'kg', roof.plateWeight, plateRate);
   add('A-05', 'Tank steelwork', 'Roof structure (rafters, columns, ring beams, wind girder)', 'kg', roof.structureWeight, rates.steelStruct);
-  add('A-06', 'Tank steelwork', 'Spiral stairway, platform & handrail', 'kg', quantities.stairsKg + quantities.handrailKg, rates.steelStruct);
+  add('A-06', 'Tank steelwork', 'Roof perimeter handrail, toe plate & platform (stairway priced under APP-21)', 'kg', quantities.handrailKg, rates.steelStruct);
   add('A-07', 'Tank steelwork', 'Anchor bolts, chairs & templates', 'kg', ctx.anchor.weight, rates.anchorBolt);
   if (aluRoof) add('A-08', 'Tank steelwork', 'Aluminium internal floating roof (complete with pontoons, legs, fittings)', 'm2', roof.deckArea, rates.aluIfr);
 
