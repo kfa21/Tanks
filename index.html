@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TankForge — Storage Tank Design, Estimation & Construction Suite</title>
+  <meta name="description" content="API 650 storage tank design, optimised BOQ, plate layouts, weld plan, ITP, methodology, schedule, civil, bund, foam, CP and leak detection for oil and gas tanks.">
+  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b1220'/%3E%3Cpath d='M16 22h32v26a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4z' fill='%2394a3b8'/%3E%3Cellipse cx='32' cy='22' rx='16' ry='5' fill='%23f59e0b'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="12" fill="#0e1726"/>
+        <path d="M15 22h34v27a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4z" fill="#94a3b8"/>
+        <ellipse cx="32" cy="22" rx="17" ry="5" fill="#f59e0b"/>
+        <path d="M15 38h34M15 47h34" stroke="#475569" stroke-width="1.6"/>
+      </svg>
+      <div class="brand-text">
+        <strong>TankForge</strong>
+        <span>Storage tank design · estimation · construction package</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <select id="projectSelect" class="select" title="Load a saved project"></select>
+      <button id="btnSave" class="btn ghost" title="Save to this browser">Save</button>
+      <button id="btnNew" class="btn ghost" title="New tank">New</button>
+      <button id="btnExport" class="btn ghost" title="Export design JSON">JSON</button>
+      <button id="btnPrint" class="btn accent" title="Print / save as PDF">Report</button>
+      <button id="btnToggleSide" class="btn icon" title="Show / hide inputs">☰</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="side-head">
+        <h2>Design inputs</h2>
+        <span class="side-tag">API 650</span>
+      </div>
+      <div id="sidebarBody" class="side-body"></div>
+      <div class="side-foot">
+        <p>Preliminary / tender-grade engineering. Verify against the governing code edition and site data before construction.</p>
+      </div>
+    </aside>
+
+    <section class="content">
+      <nav id="tabs" class="tabs" aria-label="Workspace sections"></nav>
+      <div id="view" class="view" role="main"></div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script type="module" src="src/ui/app.js"></script>
+</body>
+</html>

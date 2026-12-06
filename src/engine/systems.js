@@ -1,0 +1,252 @@
+// Ancillary systems: civil foundation, dyke/bund, foam & firefighting, cathodic
+// protection, leak detection, rim seals. All quantities feed the BOQ.
+import { SOILS, RATES } from '../data/standards.js';
+import { r2 } from './core.js';
+
+export function buildCivil(geo, inp, shell, roof, bottom, loads, anchor) {
+  const D = geo.D;
+  const soil = SOILS.find((s) => s.id === (inp.soil || 'medium')) || SOILS[1];
+  const bearing = Number(inp.soilBearing) || soil.bearing;
+  const ringW = Math.max(0.45, Math.min(1.0, 0.035 * D + 0.25));       // ringwall width
+  const ringH = Math.max(0.6, Math.min(1.2, 0.5 + D * 0.008));         // ringwall depth below top
+  const topAboveGrade = 0.15;
+  const meanDia = D + ringW;
+  const ringVolume = Math.PI * meanDia * ringW * ringH;
+  const pccThk = 0.1;
+  const pccArea = Math.PI * meanDia * ringW;
+  const pccVolume = pccArea * pccThk;
+  const sandThk = 0.1;
+  const sandVolume = (Math.PI * (D - 2 * 0.6) ** 2) / 4 * sandThk;
+  const bitumenThk = 0.075;
+  const bitumenVolume = (Math.PI * (D - 2 * 0.6) ** 2) / 4 * bitumenThk;
+  const excDepth = ringH + pccThk + 0.25;
+  const excArea = (Math.PI * (D + 2 * ringW + 2.5) ** 2) / 4;
+  const excavation = excArea * excDepth;
+  const backfill = Math.max(0, excavation - ringVolume - pccVolume - sandVolume - bitumenVolume);
+
+  const concKN = ringVolume * 24;                            // kN
+  const foundationArea = Math.PI * meanDia * ringW;           // ringwall bearing area
+  const contentKN = Number(inp.G) * geo.working * 9.81;
+  // The ringwall carries shell + roof + its own weight; product is carried by the
+  // bottom plate onto the prepared subgrade inside the ring.
+  const ringLoad = loads.shellKN + loads.roofKN + concKN;
+  const ringPressure = ringLoad / Math.max(foundationArea, 0.1);
+  const soilArea = geo.area;
+  const soilPressure = (contentKN + loads.bottomKN) / Math.max(soilArea, 0.1);
+  const pressure = Math.max(ringPressure, soilPressure);
+  const util = pressure / bearing;
+  const tankLoad = loads.deadKN + contentKN;
+
+  // ring wall reinforcement
+  const rebarKg = ringVolume * 105;
+  const formArea = 2 * Math.PI * meanDia * ringH + 2 * Math.PI * (meanDia + ringW) * ringH;
+
+  // settlement monitoring
+  const settlementPoints = D <= 20 ? 8 : D <= 40 ? 12 : 16;
+  const piles = bearing < 100 ? Math.ceil(tankLoad / (bearing * 0.6)) : 0;
+
+  const items = {
+    ringW: r2(ringW, 2), ringH: r2(ringH, 2), topAboveGrade,
+    ringVolume: r2(ringVolume, 2), pccVolume: r2(pccVolume, 2),
+    sandVolume: r2(sandVolume, 2), bitumenVolume: r2(bitumenVolume, 2),
+    excavation: r2(excavation, 1), backfill: r2(backfill, 1),
+    rebarKg: r2(rebarKg, 0), formArea: r2(formArea, 1),
+    concreteM3: r2(ringVolume + pccVolume, 2),
+    tankLoad: r2(tankLoad, 0), pressure: r2(pressure, 1), ringPressure: r2(ringPressure, 1),
+    soilPressure: r2(soilPressure, 1), bearing: r2(bearing, 1), util: r2(util, 2),
+    soil: soil.name, settlementPoints, piles,
+    anchorBolts: anchor.n, boltDia: anchor.dia, boltWeight: anchor.weight,
+    details: [
+      `Ringwall width ${r2(ringW * 1000, 0)} mm, depth ${r2(ringH * 1000, 0)} mm (${topAboveGrade * 1000} mm above finished grade).`,
+      `M30 concrete, ${r2(rebarKg, 0)} kg TMT Fe500 reinforcement, ${r2(formArea, 0)} m2 formwork.`,
+      `${r2(sandThk * 1000, 0)} mm compacted sand cushion, ${r2(bitumenThk * 1000, 0)} mm hot bituminous sand layer under bottom plates.`,
+      `Bottom slope ${bottom.slopePct}% to centre sump; ${settlementPoints} settlement monitoring points on the ringwall.`,
+      piles ? `Ground improvement / ${piles} piles indicated: allowable bearing ${bearing} kPa is marginal.` : `Allowable bearing ${bearing} kPa, utilisation ${r2(util * 100, 0)}%.`,
+    ],
+  };
+  return items;
+}
+
+export function buildBund(geo, inp) {
+  const D = geo.D;
+  const capacity = geo.working * 1.1;                 // 110% of largest tank (NFPA 30 / OISD-118)
+  const wallH = Math.min(1.8, Math.max(1.0, Number(inp.bundHeight) || 1.2));
+  const tankFootprint = (Math.PI * D * D) / 4;
+  const clearance = Math.max(2, D * 0.12);
+  const netAreaNeeded = capacity / wallH;
+  const innerArea = netAreaNeeded + tankFootprint;
+  const side = Math.sqrt(innerArea);
+  const dikeLength = 4 * side;
+  const wallThk = 0.25;
+  const wallVolume = dikeLength * wallH * wallThk;
+  const liningArea = innerArea + dikeLength * wallH;
+  const slope = 0.01;
+  return {
+    capacity: r2(capacity, 0), wallH: r2(wallH, 2), wallThk,
+    innerArea: r2(innerArea, 1), side: r2(side, 1), dikeLength: r2(dikeLength, 1),
+    wallVolume: r2(wallVolume, 2), liningArea: r2(liningArea, 1),
+    freeboard: r2(wallH - capacity / innerArea, 2), slopePct: 1,
+    sumpVolume: r2(capacity * 0.01, 1), clearance: r2(clearance, 1),
+    notes: [
+      `Bund capacity ${r2(capacity, 0)} m3 = 110% of the largest tank working capacity.`,
+      `Wall height ${wallH} m (max 1.8 m per NFPA 30), RCC wall ${wallThk * 1000} mm thick with movement joints at 6 m.`,
+      'Impervious lining 1.5 mm HDPE / 2 mm FRP with 1% fall to a trapped drainage sump and normally-closed valve.',
+      'Bund clear of tank shell by at least 2 m; access ramp and escape stair provided at two opposite corners.',
+    ],
+  };
+}
+
+export function buildFire(geo, inp, tt, roof, fluid) {
+  const D = geo.D;
+  const floating = !tt.fixed || roof.type.startsWith('internal-floating');
+  const isEfr = tt.id === 'efr';
+  const area = (Math.PI * D * D) / 4;
+  const shellArea = Math.PI * D * geo.H;
+  let foamSolution = 0;     // L/min
+  let foamBasis = '';
+  let sealArea = 0;
+  let pourers = 0;
+  let monitors = 0;
+  let foamDuration = 20;    // minutes
+
+  if (isEfr) {
+    const damWidth = 0.6;
+    sealArea = Math.PI * D * damWidth;
+    foamSolution = sealArea * 12.2;
+    foamBasis = `Rim seal protection: ${r2(sealArea, 1)} m2 x 12.2 L/min/m2 (NFPA 11 rim seal application)`;
+    pourers = Math.max(2, Math.ceil((Math.PI * D) / 30));
+    monitors = Math.max(2, Math.ceil(D / 25));
+    foamDuration = 20;
+  } else if (floating) {
+    // IFR protected by fixed deluge/foam over the deck rim and by the fixed roof system
+    sealArea = Math.PI * D * 0.5;
+    foamSolution = area * 4.1;
+    foamBasis = `Top surface application over IFR deck: ${r2(area, 0)} m2 x 4.1 L/min/m2`;
+    pourers = 2;
+    monitors = Math.max(2, Math.ceil(D / 25));
+  } else {
+    foamSolution = area * 4.1;
+    foamBasis = `Sub-surface foam application: ${r2(area, 0)} m2 x 4.1 L/min/m2 (fixed roof hydrocarbon)`;
+    pourers = area > 500 ? 2 : 1;
+    monitors = Math.max(1, Math.ceil(D / 30));
+  }
+
+  const concPct = String(inp.foamType || 'AFFF 3%').includes('3') ? 3 : 6;
+  const foamConcentrate = foamSolution * concPct / 100;
+  const foamStock = foamConcentrate * foamDuration;                 // litres for one operation
+  const monitorFlow = 1200;                                          // L/min per monitor
+  const coolingArea = shellArea * (isEfr ? 1.0 : 1.0);
+  const coolingRate = 1.0;                                           // L/min/m2 exposed shell
+  const coolingWater = coolingArea * coolingRate;
+  const waterDemand = foamSolution + coolingWater;
+  const monitorCount = Math.max(monitors, Math.ceil(waterDemand / monitorFlow));
+  const hydrants = Math.max(2, Math.ceil((Math.PI * D * 1.5) / 30));
+  const waterStorage = (waterDemand * 60) / 1000;                    // m3 for 60 min
+  const pipeLength = Math.PI * (D / 2 + 8) * 2;
+  return {
+    area: r2(area, 0), foamSolution: r2(foamSolution, 0), foamBasis, foamPct: concPct,
+    foamConcentrate: r2(foamConcentrate, 1), foamStock: r2(foamStock, 0), foamDuration,
+    pourers, monitors: monitorCount, coolingWater: r2(coolingWater, 0),
+    waterDemand: r2(waterDemand, 0), hydrants, waterStorage: r2(waterStorage, 0),
+    pipeLength: r2(pipeLength, 0), sealArea: r2(sealArea, 1),
+    monitorFlow, delugeNozzles: Math.max(4, Math.ceil(shellArea / 25)),
+    notes: [
+      foamBasis,
+      `${monitorCount} foam/water monitor(s) at 1200 L/min each, ${hydrants} hydrants on a ${r2(pipeLength, 0)} m ring main.`,
+      `Foam concentrate stock ${r2(foamStock, 0)} L of ${concPct}% AFFF/AR for ${foamDuration} min operation; ${pourers} foam pourer(s)/chamber(s).`,
+      `Fire water demand ${r2(waterDemand, 0)} L/min, storage ${r2(waterStorage, 0)} m3 for 60 min, 2 x 100% pumps.`,
+      'Independent high-high level switch with API 2350 overfill protection; foam system interlocked with tank gauging.',
+    ],
+  };
+}
+
+export function buildCP(geo, inp, tt, bottom) {
+  const D = geo.D;
+  const productArea = (Math.PI * D * D) / 4;
+  const externalArea = productArea + Math.PI * D * 0.6;
+  const internalCD = Number(inp.cpCurrentDensity) || 100;    // mA/m2 (water bottoms)
+  const externalCD = 10;                                      // mA/m2 in soil
+  const iInt = (productArea * internalCD) / 1000;             // A
+  const iExt = (externalArea * externalCD) / 1000;
+  const anodeOutput = 2.0;                                    // A per MMO anode
+  const safety = 1.25;
+  const internalAnodes = Math.ceil((iInt * safety) / anodeOutput);
+  const externalAnodes = Math.ceil((iExt * safety) / anodeOutput);
+  const rectifierA = r2(Math.max(iInt, iExt) * safety, 1);
+  const groundbedR = r2(3.5 / Math.max(Math.max(internalAnodes, externalAnodes), 1), 2);
+  const rectifierV = r2(2 + 8 + rectifierA * groundbedR, 0);
+  const anodeLife = 20;
+  const testPoints = Math.max(3, Math.ceil((Math.PI * D) / 40));
+  const coatedExternal = true;
+  return {
+    productArea: r2(productArea, 0), externalArea: r2(externalArea, 0),
+    internalCD, externalCD, iInt: r2(iInt, 2), iExt: r2(iExt, 2),
+    internalAnodes, externalAnodes, anodeOutput, rectifierA, rectifierV, groundbedR,
+    anodeLife, testPoints, coatedExternal,
+    referenceElectrodes: internalAnodes > 4 ? 2 : 1,
+    notes: [
+      `Internal CP on wetted bottom: ${r2(iInt, 2)} A at ${internalCD} mA/m2 -> ${internalAnodes} MMO/Ti anodes on ${Math.max(1, Math.ceil(internalAnodes / 4))} string(s).`,
+      `External soil side: ${r2(iExt, 2)} A at ${externalCD} mA/m2 with ${coatedExternal ? 'coated bottom' : 'bare bottom'} -> ${externalAnodes} anodes.`,
+      `Transformer-rectifier ${rectifierA} A / ${rectifierV} V, groundbed resistance ${groundbedR} ohm, ${anodeLife}-year anode design life.`,
+      `${testPoints} test points on the ringwall, ${internalAnodes > 4 ? 2 : 1} permanent Cu/CuSO4 reference electrode(s), 100 mV polarisation criterion.`,
+    ],
+  };
+}
+
+export function buildLeak(geo, inp, tt, bottom) {
+  const D = geo.D;
+  const mode = inp.leakSystem || 'double-bottom';
+  const interstitialArea = (Math.PI * D * D) / 4;
+  const sensors = mode === 'double-bottom' ? Math.max(2, Math.ceil(D / 15)) : 2;
+  const wells = 3;
+  const wellDepth = 6;
+  return {
+    mode, interstitialArea: r2(interstitialArea, 0), sensors, wells, wellDepth,
+    atg: 1, overfillSwitch: 1, sumps: 1,
+    sensitivity: mode === 'double-bottom' ? '0.4 L/h detectable (interstitial monitoring)' : '1.0 L/h inventory reconciliation',
+    notes: [
+      mode === 'double-bottom'
+        ? `Double bottom with ${r2(interstitialArea, 0)} m2 interstitial space, ${sensors} hydrocarbon/water sensors in collection sumps, sloped to low points.`
+        : 'Single bottom with release detection by inventory reconciliation, sump monitoring and groundwater observation.',
+      `${wells} monitoring wells at 120 deg around the ringwall, ${wellDepth} m deep, with bentonite seal and locking caps.`,
+      'ATG servo/radar gauge + independent high-high level switch (API 2350) + water interface probe.',
+      'Monthly inventory reconciliation (API 653 / API MPMS Ch. 3.1B) and annual precision test of the leak detection system.',
+    ],
+  };
+}
+
+export function buildSeals(geo, inp, tt, roof) {
+  const circumference = Math.PI * geo.D;
+  const floating = !tt.fixed || roof.type.startsWith('internal-floating');
+  if (!floating) {
+    return { required: false, primary: 0, secondary: 0, circumference: r2(circumference, 1), material: '-', notes: ['Fixed roof tank: no rim seal required.'] };
+  }
+  const primary = circumference;
+  const secondary = circumference;
+  const aluSeal = tt.id === 'ifr-alu';
+  return {
+    required: true, primary: r2(primary, 1), secondary: r2(secondary, 1),
+    circumference: r2(circumference, 1),
+    material: aluSeal ? 'PTFE / fluoroelastomer wiper, stainless finger plate' : 'Liquid-mounted primary (urethane/PTFE) + secondary wiper seal',
+    primaryType: 'Liquid-mounted (product side) mechanical shoe seal',
+    secondaryType: 'Vapour-mounted wiper / rim-mounted secondary seal',
+    gap: roof.rimSpace, notes: [
+      `Primary seal length ${r2(primary, 0)} m (rim circumference), secondary ${r2(secondary, 0)} m.`,
+      `Rim space ${roof.rimSpace * 1000} mm; seal gap tolerance +100/-0 mm, no gaps > 3 mm over 300 mm.`,
+      'Seal material compatible with stored product; earthing shunts at maximum 3 m spacing.',
+      'Secondary seal mandatory for volatile products (benzene, gasoline, naphtha) per emission regulations.',
+    ],
+  };
+}
+
+export function buildRates(inp) {
+  const f = Number(inp.rateFactor) || 1;
+  const out = {};
+  for (const k of Object.keys(RATES)) {
+    if (typeof RATES[k] === 'number') out[k] = RATES[k] * f;
+  }
+  if (inp.rates && typeof inp.rates === 'object') Object.assign(out, inp.rates);
+  out.currency = inp.currency || RATES.currency;
+  out.fx = Number(inp.fx) || 1;
+  return out;
+}

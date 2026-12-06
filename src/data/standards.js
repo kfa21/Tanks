@@ -1,0 +1,147 @@
+// Reference data: tank configurations, plate/material standards, unit rates.
+// Stress values follow API 650 Table 5.2a for the listed ASTM specifications and
+// MUST be verified against the edition of the code invoked in the design basis.
+
+export const TANK_TYPES = [
+  {
+    id: 'fixed-cone', name: 'Fixed Roof - Cone (supported / self-supporting)', short: 'FR Cone',
+    roofShape: 'cone', fixed: true, ratio: 0.50, freeboard: 0.30, minD: 3, maxD: 80,
+    desc: 'Cone roof on rafters and centre columns (self-supporting below ~12 m). Lowest cost, suited to low-vapour-pressure products.',
+  },
+  {
+    id: 'fixed-dome', name: 'Fixed Roof - Dome (spherical)', short: 'FR Dome',
+    roofShape: 'dome', fixed: true, ratio: 0.45, freeboard: 0.30, minD: 3, maxD: 80,
+    desc: 'Self-supporting spherical dome roof (API 650 Appendix G). Best for large diameters and low snow/wind loads.',
+  },
+  {
+    id: 'fixed-flat', name: 'Fixed Roof - Flat (supported)', short: 'FR Flat',
+    roofShape: 'flat', fixed: true, ratio: 0.40, freeboard: 0.30, minD: 3, maxD: 60,
+    desc: 'Flat roof on structural framing, 1:50 drainage slope. Used for water, chemicals and small tanks.',
+  },
+  {
+    id: 'efr', name: 'External Floating Roof (single deck + pontoon)', short: 'EFR',
+    roofShape: 'efr', fixed: false, ratio: 0.36, freeboard: 0.60, minD: 8, maxD: 90,
+    desc: 'Open-top tank with a steel pontoon floating roof, primary + secondary rim seals, rolling ladder, roof drains. Minimum vapour loss.',
+  },
+  {
+    id: 'ifr-steel', name: 'Internal Floating Roof (steel deck, fixed roof cover)', short: 'IFR Steel',
+    roofShape: 'ifr', fixed: true, ratio: 0.50, freeboard: 0.30, minD: 4, maxD: 60,
+    desc: 'Steel floating deck inside a fixed cone/dome roof. Retains vapour, protects product from weather, lower capex than EFR.',
+  },
+  {
+    id: 'ifr-alu', name: 'Internal Floating Roof (aluminium, honeycomb / pontoon)', short: 'IFR Alu',
+    roofShape: 'alu', fixed: true, ratio: 0.50, freeboard: 0.30, minD: 4, maxD: 60,
+    desc: 'Lightweight aluminium internal floating roof with full-contact or pontoon seals. Lowest deck load, ideal for retrofits.',
+  },
+];
+
+export function findTankType(id) {
+  return TANK_TYPES.find((t) => t.id === id) || TANK_TYPES[0];
+}
+
+// API 650 Table 5.2a (SI). Sd = design stress, St = hydrostatic test stress (MPa).
+export const MATERIALS = [
+  { id: 'A283-C', name: 'ASTM A283 Gr C', Fy: 205, Su: 380, Sd: 137, St: 185, minT: 0, note: 'General service, most common for shell/bottom/roof.' },
+  { id: 'A36', name: 'ASTM A36', Fy: 250, Su: 400, Sd: 160, St: 225, minT: 0, note: 'Structural and plate, widely available.' },
+  { id: 'A516-60', name: 'ASTM A516 Gr 60', Fy: 220, Su: 415, Sd: 165, St: 198, minT: -29, note: 'Pressure vessel quality plate.' },
+  { id: 'A516-65', name: 'ASTM A516 Gr 65', Fy: 240, Su: 450, Sd: 175, St: 216, minT: -29, note: 'Higher strength, thick shell courses.' },
+  { id: 'A516-70', name: 'ASTM A516 Gr 70', Fy: 260, Su: 485, Sd: 185, St: 234, minT: -29, note: 'Large tanks / high heads.' },
+  { id: 'A573-58', name: 'ASTM A573 Gr 58', Fy: 220, Su: 400, Sd: 160, St: 198, minT: 0, note: 'Toughness improved carbon plate.' },
+  { id: 'A240-304L', name: 'ASTM A240 Type 304L', Fy: 170, Su: 485, Sd: 137, St: 153, minT: -196, note: 'Stainless: corrosive / food / cryogenic service.' },
+  { id: 'A240-316L', name: 'ASTM A240 Type 316L', Fy: 170, Su: 485, Sd: 137, St: 153, minT: -196, note: 'Stainless: chlorides, chemicals.' },
+];
+
+export function findMaterial(id) {
+  return MATERIALS.find((m) => m.id === id) || MATERIALS[0];
+}
+
+// Standard plate thicknesses (mm) available from rolling mills.
+export const PLATE_THICKNESS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 25, 28, 32, 36, 40, 45, 50, 55, 60];
+
+export function nextThickness(t) {
+  for (const s of PLATE_THICKNESS) if (s >= t - 1e-9) return s;
+  return PLATE_THICKNESS[PLATE_THICKNESS.length - 1];
+}
+
+export const PLATE_WIDTHS = [1800, 2000, 2438, 2500, 3000]; // course heights / plate widths
+export const PLATE_LENGTHS = [6000, 8000, 9000, 12000];
+
+export const SOILS = [
+  { id: 'soft', name: 'Soft clay / silt', bearing: 80, friction: 18 },
+  { id: 'medium', name: 'Medium dense sand / stiff clay', bearing: 150, friction: 25 },
+  { id: 'dense', name: 'Dense sand / gravel', bearing: 250, friction: 32 },
+  { id: 'rock', name: 'Weathered rock', bearing: 450, friction: 38 },
+];
+
+export const SITE_CLASSES = [
+  { id: 'B', name: 'B - Rock', Fa: [1.0, 1.0, 1.0, 1.0, 1.0], Fv: [1.0, 1.0, 1.0, 1.0, 1.0] },
+  { id: 'C', name: 'C - Very dense soil / soft rock', Fa: [1.2, 1.2, 1.1, 1.0, 1.0], Fv: [1.7, 1.6, 1.5, 1.4, 1.3] },
+  { id: 'D', name: 'D - Stiff soil', Fa: [1.6, 1.4, 1.2, 1.1, 1.0], Fv: [2.4, 2.0, 1.8, 1.6, 1.5] },
+  { id: 'E', name: 'E - Soft soil', Fa: [2.5, 1.7, 1.2, 0.9, 0.9], Fv: [4.2, 3.3, 2.8, 2.4, 2.4] },
+];
+
+// Default unit rates in INR (2026 basis). Editable in the Rates / BOQ tab.
+export const RATES = {
+  currency: 'INR', fx: 1,
+  steelPlate: 118,          // Rs/kg  supply + fabricate + erect carbon steel plates
+  steelStruct: 138,         // Rs/kg  supply + fabricate + erect structural steel
+  ssPlate: 520,             // Rs/kg  stainless plate supply + fabricate
+  aluIfr: 6400,             // Rs/m2  aluminium internal floating roof, installed
+  excavation: 320,          // Rs/m3
+  pcc: 6800,                // Rs/m3  M10 levelling concrete
+  rcc: 11200,               // Rs/m3  M30 reinforced concrete
+  rebar: 84,                // Rs/kg  TMT reinforcement incl. cutting/bending
+  formwork: 520,            // Rs/m2
+  sandFill: 1150,           // Rs/m3  compacted sand
+  bitumenSand: 5600,        // Rs/m3  hot bituminous sand layer
+  backfill: 380,            // Rs/m3
+  ringwallWaterproof: 460,  // Rs/m2
+  anchorBolt: 420,          // Rs/kg
+  bundWall: 11200,          // Rs/m3  RCC dyke wall
+  bundLining: 620,          // Rs/m2  impervious lining + protection
+  foamConcentrate: 640,     // Rs/litre AFFF 3%
+  foamPourer: 48000,        // Rs/each
+  foamMonitor: 195000,      // Rs/each
+  firePipe: 2600,           // Rs/m  6"-8" CS fire water pipe
+  hydrant: 44000,           // Rs/each
+  delugeNozzle: 8500,       // Rs/each
+  waterTank: 14500,         // Rs/m3 fire water storage
+  cpAnode: 8900,            // Rs/each MMO / galvanic anode
+  cpRectifier: 295000,      // Rs/each transformer-rectifier
+  cpTestPoint: 14500,       // Rs/each
+  leakSensor: 68000,        // Rs/each interstitial / sump sensor
+  monitoringWell: 92000,    // Rs/each
+  atg: 265000,              // Rs/each automatic tank gauge
+  overfillSwitch: 98000,    // Rs/each independent high-high
+  primarySeal: 4600,        // Rs/m
+  secondarySeal: 3900,      // Rs/m
+  paintInternal: 480,       // Rs/m2
+  paintExternal: 320,       // Rs/m2
+  insulate: 1850,           // Rs/m2
+  ndtRT: 760,               // Rs/m
+  ndtUT: 560,               // Rs/m
+  ndtPT: 330,               // Rs/m
+  ndtMT: 380,               // Rs/m
+  vacuumBox: 190,           // Rs/m
+  hydroWater: 95,           // Rs/m3
+  waterDisposal: 55,        // Rs/m3
+  scaffold: 260,            // Rs/m2
+  engineering: 850000,      // Rs lump sum design + documents + approval support
+  mobilisation: 1200000,    // Rs lump sum site establishment
+};
+
+export const CURRENCIES = [
+  { id: 'INR', symbol: 'Rs', name: 'Indian Rupee', fx: 1 },
+  { id: 'USD', symbol: '$', name: 'US Dollar', fx: 0.0118 },
+  { id: 'AED', symbol: 'AED', name: 'UAE Dirham', fx: 0.0433 },
+  { id: 'SAR', symbol: 'SAR', name: 'Saudi Riyal', fx: 0.0442 },
+  { id: 'EUR', symbol: 'EUR', name: 'Euro', fx: 0.0109 },
+];
+
+export const NDT_DEFAULTS = {
+  rtVerticalPct: 10,
+  rtHorizontalPct: 5,
+  utTjointPct: 100,
+  ptRootPct: 100,
+  vacuumBottom: true,
+};

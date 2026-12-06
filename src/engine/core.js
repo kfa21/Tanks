@@ -1,0 +1,354 @@
+// Core structural design: sizing, API 650 shell course thickness, roof, bottom,
+// annular plate, wind and seismic screening, anchoring.
+import { findMaterial, nextThickness, findTankType } from '../data/standards.js';
+
+export const STEEL_DENSITY = 7.85; // kg/m2 per mm of thickness
+
+export const STD_DIA = [3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 11, 12,
+  13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44,
+  45, 46, 48, 50, 52, 55, 56, 58, 60, 62, 65, 68, 70, 72, 75, 78, 80];
+
+export const r2 = (v, n = 2) => {
+  const f = 10 ** n;
+  return Math.round(v * f) / f;
+};
+
+export function pickDiameter(d0, minD = 3, maxD = 80) {
+  const list = STD_DIA.filter((d) => d >= d0 - 1e-6 && d >= minD && d <= maxD);
+  if (list.length) return list[0];
+  return Math.min(maxD, Math.round(d0 * 2) / 2);
+}
+
+// API 650 Table 5.6a nominal minimum shell thickness (mm) exclusive of corrosion allowance.
+export function minShellThickness(D) {
+  if (D < 15) return 5;
+  if (D < 36) return 6;
+  if (D < 60) return 8;
+  return 10;
+}
+
+export function computeGeometry(inp, tt, fluid) {
+  const V = Math.max(1, Number(inp.volume) || 1);
+  const ratio = Number(inp.ratio) > 0 ? Number(inp.ratio) : tt.ratio;
+  const pwMm = Number(inp.plateWidth) || 2000;
+  const pw = pwMm / 1000; // course height in metres
+  let dComputed = Math.cbrt((4 * V) / (Math.PI * ratio));
+  let D = Number(inp.overrideD) > 0 ? Number(inp.overrideD) : pickDiameter(dComputed, tt.minD, tt.maxD);
+  D = r2(D, 2);
+
+  let heights = [];
+  let H = 0;
+  if (Number(inp.overrideH) > 0) {
+    H = Number(inp.overrideH);
+    const n = Math.max(1, Math.ceil(H / pw - 1e-6));
+    heights = new Array(n).fill(pw);
+    heights[n - 1] = Math.max(0.4, r2(H - pw * (n - 1), 3));
+  } else {
+    const needH = (4 * V) / (Math.PI * D * D) + (Number(inp.freeboard) || tt.freeboard);
+    const n = Math.max(1, Math.ceil(needH / pw - 1e-6));
+    heights = new Array(n).fill(pw);
+  }
+  H = r2(heights.reduce((a, b) => a + b, 0), 3);
+
+  let liquidLevel = Number(inp.overrideLevel) > 0
+    ? Math.min(Number(inp.overrideLevel), H)
+    : Math.max(0.5, H - (Number(inp.freeboard) || tt.freeboard));
+  liquidLevel = r2(liquidLevel, 3);
+
+  const area = (Math.PI * D * D) / 4;
+  const capacity = area * H;
+  const working = area * liquidLevel;
+
+  return {
+    D, H, area, capacity, working, liquidLevel, heights, plateWidth: pwMm, plateWidthM: pw,
+    ratioActual: r2(H / D, 3), dComputed: r2(dComputed, 2),
+    nCourses: heights.length,
+    freeboard: r2(H - liquidLevel, 3),
+    volume: V,
+    circumference: r2(Math.PI * D, 3),
+    slopeHeight: r2((Math.PI * D * H), 2),
+  };
+}
+
+// API 650 5.6.3.2 one-foot method.
+export function buildShell(geo, inp, mat) {
+  const ca = Number(inp.ca);
+  const G = Number(inp.G);
+  const plateLength = Number(inp.plateLength) || 6000;
+  const minTab = minShellThickness(geo.D);
+  let elev = 0;
+  const courses = [];
+
+  geo.heights.forEach((h, i) => {
+    const Hx = Math.max(geo.liquidLevel - elev, 0);         // height to design liquid level
+    const hd = Math.max(Hx - 0.3, 0);                        // design point 0.3 m above course bottom
+    const tDesign = (4.9 * geo.D * hd * G) / mat.Sd;         // mm
+    const tTest = (4.9 * geo.D * hd) / mat.St;               // hydrostatic test
+    const tReq = tDesign + ca;
+    const tMin = minTab + ca;
+    const tProv = nextThickness(Math.max(tReq, tMin, 4));
+    const tMid = geo.D + tProv / 1000;
+    const nPlates = Math.max(1, Math.ceil((Math.PI * tMid) / plateLength));
+    const plateDevLength = r2((Math.PI * tMid) / nPlates, 1);
+    const area = Math.PI * tMid * h;
+    const weight = area * tProv * STEEL_DENSITY * 1.05;      // +5% laps & wastage
+    courses.push({
+      no: i + 1,
+      height: r2(h, 3),
+      elevBottom: r2(elev, 3),
+      elevTop: r2(elev + h, 3),
+      Hx: r2(Hx, 3),
+      hd: r2(hd, 3),
+      tDesign: r2(tDesign, 2),
+      tTest: r2(tTest, 2),
+      tReq: r2(tReq, 2),
+      tMin: r2(tMin, 2),
+      t: tProv,
+      governedBy: tReq >= tMin ? 'hoop stress' : 'minimum (Table 5.6a)',
+      nPlates,
+      plateDevLength,
+      plateWidth: r2(h * 1.02, 0),
+      area: r2(area, 1),
+      weight: r2(weight, 0),
+      hydroTestOK: tProv - ca >= tTest - 1e-9,
+    });
+    elev += h;
+  });
+
+  const shellWeight = courses.reduce((a, c) => a + c.weight, 0);
+  const maxT = Math.max(...courses.map((c) => c.t));
+  const shellArea = Math.PI * geo.D * geo.H;
+  return { courses, shellWeight: r2(shellWeight, 0), maxT, shellArea: r2(shellArea, 1), plateLength };
+}
+
+export function buildBottom(geo, inp, mat, shell) {
+  const ca = Number(inp.ca);
+  const tMin = 6 + ca;
+  const tBottom = nextThickness(Math.max(tMin, 6));
+  const tFirst = shell.courses[0].t;
+  // API 650 Table 5.4 annular plate width (practical stepped values, verify to code edition)
+  let wAnn = 600;
+  if (tFirst > 12) wAnn = 750;
+  if (tFirst > 20) wAnn = 900;
+  if (tFirst > 30) wAnn = 1050;
+  if (geo.D > 45) wAnn = Math.max(wAnn, 1000);
+  const tAnn = nextThickness(Math.max(tFirst, 6 + ca));
+  const rIn = geo.D / 2 - wAnn / 1000;
+  const rOut = geo.D / 2 + 0.05;                    // 50 mm projection outside shell
+  const innerArea = Math.PI * Math.max(rIn, 0.1) ** 2;
+  const annArea = Math.PI * (rOut ** 2 - Math.max(rIn, 0.1) ** 2);
+  const weightBottom = innerArea * tBottom * STEEL_DENSITY * 1.08;
+  const weightAnn = annArea * tAnn * STEEL_DENSITY * 1.10;
+  const slope = 1 / (Number(inp.bottomSlope) > 0 ? Number(inp.bottomSlope) : 120);
+  return {
+    tBottom, tAnn, wAnn, annArea: r2(annArea, 1), innerArea: r2(innerArea, 1),
+    weight: r2(weightBottom + weightAnn, 0), weightBottom: r2(weightBottom, 0), weightAnn: r2(weightAnn, 0),
+    slope, slopePct: r2(slope * 100, 2),
+    centerRise: r2((geo.D / 2) * slope, 3),
+    annularSegments: Math.max(6, Math.ceil((Math.PI * (geo.D + wAnn / 1000)) / (Number(inp.plateLength) || 6000))),
+  };
+}
+
+export function buildRoof(tt, geo, inp, mat, shell) {
+  const ca = Number(inp.ca);
+  const D = geo.D;
+  const shape = tt.roofShape;
+  let roof = {};
+
+  if (shape === 'efr') {
+    const rimGap = 0.2;
+    const deckDia = r2(D - 2 * rimGap, 2);
+    const deckArea = (Math.PI * deckDia * deckDia) / 4;
+    const kgPerM2 = 64;
+    const deckT = 5;
+    const pontoonT = 6;
+    const weight = deckArea * kgPerM2;
+    const plateWeight = deckArea * (deckT + 1.0) * STEEL_DENSITY;
+    roof = {
+      type: 'external-floating', shape: 'Floating roof (single deck + pontoon)',
+      deckDia, deckArea: r2(deckArea, 1), deckT, pontoonT, rimGap, rimSpace: 0.2,
+      plateArea: r2(deckArea * 1.12, 1), plateWeight: r2(plateWeight, 0),
+      structureWeight: r2(weight - plateWeight, 0), weight: r2(weight, 0),
+      rise: 0, slope: 0, drains: 2, drainSize: '4" (100 NB)', vents: 2, legs: 0,
+      columns: 0, rafters: 0, supported: false, kgPerM2,
+      description: 'Steel pontoon floating roof, 200 mm rim space, double rim seal, 2 x 100 NB roof drains with swing joints, 2 automatic bleeder vents, rolling ladder and guide poles.',
+    };
+  } else if (shape === 'ifr' || shape === 'alu') {
+    const alu = shape === 'alu';
+    const deckDia = r2(D - 2 * 0.25, 2);
+    const deckArea = (Math.PI * deckDia * deckDia) / 4;
+    const kgPerM2 = alu ? 18 : 42;
+    const deckT = alu ? 1.2 : 5;
+    const weight = deckArea * kgPerM2;
+    roof = {
+      type: alu ? 'internal-floating-alu' : 'internal-floating-steel',
+      shape: alu ? 'Aluminium internal floating roof' : 'Steel internal floating roof',
+      deckDia, deckArea: r2(deckArea, 1), deckT, rimGap: 0.25, rimSpace: 0.25,
+      plateArea: r2(deckArea * 1.1, 1), plateWeight: alu ? 0 : r2(deckArea * deckT * STEEL_DENSITY, 0),
+      structureWeight: r2(weight - (alu ? 0 : deckArea * deckT * STEEL_DENSITY), 0),
+      weight: r2(weight, 0), rise: 0, slope: 0, drains: 2, drainSize: '3" (80 NB)',
+      vents: 2, legs: Math.max(6, Math.ceil(deckArea / 12)), columns: 0, rafters: 0,
+      supported: false, kgPerM2,
+      description: alu
+        ? 'Aluminium full-contact / pontoon internal floating roof with 250 mm rim space, primary and secondary seals, adjustable legs, vacuum vents and 2 x 80 NB drains.'
+        : 'Steel single-deck internal floating roof with 250 mm rim space, primary and secondary seals, adjustable legs, vacuum vents and 2 x 80 NB drains.',
+    };
+  } else {
+    const slopeRatio = Number(inp.roofSlope) || 16;
+    let rise = 0;
+    let area = 0;
+    let slopeDeg = 0;
+    if (shape === 'cone') {
+      slopeDeg = Math.atan(1 / slopeRatio) * (180 / Math.PI);
+      rise = (D / 2) / slopeRatio;
+      area = ((Math.PI * D * D) / 4) / Math.cos(slopeDeg * (Math.PI / 180));
+    } else if (shape === 'dome') {
+      const R = D * 1.0;                                    // sphere radius = D
+      rise = R - Math.sqrt(Math.max(R * R - (D / 2) ** 2, 0.01));
+      area = 2 * Math.PI * R * rise;
+      slopeDeg = Math.atan((rise) / (D / 2)) * (180 / Math.PI);
+    } else {
+      slopeDeg = Math.atan(1 / 50) * (180 / Math.PI);
+      rise = (D / 2) / 50;
+      area = (Math.PI * D * D) / 4;
+    }
+    const supported = shape === 'flat' || (shape === 'cone' && D > 12);
+    const tRoof = nextThickness(Math.max(4.8 + ca, 5));
+    const structKg = shape === 'dome' ? 20 : supported ? 27 : 17;
+    const nCol = supported ? (D <= 15 ? 1 : D <= 25 ? 5 : D <= 35 ? 9 : 13) : 0;
+    const rafters = supported ? Math.max(8, Math.ceil((Math.PI * D) / 1.5)) : 0;
+    const plateWeight = area * tRoof * STEEL_DENSITY * 1.08;
+    const structureWeight = area * structKg;
+    roof = {
+      type: 'fixed', shape: shape === 'cone' ? 'Supported cone roof' : shape === 'dome' ? 'Self-supporting dome roof' : 'Flat roof on framing',
+      deckDia: D, deckArea: r2(area, 1), deckT: tRoof, rimGap: 0, rimSpace: 0,
+      plateArea: r2(area, 1), plateWeight: r2(plateWeight, 0), structureWeight: r2(structureWeight, 0),
+      weight: r2(plateWeight + structureWeight, 0), rise: r2(rise, 3), slope: r2(slopeDeg, 2),
+      slopeRatio, supported, columns: nCol, rafters, legs: 0,
+      drains: 2, drainSize: '4" (100 NB)', vents: D > 20 ? 3 : 2, kgPerM2: r2(tRoof * STEEL_DENSITY + structKg, 1),
+      description: `${shape === 'dome' ? 'Spherical dome' : shape === 'cone' ? 'Cone' : 'Flat'} roof with ${supported ? `${nCol} centre column(s), ${rafters} rafters and ring beams` : 'self-supporting plates'}, ${tRoof} mm roof plates, 2 x 100 NB roof drains.`,
+    };
+  }
+  return roof;
+}
+
+function siteFactor(arr, val) {
+  const br = [0.25, 0.5, 0.75, 1.0, 1.25];
+  if (val <= br[0]) return arr[0];
+  for (let i = 0; i < br.length - 1; i++) {
+    if (val <= br[i + 1]) {
+      const t = (val - br[i]) / (br[i + 1] - br[i]);
+      return arr[i] + t * (arr[i + 1] - arr[i]);
+    }
+  }
+  return arr[arr.length - 1];
+}
+
+export function buildLoads(geo, inp, mat, shell, roof, bottom, fluid) {
+  const g = 9.81;
+  const contentKN = geo.area * geo.liquidLevel * Number(inp.G) * 1.0 * g; // m3 * t/m3 -> t * g = kN
+  const shellKN = (shell.shellWeight * g) / 1000;
+  const roofKN = (roof.weight * g) / 1000;
+  const bottomKN = (bottom.weight * g) / 1000;
+  const deadKN = shellKN + roofKN + bottomKN;
+
+  // ---------- wind ----------
+  const vKmh = Number(inp.windSpeed) || 150;
+  const v = vKmh / 3.6;
+  const q = 0.613 * v * v;                              // Pa
+  const Cf = 0.7;
+  const Fw = (q * Cf * geo.D * geo.H) / 1000;           // kN
+  const Mw = Fw * (geo.H / 2) + (q * 0.8 * geo.area) / 1000 * geo.H; // shell + roof uplift moment
+  const resistArm = geo.D / 2 * 0.9;
+  const Mresist = deadKN * resistArm;
+  const windUplift = Math.max(0, Mw / resistArm - deadKN);
+  const girderNeeded = geo.H / geo.D > 1.2 || vKmh > 160;
+  const girderSection = girderNeeded ? 'Intermediate wind girder 500 x 8 mm plate ring (or 100 x 75 x 8 angle)' : 'Top wind girder / top angle only';
+
+  // ---------- seismic (API 650 App. E screening) ----------
+  const Ss = Number(inp.ss) || 0.36;
+  const S1 = Number(inp.s1) || 0.15;
+  const sc = String(inp.siteClass || 'C');
+  const FAtab = { B: [1, 1, 1, 1, 1], C: [1.2, 1.2, 1.1, 1.0, 1.0], D: [1.6, 1.4, 1.2, 1.1, 1.0], E: [2.5, 1.7, 1.2, 0.9, 0.9] }[sc] || [1.2, 1.2, 1.1, 1, 1];
+  const FVtab = { B: [1, 1, 1, 1, 1], C: [1.7, 1.6, 1.5, 1.4, 1.3], D: [2.4, 2.0, 1.8, 1.6, 1.5], E: [4.2, 3.3, 2.8, 2.4, 2.4] }[sc] || [1.7, 1.6, 1.5, 1.4, 1.3];
+  const Fa = siteFactor(FAtab, Ss);
+  const Fv = siteFactor(FVtab, S1);
+  const SDS = (2 / 3) * Fa * Ss;
+  const SD1 = (2 / 3) * Fv * S1;
+  const I = Number(inp.importance) || 1.0;
+  const Rwi = 3.5;
+  const Rwc = 3.0;
+  const Ti = Math.min(2.0, Math.max(0.1, 0.02 * geo.H));
+  const Tc = Math.min(10, Math.max(0.6, 0.9 * Math.sqrt(geo.D)));
+  const Ai = (SDS * I) / Rwi;
+  const Ac = Math.min((1.5 * SD1 * I) / (Tc * Rwc), 0.45 * SDS);
+  const Wi = deadKN + 0.5 * contentKN;
+  const Wc = 0.7 * contentKN;
+  const Vseis = Ai * Wi + Ac * Wc;
+  const Mseis = Vseis * 0.45 * geo.H;
+  const seisUplift = Math.max(0, Mseis / resistArm - deadKN);
+
+  return {
+    contentKN: r2(contentKN, 0), shellKN: r2(shellKN, 1), roofKN: r2(roofKN, 1), bottomKN: r2(bottomKN, 1),
+    deadKN: r2(deadKN, 1),
+    wind: {
+      vKmh, q: r2(q, 1), Cf, F: r2(Fw, 1), M: r2(Mw, 0), uplift: r2(windUplift, 1),
+      girderNeeded, girderSection, stabilityOK: windUplift <= 0,
+    },
+    seismic: {
+      Ss, S1, siteClass: sc, Fa: r2(Fa, 2), Fv: r2(Fv, 2), SDS: r2(SDS, 3), SD1: r2(SD1, 3),
+      I, Rwi, Rwc, Ti: r2(Ti, 2), Tc: r2(Tc, 2), Ai: r2(Ai, 3), Ac: r2(Ac, 3),
+      V: r2(Vseis, 1), M: r2(Mseis, 0), uplift: r2(seisUplift, 1), Wi: r2(Wi, 0), Wc: r2(Wc, 0),
+    },
+    designPressure: r2((Number(inp.G) * 1000 * g * geo.H) / 1000, 1), // kPa at base
+  };
+}
+
+export function buildAnchor(geo, loads, shell, roof, bottom, inp) {
+  const uplift = Math.max(loads.wind.uplift, loads.seismic.uplift);
+  const n = geo.D <= 15 ? 8 : geo.D <= 30 ? 12 : geo.D <= 45 ? 16 : 20;
+  const boltTable = [
+    { dia: 'M24', cap: 120, kgPerM: 3.55 },
+    { dia: 'M30', cap: 190, kgPerM: 5.55 },
+    { dia: 'M36', cap: 275, kgPerM: 7.99 },
+    { dia: 'M42', cap: 375, kgPerM: 10.9 },
+    { dia: 'M48', cap: 490, kgPerM: 14.2 },
+  ];
+  const perBolt = uplift / Math.max(n / 2, 1);
+  let bolt = boltTable.find((b) => b.cap >= perBolt) || boltTable[boltTable.length - 1];
+  const length = geo.D <= 30 ? 0.9 : 1.2;
+  const weight = n * length * bolt.kgPerM;
+  return {
+    required: uplift > 1,
+    n, dia: bolt.dia, capacity: bolt.cap, perBolt: r2(perBolt, 1), uplift: r2(uplift, 1),
+    length, boltCircle: r2(geo.D - 0.3, 2), weight: r2(weight, 0),
+    type: geo.D <= 15 ? 'Anchor chair with 2 nuts + washer' : 'Anchor chair with template, 2 nuts + washer',
+  };
+}
+
+export function buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, fluid) {
+  const checks = [];
+  const add = (item, required, provided, ok, note) => checks.push({ item, required, provided, ok, note });
+  add('Sizing basis', `${inp.volume} m3 working volume`, `${r2(geo.working, 0)} m3 working / ${r2(geo.capacity, 0)} m3 gross`,
+    geo.working >= inp.volume * 0.985, 'Working capacity measured at HHLL with freeboard deducted.');
+  add('Height / diameter ratio', '0.25 - 0.75 typical', `${geo.ratioActual}`, geo.ratioActual >= 0.25 && geo.ratioActual <= 0.9,
+    'Slender tanks need wind girders; broad tanks need more foundation area.');
+  const minT = minShellThickness(geo.D);
+  add('Shell minimum thickness (Table 5.6a)', `${minT} mm + CA ${inp.ca} mm`, `governing ${shell.maxT} mm`,
+    shell.courses.every((c) => c.t >= minT + Number(inp.ca)), 'Nominal plate thickness selected from mill stock.');
+  add('Hydrostatic test stress check', 't_prov - CA >= t_test', shell.courses.every((c) => c.hydroTestOK) ? 'all courses OK' : 'increase plate thickness',
+    shell.courses.every((c) => c.hydroTestOK), 'API 650 7.3.6 hydrostatic test at design liquid level.');
+  add('Annular plate', `>= ${bottom.wAnn} mm wide, t >= ${bottom.tAnn} mm`, `${bottom.wAnn} mm x ${bottom.tAnn} mm`,
+    bottom.tAnn >= shell.courses[0].t, 'API 650 5.5.2 / Table 5.4.');
+  add('Roof plate thickness', '>= 4.8 mm + CA', `${roof.deckT} mm`, roof.deckT >= 4.8 + Number(inp.ca) - 1e-9,
+    'API 650 5.10.5 (supported roofs) / Appendix G (dome).');
+  add('Wind overturning', 'dead weight moment >= wind moment', `M_wind ${loads.wind.M} kNm vs M_resist ${r2(loads.deadKN * geo.D / 2 * 0.9, 0)} kNm`,
+    loads.wind.uplift <= 0, 'Anchors or increased shell thickness where uplift occurs.');
+  add('Seismic base shear (screening)', 'App. E detailed analysis for final design', `V = ${loads.seismic.V} kN, Ai ${loads.seismic.Ai}`,
+    loads.seismic.V > 0, 'Screening values only: confirm with API 650 App. E / site-specific spectra.');
+  add('Anchor bolts', anchor.required ? 'required' : 'not required by screening',
+    anchor.required ? `${anchor.n} x ${anchor.dia}` : 'none required', anchor.required ? anchor.capacity >= anchor.perBolt : true,
+    'Combined wind + seismic uplift.');
+  if (fluid.ca >= 3) add('Corrosion allowance', 'aggressive service', `CA = ${inp.ca} mm + lining`, true, 'Verify with corrosion study / coupon monitoring.');
+  return checks;
+}

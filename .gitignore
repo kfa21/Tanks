@@ -1,0 +1,7 @@
+dist/
+desktop/app.html
+desktop/app-html.js
+node_modules/
+.DS_Store
+_site/
+*.log

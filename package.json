@@ -1,0 +1,15 @@
+{
+  "name": "tankforge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Storage tank design, estimation and construction package generator (web + Windows desktop)",
+  "scripts": {
+    "serve": "bun tools/serve.js 5173",
+    "start": "bun tools/serve.js 5173",
+    "build:desktop": "bun desktop/build.js",
+    "test": "bun scripts/selftest.js"
+  },
+  "keywords": ["api-650", "storage-tank", "boq", "estimation", "construction"],
+  "license": "MIT"
+}

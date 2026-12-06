@@ -1,0 +1,646 @@
+// HTML renderers for each workspace tab.
+import * as DW from '../render/drawings.js';
+
+export const TABS = [
+  { id: 'design', label: 'Design' },
+  { id: 'shell', label: 'Shell design' },
+  { id: 'roof', label: 'Roof & bottom' },
+  { id: 'layouts', label: 'Plate layouts' },
+  { id: 'drawings', label: 'Drawings' },
+  { id: 'model3d', label: '3D model' },
+  { id: 'civil', label: 'Civil & bund' },
+  { id: 'systems', label: 'Fire / CP / leak' },
+  { id: 'weld', label: 'Weld plan' },
+  { id: 'itp', label: 'ITP & QC' },
+  { id: 'method', label: 'Methodology' },
+  { id: 'schedule', label: 'Schedule' },
+  { id: 'boq', label: 'BOQ' },
+  { id: 'optimize', label: 'Optimised BOQ' },
+  { id: 'docs', label: 'Documents' },
+];
+
+const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const n0 = (v) => Math.round(Number(v) || 0).toLocaleString('en-IN');
+const n1 = (v) => (Number(v) || 0).toFixed(1);
+const n2 = (v) => (Number(v) || 0).toFixed(2);
+
+const SYM = { INR: '₹', USD: '$', AED: 'AED ', SAR: 'SAR ', EUR: '€' };
+
+export function fmtMoney(v, boq) {
+  const cur = boq.currency || 'INR';
+  const x = (Number(v) || 0) * (boq.fx || 1);
+  if (cur === 'INR') {
+    if (Math.abs(x) >= 1e7) return '₹' + (x / 1e7).toFixed(2) + ' Cr';
+    if (Math.abs(x) >= 1e5) return '₹' + (x / 1e5).toFixed(2) + ' L';
+    return '₹' + Math.round(x).toLocaleString('en-IN');
+  }
+  const sym = SYM[cur] || cur + ' ';
+  return sym + Math.round(x).toLocaleString('en-US');
+}
+
+const badge = (ok, yes = 'PASS', no = 'CHECK') => `<span class="badge ${ok ? 'ok' : 'warn'}">${ok ? yes : no}</span>`;
+
+function tbl(head, rows, cls = '') {
+  return `<div class="tbl-wrap"><table class="${cls}"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+const kpi = (label, value, note = '') => `<div class="kpi"><div class="kpi-label">${esc(label)}</div><div class="kpi-value">${value}</div>${note ? `<div class="kpi-note">${note}</div>` : ''}</div>`;
+
+const card = (title, body, sub = '') => `<section class="card"><div class="card-head"><h3>${esc(title)}</h3>${sub ? `<span class="card-sub">${esc(sub)}</span>` : ''}</div><div class="card-body">${body}</div></section>`;
+
+const ul = (items) => `<ul class="notes">${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
+
+const viewHead = (title, sub, actions = '') => `<div class="view-head"><div><h2>${esc(title)}</h2><p>${sub}</p></div>${actions ? `<div class="view-actions">${actions}</div>` : ''}</div>`;
+
+const dl = (pairs) => `<dl class="dl">${pairs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+
+const pct = (v) => `${Math.round((Number(v) || 0) * 100)}%`;
+
+/* ------------------------------------------------------------------- design */
+function designTab(d) {
+  const { geo, shell, boq, schedule, civil, quantities, tt, fluid, inp } = d;
+  return `
+  ${viewHead('Design summary', `${esc(tt.name)} · ${esc(fluid.name)} · ${n0(inp.volume)} m³ requested`, `<button class="btn" data-action="print">Print design report</button>`)}
+  <div class="kpis">
+    ${kpi('Gross capacity', `${n0(geo.capacity)} m³`, `${n2(geo.D)} × ${n2(geo.H)} m`)}
+    ${kpi('Working capacity', `${n0(geo.working)} m³`, `HHLL ${n2(geo.liquidLevel)} m · freeboard ${n2(geo.freeboard)} m`)}
+    ${kpi('Total steel', `${n1(quantities.totalSteel)} t`, `${n1(quantities.steelPerM3)} kg/m³`)}
+    ${kpi('Package cost', fmtMoney(boq.total, boq), `${fmtMoney(boq.costPerM3, boq)}/m³`)}
+    ${kpi('Programme', `${schedule.projectDur} days`, `${schedule.projectWeeks} weeks · ${schedule.critical.length} critical`)}
+    ${kpi('Foundation bearing', `${n1(civil.pressure)} kPa`, `utilisation ${Math.round(civil.util * 100)}%`)}
+  </div>
+
+  <div class="grid2">
+    ${card('Principal dimensions', dl([
+      ['Inside diameter', `${n2(geo.D)} m`],
+      ['Shell height', `${n2(geo.H)} m`],
+      ['Courses', `${geo.nCourses} × ${inp.plateWidth} mm plate width`],
+      ['Shell thickness', `${shell.courses.map((c) => c.t).join(' / ')} mm (bottom → top)`],
+      ['Max shell thickness', `${shell.maxT} mm`],
+      ['Bottom / annular', `${d.bottom.tBottom} mm / ${d.bottom.tAnn} mm × ${d.bottom.wAnn} mm`],
+      ['Roof', esc(d.roof.shape)],
+      ['Height / diameter', `${n2(geo.ratioActual)}`],
+      ['Material', esc(d.mat.name)],
+      ['Corrosion allowance', `${n2(inp.ca)} mm`],
+    ]), 'as designed')}
+    ${card('Design basis', dl([
+      ['Product', `${esc(fluid.name)} (G = ${n2(inp.G)})`],
+      ['Storage temperature', `${fluid.tempC} °C`],
+      ['Flash point', fluid.flashC === null ? 'n/a' : `${fluid.flashC} °C`],
+      ['Vapour pressure', `${fluid.vpKPa} kPa`],
+      ['Design head at base', `${n1(d.loads.designPressure)} kPa`],
+      ['Wind speed', `${d.inp.windSpeed} km/h`],
+      ['Seismic', `Ss ${d.loads.seismic.Ss} · S1 ${d.loads.seismic.S1} · site ${d.loads.seismic.siteClass}`],
+      ['Internal lining', esc(fluid.lining)],
+      ['Anchors', d.anchor.required ? `${d.anchor.n} × ${d.anchor.dia}` : 'Not required by screening'],
+      ['Codes', 'API 650 · ASME IX · NFPA 11/30 · API 2350'],
+    ]), 'API 650 basis')}
+  </div>
+
+  ${card('Compliance & screening checks', tbl(
+    ['Check', 'Required / criteria', 'Provided', 'Status', 'Note'],
+    d.checks.map((c) => [esc(c.item), esc(c.required), esc(c.provided), badge(c.ok), `<span class="muted">${esc(c.note)}</span>`]),
+  ), `${d.checks.filter((c) => c.ok).length}/${d.checks.length} checks passed`)}
+
+  <div class="grid2 drawings-mini">
+    <div><h4 class="fig-title">General arrangement</h4>${DW.elevationSVG(d)}</div>
+    <div><h4 class="fig-title">Plan</h4>${DW.planSVG(d)}</div>
+  </div>
+  <p class="footnote">Screening-level calculations for tender and preliminary design. Confirm all values against the governing code edition and the project specification before construction.</p>`;
+}
+
+/* -------------------------------------------------------------------- shell */
+function shellTab(d) {
+  const { shell, geo, mat, inp } = d;
+  return `
+  ${viewHead('Shell course design', `API 650 §5.6.3.2 one-foot method · ${esc(mat.name)} · Sd ${mat.Sd} MPa · St ${mat.St} MPa`)}
+  <div class="kpis">
+    ${kpi('Courses', geo.nCourses, `${inp.plateWidth} mm plate width`)}
+    ${kpi('Max plate thickness', `${shell.maxT} mm`, `CA ${inp.ca} mm included`)}
+    ${kpi('Shell steel', `${n1(shell.shellWeight / 1000)} t`, `${n0(shell.shellArea)} m² developed`)}
+    ${kpi('Shell plates', shell.courses.reduce((a, c) => a + c.nPlates, 0), `${inp.plateLength} mm plate length`)}
+  </div>
+  ${card('Course schedule', tbl(
+    ['Course', 'Bottom elev. (m)', 'Height (m)', 'H (m)', 't design (mm)', 't test (mm)', 't req. (mm)', 't min (mm)', 't provided (mm)', 'Governed by', 'Plates', 'Weight (kg)'],
+    shell.courses.map((c) => [c.no, n2(c.elevBottom), n2(c.height), n2(c.Hx), n2(c.tDesign), n2(c.tTest), n2(c.tReq), n2(c.tMin),
+      `<strong>${c.t}</strong>`, esc(c.governedBy), c.nPlates, n0(c.weight)]),
+    'num',
+  ), `${n0(shell.shellWeight)} kg including laps`)}
+  <div class="grid2">
+    ${card('Design equations', `<div class="formula">t<sub>d</sub> = 4.9 · D · (H − 0.3) · G / S<sub>d</sub> + CA</div>
+      <div class="formula">t<sub>t</sub> = 4.9 · D · (H − 0.3) / S<sub>t</sub> + CA</div>
+      ${ul([
+        'D and H in metres, t in mm, stresses in MPa (API 650 SI form).',
+        'H is measured from 0.3 m above the bottom of the course under consideration to the design liquid level.',
+        'Plate thickness is the next standard mill thickness above the greater of the stress requirement and API 650 Table 5.6a minimum.',
+        'The hydrostatic test condition is checked with G = 1.0; the tank is tested to the design liquid level.',
+      ])}`)}
+    ${card('Minimum thickness (Table 5.6a)', tbl(
+      ['Diameter range', 'Nominal minimum', 'This tank'],
+      [['D < 15 m', '5 mm', geo.D < 15 ? badge(true, 'applies') : '—'],
+        ['15 ≤ D < 36 m', '6 mm', geo.D >= 15 && geo.D < 36 ? badge(true, 'applies') : '—'],
+        ['36 ≤ D < 60 m', '8 mm', geo.D >= 36 && geo.D < 60 ? badge(true, 'applies') : '—'],
+        ['60 ≤ D ≤ 90 m', '10 mm', geo.D >= 60 ? badge(true, 'applies') : '—']],
+    ) + `<p class="muted small">Minimum values exclude corrosion allowance; CA is added for product-wetted service.</p>`)}
+  </div>
+  ${card('Thickness profile', `<div class="bars">${shell.courses.map((c) => `<div class="bar-row"><span class="bar-label">C${c.no}</span><div class="bar-track"><div class="bar-fill" style="width:${(c.t / shell.maxT) * 100}%"></div></div><span class="bar-val">${c.t} mm</span></div>`).reverse().join('')}</div>`, 'bottom course at the bottom')}
+  <p class="footnote">A variable design point method (API 650 §5.6.3.3) may reduce plate thickness for tall tanks; the one-foot method is conservative and used here.</p>`;
+}
+
+/* --------------------------------------------------------------- roof/bottom */
+function roofTab(d) {
+  const { roof, bottom, seals, tt } = d;
+  return `
+  ${viewHead('Roof, bottom & annular plates', `${esc(roof.shape)} · ${esc(tt.short)}`)}
+  <div class="kpis">
+    ${kpi('Roof plates', `${n1(roof.plateWeight / 1000)} t`, `${roof.deckT} mm thick`)}
+    ${kpi('Roof structure', `${n1(roof.structureWeight / 1000)} t`, `${roof.columns || 0} columns · ${roof.rafters || 0} rafters`)}
+    ${kpi('Bottom + annular', `${n1(bottom.weight / 1000)} t`, `${bottom.tBottom} / ${bottom.tAnn} mm`)}
+    ${kpi('Roof area', `${n0(roof.plateArea)} m²`, `${n0(roof.deckArea)} m² deck`)}
+  </div>
+  <div class="grid2">
+    ${card('Roof data', dl([
+      ['Roof type', esc(roof.shape)],
+      ['Plate thickness', `${roof.deckT} mm`],
+      ['Rise', `${n2(roof.rise)} m`],
+      ['Slope', `${n1(roof.slope)}° (1:${roof.slopeRatio || 50})`],
+      ['Deck diameter', `${n2(roof.deckDia)} m`],
+      ['Rim space', roof.rimSpace ? `${roof.rimSpace * 1000} mm` : '—'],
+      ['Drains', `${roof.drains} × ${roof.drainSize}`],
+      ['Vents', roof.vents],
+      ['Total roof weight', `${n0(roof.weight)} kg (${n1(roof.kgPerM2)} kg/m²)`],
+      ['Roof structure', esc(roof.description)],
+    ]))}
+    ${card('Bottom & annular', dl([
+      ['Bottom thickness', `${bottom.tBottom} mm`],
+      ['Annular thickness', `${bottom.tAnn} mm`],
+      ['Annular width', `${bottom.wAnn} mm`],
+      ['Inner bottom area', `${n0(bottom.innerArea)} m²`],
+      ['Annular area', `${n0(bottom.annArea)} m²`],
+      ['Slope to sump', `${n2(bottom.slopePct)}% (1:${Math.round(1 / bottom.slope)})`],
+      ['Centre rise', `${n2(bottom.centerRise)} m`],
+      ['Annular segments', bottom.annularSegments],
+      ['Bottom weight', `${n0(bottom.weight)} kg`],
+      ['Sketch plates', `${d.layouts.bottomSchedule.sketchPlates} off, 50 mm projection`],
+    ]))}
+  </div>
+  ${seals.required ? card('Rim seals', dl([
+    ['Primary seal', `${n1(seals.primary)} m — ${esc(seals.primaryType)}`],
+    ['Secondary seal', `${n1(seals.secondary)} m — ${esc(seals.secondaryType)}`],
+    ['Seal material', esc(seals.material)],
+    ['Rim gap', `${seals.gap * 1000} mm`],
+  ]) + ul(seals.notes), 'API 650 App. C') : card('Rim seals', '<p class="muted">Fixed roof tank — no rim seal required. The roof is vented through the roof drains and vents listed above.</p>')}
+  ${card('Roof and bottom notes', ul([
+    'Roof plates are minimum 4.8 mm plus corrosion allowance; thickness is governed by structural span rather than pressure.',
+    'Annular plates are butt welded with sketch plates at the corners; the annular ring projects 50 mm outside the shell.',
+    'Bottom plates lap in one direction and are vacuum box tested before the shell is erected.',
+    'Roof drains are sized for the local rainfall intensity; confirm with the civil drainage design.',
+    'Floating roofs require roof drains with swing joints, vacuum vents, guide poles and an earthing shunt system.',
+  ]))}
+  <div class="grid2 drawings-mini">
+    <div><h4 class="fig-title">Roof layout</h4>${DW.roofLayoutSVG(d)}</div>
+    <div><h4 class="fig-title">Bottom & annular layout</h4>${DW.bottomLayoutSVG(d)}</div>
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ layouts */
+function layoutsTab(d) {
+  const { layouts, geo, inp } = d;
+  return `
+  ${viewHead('Plate layout plans', 'Shell, bottom, annular and roof plate schedules with developed dimensions')}
+  <div class="kpis">
+    ${kpi('Shell plates', layouts.summary.shellPlates, `${geo.nCourses} courses`)}
+    ${kpi('Bottom plates', layouts.summary.bottomPlates, `${layouts.bottomSchedule.centreCount} centre + ${layouts.bottomSchedule.annular.segments} annular`)}
+    ${kpi('Roof plates', layouts.summary.roofPlates, layouts.roofSchedule.mode === 'deck' ? 'deck strips' : 'radial rings')}
+    ${kpi('Heaviest plate', `${n0(layouts.summary.heaviestPlate)} kg`, 'single lift weight')}
+  </div>
+  ${card('Shell plate schedule', tbl(
+    ['Course', 'Thickness (mm)', 'Height (mm)', 'Plates', 'Developed length per plate (mm)', 'Plate width (mm)', 'Plate weight (kg)', 'Course weight (kg)', 'Stagger'],
+    layouts.shellCourses.map((c) => [c.no, c.t, n0(c.height * 1000), c.nPlates, n0(c.plateDev), n0(c.height * 1000 * 1.02), n0(c.plates[0]?.weight), n0(c.plates.reduce((a, p) => a + p.weight, 0)), `1/3 offset (${c.stagger}/3)`]),
+    'num',
+  ), `${n0(layouts.shellCourses.reduce((a, c) => a + c.plates.reduce((x, p) => x + p.weight, 0), 0))} kg`)}
+  <div class="grid2">
+    ${card('Bottom schedule', tbl(
+      ['Item', 'Size', 'Qty', 'Thickness', 'Weight (kg)'],
+      [['Centre plates', '6000 × 1800 mm', layouts.bottomSchedule.centreCount, `${d.bottom.tBottom} mm`, n0(layouts.bottomSchedule.centreWeight)],
+        ['Annular segments', `${n0(layouts.bottomSchedule.annular.arcLength)} × ${layouts.bottomSchedule.annular.width} mm`, layouts.bottomSchedule.annular.segments, `${d.bottom.tAnn} mm`, n0(layouts.bottomSchedule.annular.weight)],
+        ['Sketch plates', 'Custom at corners', layouts.bottomSchedule.sketchPlates, `${d.bottom.tAnn} mm`, 'included']],
+      'num',
+    ) + `<p class="muted small">${esc(layouts.bottomSchedule.note)}</p>`)}
+    ${card('Roof schedule', layouts.roofSchedule.mode === 'deck'
+      ? dl([['Layout', 'Deck strips'], ['Deck diameter', `${n1(layouts.roofSchedule.pontoonT ? d.roof.deckDia : geo.D)} m`], ['Strips', layouts.roofSchedule.nPlates], ['Plate size', `${layouts.roofSchedule.plateL} × ${layouts.roofSchedule.plateW} mm`], ['Thickness', `${layouts.roofSchedule.t} mm`], ['Pontoon plate', `${layouts.roofSchedule.pontoonT || '—'} mm`], ['Rim space', `${layouts.roofSchedule.rimSpace} mm`]]) + `<p class="muted small">${esc(layouts.roofSchedule.note)}</p>`
+      : tbl(['Ring', 'Radius in (m)', 'Radius out (m)', 'Plates', 'Plate width (m)', 'Thickness'], layouts.roofSchedule.rows.map((r) => [r.ring, n2(r.radiusIn), n2(r.radiusOut), r.plates, n2(r.width), `${r.t} mm`]), 'num')
+        + `<p class="muted small">${esc(layouts.roofSchedule.note)}</p>`)}
+  </div>
+  <h4 class="fig-title">Shell plate layout (developed)</h4>${DW.shellLayoutSVG(d)}
+  <div class="grid2 drawings-mini">
+    <div><h4 class="fig-title">Bottom & annular</h4>${DW.bottomLayoutSVG(d)}</div>
+    <div><h4 class="fig-title">Roof</h4>${DW.roofLayoutSVG(d)}</div>
+  </div>
+  <p class="footnote">Plate lengths assume ${inp.plateLength} mm mill plate and ${inp.plateWidth} mm course height. Vertical joints are staggered by one third of plate length between adjacent courses.</p>`;
+}
+
+/* ----------------------------------------------------------------- drawings */
+function drawingsTab(d) {
+  return `
+  ${viewHead('Drawing set', 'General arrangement, foundation, bund and system schematics — printable as A3 sheets',
+    `<button class="btn" data-action="print-drawings">Print drawing set</button>`)}
+  <div class="drawing-block"><h4 class="fig-title">1 · Elevation</h4>${DW.elevationSVG(d)}</div>
+  <div class="drawing-block"><h4 class="fig-title">2 · Plan</h4>${DW.planSVG(d)}</div>
+  <div class="drawing-block"><h4 class="fig-title">3 · Foundation ringwall</h4>${DW.foundationSVG(d)}</div>
+  <div class="drawing-block"><h4 class="fig-title">4 · Dyke / bund arrangement</h4>${DW.bundSVG(d)}</div>
+  <div class="drawing-block"><h4 class="fig-title">5 · Fire & foam schematic</h4>${DW.foamSVG(d)}</div>
+  <div class="drawing-block"><h4 class="fig-title">6 · Cathodic protection & leak detection</h4>${DW.cpSVG(d)}</div>
+  <div class="drawing-block"><h4 class="fig-title">7 · Weld joint map</h4>${DW.weldMapSVG(d)}</div>
+  <p class="footnote">Drawings are generated from the design data and update with every change. Verify nozzle orientations, stair location and fire system routing against site conditions.</p>`;
+}
+
+/* --------------------------------------------------------------------- 3D */
+function model3dTab(d) {
+  return `
+  ${viewHead('3D design model', 'Parametric model generated from the design — drag to orbit, wheel to zoom')}
+  <div class="card"><div class="card-body">
+    <canvas id="canvas3d" class="canvas3d" width="1000" height="560"></canvas>
+    <div class="legend-row">
+      <span><i class="sw" style="background:#94a3b8"></i>Shell</span>
+      <span><i class="sw" style="background:#a6b3c4"></i>Roof</span>
+      <span><i class="sw" style="background:#0e7490"></i>Floating deck</span>
+      <span><i class="sw" style="background:#f59e0b"></i>Rim</span>
+      <span><i class="sw" style="background:#475569"></i>Stair / nozzles</span>
+      <span><i class="sw" style="background:#cbd5e1"></i>Ground</span>
+    </div>
+  </div></div>
+  <div class="grid2">
+    ${card('Model data', dl([
+      ['Geometry', `${n2(d.geo.D)} m dia × ${n2(d.geo.H)} m`],
+      ['Courses', d.geo.nCourses],
+      ['Roof', esc(d.roof.shape)],
+      ['Floating roof', d.roof.type.includes('floating') ? `deck at ${n1(d.geo.liquidLevel)} m` : 'n/a'],
+      ['Nozzles', `${d.appurts.find((a) => a.code === 'APP-03')?.qty || 0} shell + roof`],
+      ['Stair', 'Spiral / straight stair to roof'],
+    ]))}
+    ${card('How the model is built', ul([
+      'The shell is extruded from the course schedule, one annular band per course at its as-designed thickness.',
+      'The roof follows the selected geometry: supported cone, spherical dome, flat framing or floating deck with pontoon.',
+      'Deck level for floating roofs is shown at the design liquid level; the rim band is highlighted.',
+      'The model is illustrative — use the drawing set for construction dimensions and nozzle orientations.',
+    ]))}
+  </div>`;
+}
+
+/* --------------------------------------------------------------------- civil */
+function civilTab(d) {
+  const { civil, bund, anchor, geo } = d;
+  return `
+  ${viewHead('Civil works & bund', 'Ringwall foundation, bearing check and dyke containment')}
+  <div class="kpis">
+    ${kpi('Concrete', `${n1(civil.concreteM3)} m³`, `${n1(civil.ringVolume)} m³ RCC + ${n1(civil.pccVolume)} m³ PCC`)}
+    ${kpi('Reinforcement', `${n0(civil.rebarKg)} kg`, 'Fe500 TMT')}
+    ${kpi('Excavation', `${n0(civil.excavation)} m³`, `${n0(civil.backfill)} m³ backfill`)}
+    ${kpi('Bund capacity', `${n0(bund.capacity)} m³`, `wall ${n2(bund.wallH)} m high`)}
+  </div>
+  <div class="grid2">
+    ${card('Foundation quantities', tbl(
+      ['Item', 'Quantity', 'Basis'],
+      [['Excavation', `${n1(civil.excavation)} m³`, 'incl. working space'],
+        ['PCC M10', `${n1(civil.pccVolume)} m³`, '100 mm levelling'],
+        ['RCC M30 ringwall', `${n1(civil.ringVolume)} m³`, `${n2(civil.ringW)} m × ${n2(civil.ringH)} m`],
+        ['Reinforcement', `${n0(civil.rebarKg)} kg`, '105 kg/m³'],
+        ['Formwork', `${n0(civil.formArea)} m²`, 'both faces'],
+        ['Sand cushion', `${n1(civil.sandVolume)} m³`, '100 mm'],
+        ['Bituminous sand', `${n1(civil.bitumenVolume)} m³`, '75 mm'],
+        ['Backfill', `${n1(civil.backfill)} m³`, 'compacted'],
+        ['Anchor bolts', `${anchor.n} × ${anchor.dia}`, `${n0(anchor.weight)} kg`]],
+      'num',
+    ))}
+    ${card('Bearing & settlement', dl([
+      ['Assumed soil', esc(civil.soil)],
+      ['Allowable bearing', `${n1(civil.bearing)} kPa`],
+      ['Ringwall pressure', `${n1(civil.ringPressure)} kPa`],
+      ['Bottom / soil pressure', `${n1(civil.soilPressure)} kPa`],
+      ['Utilisation', `${Math.round(civil.util * 100)}%`],
+      ['Settlement points', civil.settlementPoints],
+      ['Piles indicated', civil.piles ? `${civil.piles} (bearing marginal)` : 'No'],
+      ['Total tank load', `${n0(civil.tankLoad)} kN`],
+    ],) + ul(civil.details))}
+  </div>
+  ${card('Anchoring', anchor.required
+    ? tbl(['Item', 'Value'], [['Anchors required', 'Yes — uplift from wind / seismic'], ['Number × diameter', `${anchor.n} × ${anchor.dia}`], ['Capacity per bolt', `${anchor.capacity} kN`], ['Uplift per bolt', `${n1(anchor.perBolt)} kN`], ['Bolt circle', `${n2(anchor.boltCircle)} m`], ['Length', `${anchor.length} m`], ['Type', esc(anchor.type)], ['Weight', `${n0(anchor.weight)} kg`]], 'num')
+    : '<p class="muted">No anchorage required by the wind and seismic screening: dead weight moment exceeds the overturning moment. Confirm with the detailed Appendix E analysis for high-seismic sites.</p>')}
+  ${card('Bund / dyke design', tbl(
+    ['Item', 'Value'],
+    [['Required capacity', `${n0(bund.capacity)} m³ (110% of tank)`],
+      ['Wall height', `${n2(bund.wallH)} m`],
+      ['Wall thickness', `${bund.wallThk * 1000} mm RCC`],
+      ['Internal plan', `${n1(bund.side)} m square (${n0(bund.innerArea)} m²)`],
+      ['Wall length', `${n0(bund.dikeLength)} m`],
+      ['Wall concrete', `${n1(bund.wallVolume)} m³`],
+      ['Lining area', `${n0(bund.liningArea)} m²`],
+      ['Sump volume', `${n1(bund.sumpVolume)} m³`],
+      ['Clearance to shell', `${n1(bund.clearance)} m`]],
+    'num',
+  ) + ul(bund.notes))}
+  <div class="drawing-block">${DW.foundationSVG(d)}</div>
+  <div class="drawing-block">${DW.bundSVG(d)}</div>
+  <p class="footnote">Geotechnical investigation, settlement analysis for soft ground and liquefaction assessment are prerequisites for construction.</p>`;
+}
+
+/* ------------------------------------------------------------------- systems */
+function systemsTab(d) {
+  const { fire, cp, leak, seals } = d;
+  return `
+  ${viewHead('Fire, cathodic protection & leak detection', 'NFPA 11 foam, API RP 651 CP, API 2350 overfill protection')}
+  <div class="kpis">
+    ${kpi('Foam solution', `${n0(fire.foamSolution)} L/min`, `${fire.foamPct}% AFFF · ${fire.foamDuration} min`)}
+    ${kpi('Fire water', `${n0(fire.waterDemand)} L/min`, `${n0(fire.waterStorage)} m³ storage`)}
+    ${kpi('CP current', `${n2(cp.iInt + cp.iExt)} A`, `${cp.internalAnodes + cp.externalAnodes} anodes`)}
+    ${kpi('Leak detection', leak.mode, `${leak.sensors} sensors · ${leak.wells} wells`)}
+  </div>
+  ${card('Fire & foam system', tbl(
+    ['Parameter', 'Value', 'Basis'],
+    [['Protected area', `${n0(fire.area)} m²`, 'liquid surface'],
+      ['Foam solution rate', `${n0(fire.foamSolution)} L/min`, esc(fire.foamBasis)],
+      ['Foam concentrate', `${n1(fire.foamConcentrate)} L/min at ${fire.foamPct}%`, 'proportioning'],
+      ['Concentrate stock', `${n0(fire.foamStock)} L`, `${fire.foamDuration} min operation`],
+      ['Foam pourers', fire.pourers, 'fixed roof / rim seal'],
+      ['Monitors', fire.monitors, '1200 L/min each'],
+      ['Cooling water', `${n0(fire.coolingWater)} L/min`, 'exposed shell'],
+      ['Total water demand', `${n0(fire.waterDemand)} L/min`, 'foam + cooling'],
+      ['Fire water storage', `${n0(fire.waterStorage)} m³`, '60 min'],
+      ['Hydrants', fire.hydrants, 'ring main'],
+      ['Ring main', `${n0(fire.pipeLength)} m`, '8" CS'],
+      ['Deluge nozzles', fire.delugeNozzles, 'shell cooling']],
+    'num',
+  ) + ul(fire.notes))}
+  ${card('Cathodic protection', tbl(
+    ['Parameter', 'Value'],
+    [['Internal wetted area', `${n0(cp.productArea)} m²`],
+      ['External buried area', `${n0(cp.externalArea)} m²`],
+      ['Current density', `${cp.internalCD} mA/m² internal · ${cp.externalCD} mA/m² external`],
+      ['Current demand', `${n2(cp.iInt)} A internal · ${n2(cp.iExt)} A external`],
+      ['Anodes', `${cp.internalAnodes} internal + ${cp.externalAnodes} external`],
+      ['Rectifier', `${cp.rectifierA} A / ${cp.rectifierV} V`],
+      ['Groundbed resistance', `${cp.groundbedR} Ω`],
+      ['Design life', `${cp.anodeLife} years`],
+      ['Test points', cp.testPoints],
+      ['Reference electrodes', cp.referenceElectrodes]],
+    'num',
+  ) + ul(cp.notes))}
+  ${card('Leak detection & overfill protection', tbl(
+    ['Parameter', 'Value'],
+    [['Scheme', esc(leak.mode)],
+      ['Interstitial area', `${n0(leak.interstitialArea)} m²`],
+      ['Sensors', leak.sensors],
+      ['Monitoring wells', `${leak.wells} × ${leak.wellDepth} m`],
+      ['ATG', leak.atg],
+      ['Independent high-high', leak.overfillSwitch],
+      ['Sensitivity', esc(leak.sensitivity)]],
+    'num',
+  ) + ul(leak.notes))}
+  ${seals.required ? card('Rim seals', tbl(['Parameter', 'Value'], [['Primary', `${n1(seals.primary)} m`], ['Secondary', `${n1(seals.secondary)} m`], ['Gap', `${seals.gap * 1000} mm`], ['Material', esc(seals.material)]], 'num') + ul(seals.notes)) : ''}
+  <div class="grid2 drawings-mini">
+    <div><h4 class="fig-title">Foam system</h4>${DW.foamSVG(d)}</div>
+    <div><h4 class="fig-title">CP & leak detection</h4>${DW.cpSVG(d)}</div>
+  </div>`;
+}
+
+/* ---------------------------------------------------------------------- weld */
+function weldTab(d) {
+  const { weld } = d;
+  return `
+  ${viewHead('Weld plan & NDT', `${n0(weld.totalLength)} m of weld · ${n0(weld.consumablesKg)} kg consumables · ${n0(weld.totalMH)} man-hours`)}
+  <div class="kpis">
+    ${kpi('Total weld length', `${n0(weld.totalLength)} m`, `${n0(weld.vertLength)} m vertical`)}
+    ${kpi('Consumables', `${n0(weld.consumablesKg)} kg`, 'incl. 15% spatter')}
+    ${kpi('Welding man-hours', `${n0(weld.weldingMH)}`, `${weld.welders} welders`)}
+    ${kpi('RT scope', `${n1(weld.rtLength)} m`, `${weld.rtFilms} films · ${weld.rtPct}% vertical`)}
+  </div>
+  ${card('Joint register', tbl(
+    ['Joint', 'Description', 'Type', 'Length (m)', 'Thickness (mm)', 'Process', 'Passes', 'NDT', 'Consumables (kg)'],
+    weld.joints.map((j) => [esc(j.id), esc(j.desc), j.type, n1(j.length), j.t, esc(j.process), j.passes, esc(j.ndt), n1(j.consumables)]),
+    'num',
+  ), `${weld.joints.length} joint groups`)}
+  <div class="grid2">
+    ${card('Welding procedures (WPS/PQR)', tbl(
+      ['WPS', 'Process', 'Position', 'Thickness', 'Joint', 'Qualification'],
+      weld.wps.map((w) => [esc(w.no), esc(w.process), esc(w.position), esc(w.thickness), esc(w.joint), esc(w.qual)]),
+    ) + `<p class="muted small">${weld.preheat ? `Preheat ${weld.preheatTemp} °C and interpass control required for thickness above 38 mm.` : 'No preheat required at the design thickness; maintain ambient above 5 °C and dry surfaces.'}</p>`)}
+    ${card('NDT scope', tbl(
+      ['Method', 'Extent', 'Acceptance'],
+      [['Visual', '100% of all welds', 'API 650 §8.1 / AWS D1.1'],
+        ['Radiography — vertical', `${weld.rtPct}% of length (${n1(weld.vertLength * weld.rtPct / 100)} m)`, 'ASME VIII UW-51'],
+        ['Radiography — horizontal', `5% of length (${n1(weld.horizLength * 0.05)} m)`, 'ASME VIII UW-51'],
+        ['Ultrasonic — T-joints', `${n1(weld.utLength)} m`, 'ASME VIII UW-53'],
+        ['PT / MT', `${n1(weld.ptLength)} m`, 'ASME V Art. 6/7'],
+        ['Vacuum box — bottom', `${n1(weld.vacuumLength)} m`, 'API 650 §7.2.4']],
+      'num',
+    ))}
+  </div>
+  ${card('Welding sequence', `<ol class="steps">${weld.sequence.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`)}
+  <div class="drawing-block">${DW.weldMapSVG(d)}</div>
+  <p class="footnote">NDT percentages are project defaults and can be increased for sour service, thick plate or client specification. All repairs are re-tested by the original method.</p>`;
+}
+
+/* ----------------------------------------------------------------------- itp */
+function itpTab(d) {
+  const ptBadge = (p) => `<span class="badge ${p === 'H' ? 'hold' : p === 'W' ? 'witness' : 'rev'}">${p}</span>`;
+  return `
+  ${viewHead('Inspection & Test Plan and QC plan', 'Hold (H) / witness (W) / surveillance (S) / review (R) points')}
+  ${card('Inspection & Test Plan', tbl(
+    ['No.', 'Activity', 'Reference', 'Inspection', 'Frequency', 'Acceptance criteria', 'Pt', 'Record'],
+    d.docs.itp.map((r) => [esc(r.no), esc(r.act), esc(r.ref), esc(r.insp), esc(r.freq), esc(r.acc), ptBadge(r.pt), esc(r.rec)]),
+    'compact',
+  ), `${d.docs.itp.length} activities · ${d.docs.itp.filter((r) => r.pt === 'H').length} hold points`)}
+  ${card('QC / testing plan', tbl(
+    ['No.', 'Test / inspection', 'Standard', 'Stage', 'Acceptance criteria', 'Frequency'],
+    d.docs.qc.map((r) => [esc(r.no), esc(r.test), esc(r.std), esc(r.stage), esc(r.acc), esc(r.freq)]),
+    'compact',
+  ))}
+  <p class="footnote">Hold points cannot be released without the client / third-party inspector signature. Records form part of the as-built dossier.</p>`;
+}
+
+/* ------------------------------------------------------------------ method */
+function methodTab(d) {
+  return `
+  ${viewHead('Construction methodology / method statement', `Erection by ${esc(d.docs.erectionMethod)}`)}
+  <div class="method">
+    ${d.docs.methodology.map((s) => `<section class="ms">
+      <h3><span>${esc(s.no)}</span>${esc(s.title)}</h3>
+      ${s.paras.map((p) => `<p>${esc(p)}</p>`).join('')}
+      <ul>${s.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>
+    </section>`).join('')}
+  </div>
+  <p class="footnote">The method statement must be read with the ITP, the approved drawings, the lifting plan and the project HSE plan. Site-specific risk assessment to be issued before mobilisation.</p>`;
+}
+
+/* ----------------------------------------------------------------- schedule */
+function scheduleTab(d) {
+  const { schedule } = d;
+  return `
+  ${viewHead('Project schedule', `${schedule.projectDur} working days · ${schedule.start} to ${schedule.end}`)}
+  <div class="kpis">
+    ${kpi('Duration', `${schedule.projectDur} days`, `${schedule.months} months`)}
+    ${kpi('Man-hours', `${n0(schedule.manhours)}`, 'fabrication, welding, civil')}
+    ${kpi('Peak manpower', schedule.peakManpower, 'at peak erection')}
+    ${kpi('Critical activities', schedule.critical.length, `of ${schedule.tasks.length}`)}
+  </div>
+  ${card('Gantt & critical path', DW.ganttSVG(d), 'Sundays excluded')}
+  ${card('Activity schedule', tbl(
+    ['ID', 'Activity', 'Trade', 'Days', 'Start', 'Finish', 'Float', 'Status'],
+    schedule.tasks.map((t) => [esc(t.id), esc(t.name), esc(t.trade), t.dur, esc(t.start), esc(t.finish), t.float, t.critical ? badge(true, 'Critical') : '<span class="muted">Float</span>']),
+    'compact',
+  ))}
+  <p class="footnote">Durations derive from quantities (tonnes, weld metres, concrete volumes) at standard productivities. Weather, monsoon and approval delays are excluded.</p>`;
+}
+
+/* ---------------------------------------------------------------------- boq */
+function boqTab(d) {
+  const { boq } = d;
+  const rows = [];
+  let lastGroup = '';
+  for (const i of boq.items) {
+    if (i.group !== lastGroup) {
+      rows.push([`<td colspan="6" class="grp">${esc(i.group)}</td>`]);
+      lastGroup = i.group;
+    }
+    rows.push([
+      esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty),
+      `<input class="inp rate" data-rate="${esc(i.code)}" value="${Math.round(i.rate * boq.fx)}" inputmode="decimal">`,
+      fmtMoney(i.amount, boq),
+    ]);
+  }
+  const body = `<div class="tbl-wrap"><table class="boq"><thead><tr><th>Code</th><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows.map((r) => (r.length === 1 ? `<tr>${r[0]}</tr>` : `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`)).join('')}</tbody></table></div>`;
+
+  return `
+  ${viewHead('Bill of Quantities', `Parametric estimate · ${boq.items.length} line items · rates editable`,
+    `<button class="btn ghost" data-action="csv">Download CSV</button><button class="btn" data-action="print-boq">Print BOQ</button>`)}
+  <div class="kpis">
+    ${kpi('Subtotal', fmtMoney(boq.subtotal, boq), 'direct cost')}
+    ${kpi('Engineering + mobilisation', fmtMoney(boq.engineering + boq.mobilisation, boq), 'lump sums')}
+    ${kpi('Contingency', fmtMoney(boq.contingency, boq), '5%')}
+    ${kpi('Total incl. tax', fmtMoney(boq.total, boq), `tax ${Math.round(boq.taxPct * 100)}%`)}
+    ${kpi('Cost per m³', fmtMoney(boq.costPerM3, boq), 'working capacity')}
+  </div>
+  <div class="chips">${Object.entries(boq.groups).sort((a, b) => b[1] - a[1]).map(([g, v]) => `<span class="chip"><b>${esc(g)}</b>${fmtMoney(v, boq)}</span>`).join('')}</div>
+  ${card('BOQ line items', body, 'rates in selected currency — edit and press Enter')}
+  ${card('Commercial summary', tbl(
+    ['Description', 'Amount'],
+    [['Direct cost (subtotal)', fmtMoney(boq.subtotal, boq)],
+      ['Engineering, design & documentation', fmtMoney(boq.engineering, boq)],
+      ['Mobilisation & site establishment', fmtMoney(boq.mobilisation, boq)],
+      ['Contingency (5%)', fmtMoney(boq.contingency, boq)],
+      [`Tax (${Math.round(boq.taxPct * 100)}%)`, fmtMoney(boq.tax, boq)],
+      [`<strong>Total package cost</strong>`, `<strong>${fmtMoney(boq.total, boq)}</strong>`]],
+    'num',
+  ))}
+  <p class="footnote">Parametric rates (2026 basis) include supply, fabrication and erection. Replace with vendor quotations before contract award; escalation and freight are not included.</p>`;
+}
+
+/* ----------------------------------------------------------------- optimize */
+function optimizeTab(d, opt) {
+  if (!opt) return `${viewHead('Optimised BOQ', 'Computing…')}`;
+  const best = opt.best;
+  const cur = opt.current;
+  const rows = opt.all.map((r) => [
+    n2(r.ratio), r.plateWidth, n2(r.D), n2(r.H), r.nCourses, n1(r.steel), n1(r.weld), fmtMoney(r.cost, d.boq), fmtMoney(r.costPerM3, d.boq),
+    badge(r.valid, 'Feasible', 'Infeasible'),
+    r.valid ? `<button class="btn tiny" data-apply-ratio="${r.ratio}" data-apply-pw="${r.plateWidth}">Apply</button>` : '—',
+  ]);
+  return `
+  ${viewHead('Optimised BOQ & value engineering', 'Cost-optimised geometry and plate selection across the search space', `<button class="btn" data-action="print-opt">Print comparison</button>`)}
+  <div class="grid2">
+    ${card('Current design', dl([
+      ['Diameter × height', `${n2(cur.D)} × ${n2(cur.H)} m`],
+      ['H/D ratio', n2(cur.ratio)],
+      ['Plate width', `${cur.plateWidth} mm`],
+      ['Courses', cur.nCourses],
+      ['Steel', `${n1(cur.steel)} t`],
+      ['Weld length', `${n0(cur.weld)} m`],
+      ['Package cost', fmtMoney(cur.cost, d.boq)],
+      ['Cost per m³', fmtMoney(cur.costPerM3, d.boq)],
+    ]), 'as entered')}
+    ${card('Recommended optimum', dl([
+      ['Diameter × height', `${n2(best.D)} × ${n2(best.H)} m`],
+      ['H/D ratio', n2(best.ratio)],
+      ['Plate width', `${best.plateWidth} mm`],
+      ['Courses', best.nCourses],
+      ['Steel', `${n1(best.steel)} t`],
+      ['Weld length', `${n0(best.weld)} m`],
+      ['Package cost', fmtMoney(best.cost, d.boq)],
+      ['Cost per m³', fmtMoney(best.costPerM3, d.boq)],
+    ]) + `<div class="savings">Saving ${fmtMoney(opt.savings, d.boq)} (${opt.savingsPct}%) versus the current design</div>`, 'minimum total cost')}
+  </div>
+  ${card('Search results', tbl(
+    ['H/D', 'Plate width (mm)', 'D (m)', 'H (m)', 'Courses', 'Steel (t)', 'Weld (m)', 'Total cost', 'Cost/m³', 'Status', ''],
+    rows, 'compact num',
+  ), `${opt.all.length} of ${opt.all.length} configurations shown`)}
+  ${card('What is optimised', ul([
+    'Height/diameter ratio from 0.28 to 0.80 and course plate width from 1800 to 3000 mm (11 × 5 = 55 configurations).',
+    'Every candidate is fully re-designed: shell thickness by API 650 one-foot method, bottom/annular, roof structure, foundation, bund, fire, CP, leak detection, weld quantities and full BOQ.',
+    'Objective: minimum total installed cost (steel, civil, coatings, NDT, testing, systems), not steel weight alone.',
+    'Candidates below the requested working capacity, above 30 m shell height or requiring plate over 60 mm are marked infeasible.',
+    'Trade-off: wider plate reduces courses and weld length but increases plate bending cost; the optimizer prices both through the same rate library.',
+  ]))}
+  <p class="footnote">Apply a configuration to load it into the design. Re-run after changing rates, material, site conditions or the required volume.</p>`;
+}
+
+/* --------------------------------------------------------------------- docs */
+function docsTab(d) {
+  const renderSection = (s) => `
+    <section class="doc-sec">
+      <h3>${esc(s.h)}</h3>
+      ${(s.p || []).map((p) => `<p>${esc(p)}</p>`).join('')}
+      ${s.bullets ? `<ul>${s.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}
+      ${s.table ? tbl(s.table.head, s.table.rows, 'compact') : ''}
+    </section>`;
+  return `
+  ${viewHead('Design basis & document register', 'Generated design basis document, deliverables and print-ready report',
+    `<button class="btn" data-action="print">Print full report</button>`)}
+  <div class="doc">
+    <div class="doc-title">
+      <div>
+        <h1>${esc(d.inp.projectName || 'Tank Package')}</h1>
+        <p>Design basis & calculation report — ${esc(d.tt.name)} · ${n2(d.geo.D)} m × ${n2(d.geo.H)} m · ${esc(d.fluid.name)}</p>
+      </div>
+      <div class="doc-meta">
+        <div>Doc: ${esc(d.inp.docNo)} · Rev ${esc(d.inp.rev)}</div>
+        <div>Tank: ${esc(d.inp.tankTag)}</div>
+        <div>Date: ${esc(d.inp.startDate)}</div>
+      </div>
+    </div>
+    ${d.docs.basis.map(renderSection).join('')}
+    <section class="doc-sec">
+      <h3>8. Quantities summary</h3>
+      ${tbl(['Item', 'Quantity'], [['Shell steel', `${n1(d.quantities.shellT)} t`], ['Bottom + annular', `${n1(d.quantities.bottomT)} t`], ['Roof steel', `${n1(d.quantities.roofT)} t`], ['Structure & stairs', `${n1(d.quantities.structureT)} t`], ['Total steel', `${n1(d.quantities.totalSteel)} t`], ['Concrete', `${n1(d.civil.concreteM3)} m³`], ['Package cost', fmtMoney(d.boq.total, d.boq)]], 'num')}
+    </section>
+    <section class="doc-sec">
+      <h3>9. Deliverable register</h3>
+      ${tbl(['Doc. No.', 'Document', 'Status'], d.deliverables.map((x) => [esc(x.no), esc(x.title), esc(x.status)]), 'compact')}
+    </section>
+    <section class="doc-sec"><h3>10. Sign-off</h3>
+      <div class="signoff"><div>Prepared by<br><span></span></div><div>Checked by<br><span></span></div><div>Approved by<br><span></span></div><div>Client / TPI<br><span></span></div></div>
+    </section>
+  </div>
+  <p class="footnote">This report is generated from the design model. Use “Print full report” for a paginated PDF with all sections, drawings and the BOQ.</p>`;
+}
+
+export function renderView(tab, d, opt) {
+  switch (tab) {
+    case 'design': return designTab(d);
+    case 'shell': return shellTab(d);
+    case 'roof': return roofTab(d);
+    case 'layouts': return layoutsTab(d);
+    case 'drawings': return drawingsTab(d);
+    case 'model3d': return model3dTab(d);
+    case 'civil': return civilTab(d);
+    case 'systems': return systemsTab(d);
+    case 'weld': return weldTab(d);
+    case 'itp': return itpTab(d);
+    case 'method': return methodTab(d);
+    case 'schedule': return scheduleTab(d);
+    case 'boq': return boqTab(d);
+    case 'optimize': return optimizeTab(d, opt);
+    case 'docs': return docsTab(d);
+    default: return designTab(d);
+  }
+}
