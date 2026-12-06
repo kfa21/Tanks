@@ -88,6 +88,24 @@ body {
 .btn.icon { padding: 7px 10px; }
 .btn.tiny { padding: 3px 8px; font-size: 11px; background: var(--teal); color: #fff; }
 .btn.tiny:hover { background: #0f8ba6; }
+.btn.download {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--teal);
+  color: #fff;
+  text-decoration: none;
+}
+.btn.download:hover { background: #0f8ba6; color: #fff; }
+.btn.download .dl-arrow { font-size: 14px; line-height: 1; }
+.btn.download .dl-name { font-weight: 700; }
+.btn.download .dl-size {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .18);
+}
 
 /* --------------------------------------------------------------- workspace */
 .workspace {
@@ -502,8 +520,13 @@ td.grp {
   .signoff { grid-template-columns: 1fr 1fr; }
 }
 
+@media (max-width: 1180px) {
+  .btn.download .dl-name { display: none; }
+}
+
 @media (max-width: 720px) {
   .top-actions .ghost { display: none; }
+  .btn.download .dl-size { display: none; }
   .select { max-width: 150px; }
   .view { padding: 16px 14px 60px; }
 }

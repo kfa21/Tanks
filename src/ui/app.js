@@ -40,6 +40,45 @@ function saveProjects(list) {
   try { localStorage.setItem(PROJ_KEY, JSON.stringify(list)); } catch (e) { /* quota */ }
 }
 
+/* ------------------------------------------------------- desktop download */
+const RELEASE_API = 'https://api.github.com/repos/kfa21/Tanks/releases/tags/v1.0.0';
+const RELEASE_CACHE = 'tankforge.release.v1';
+
+const mbTxt = (bytes) => `${(Number(bytes) / 1048576).toFixed(1)} MB`;
+
+function applyRelease(info) {
+  const a = document.getElementById('btnDownload');
+  if (!a || !info || !info.name || !info.size) return;
+  a.href = info.url;
+  a.download = info.name;
+  a.title = `Download ${info.name} for Windows (${mbTxt(info.size)})`;
+  const name = document.getElementById('dlName');
+  const size = document.getElementById('dlSize');
+  if (name) name.textContent = info.name;
+  if (size) size.textContent = mbTxt(info.size);
+}
+
+// Reads the release asset's real name and size so the button cannot drift from
+// the published file; the values baked into index.html cover offline/rate-limited
+// visits and the desktop build (which is served over http, not Pages).
+function initDownload() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(RELEASE_CACHE) || 'null');
+    if (cached && cached.name && cached.size) applyRelease(cached);
+  } catch (e) { /* ignore corrupt cache */ }
+  if (location.protocol !== 'https:') return;
+  fetch(RELEASE_API, { headers: { accept: 'application/vnd.github+json' } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((rel) => {
+      const asset = rel && (rel.assets || []).find((x) => /\.exe$/i.test(x.name));
+      if (!asset) return;
+      const info = { name: asset.name, size: asset.size, url: asset.browser_download_url };
+      applyRelease(info);
+      try { localStorage.setItem(RELEASE_CACHE, JSON.stringify(info)); } catch (e) { /* quota */ }
+    })
+    .catch(() => { /* offline or rate limited - keep the current values */ });
+}
+
 /* --------------------------------------------------------------- sidebar UI */
 function field(label, name, d, opts = {}) {
   const v = opts.value !== undefined ? opts.value : d.inp[name];
@@ -453,6 +492,8 @@ function init() {
   document.getElementById('btnToggleSide').addEventListener('click', () => {
     document.body.classList.toggle('side-hidden');
   });
+
+  initDownload();
 }
 
 document.addEventListener('DOMContentLoaded', init);
