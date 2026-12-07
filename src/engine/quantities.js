@@ -1,72 +1,234 @@
 // Bill of materials, appurtenances, BOQ and cost optimisation.
 import { r2 } from './core.js';
 
-export function buildAppurtenances(geo, tt, inp, fluid) {
+// ---------------------------------------------------------------- vent sizing
+// API 2000 normal (thermal + displacement) and fire-exposure screening.
+export function buildVenting(geo, tt, inp, fluid) {
+  const V = geo.capacity;
+  const insulated = !!(inp.insulate || (fluid && fluid.insulate));
+  const Ri = insulated ? 0.5 : 1.0;
+  const vp = Number(fluid && fluid.vpKPa) || 0;
+  const C = vp > 3 ? 6.5 : 4.0;     // API 2000 Table 2, latitude < 42 deg
+  const Y = 0.32;                    // API 2000 Table 2, latitude < 42 deg
+  const thermalIn = C * Math.pow(V, 0.7) * Ri;
+  const thermalOut = Y * Math.pow(V, 0.9) * Ri;
+
+  // Pump-in / pump-out displacement through the process nozzle at 2 m/s.
+  const dIn = (geo.D >= 20 ? 0.3048 : geo.D <= 8 ? 0.1524 : 0.2032);
+  const fillRate = (Math.PI * dIn * dIn / 4) * 2 * 3600;   // m3/h
+  const qIn = fillRate + thermalIn;
+  const qOut = fillRate * 2 + thermalOut;                  // 2x for vapour displacement on filling
+
+  // Fire exposure: wetted area up to 9.1 m above grade, hexane basis (API 2000 Annex A).
+  const wettedArea = Math.min(geo.liquidLevel, 9.1) * Math.PI * geo.D;
+  const aFt2 = wettedArea * 10.7639;
+  const fireScfh = 1107 * Math.pow(aFt2, 0.82);
+  const fireFlow = fireScfh * 0.0283168;                   // Nm3/h of air (approx.)
+
+  const PV = [
+    { s: '4"', cap: 1400 }, { s: '6"', cap: 3200 }, { s: '8"', cap: 5800 },
+    { s: '10"', cap: 9000 }, { s: '12"', cap: 13000 }, { s: '16"', cap: 21000 },
+  ];
+  const EV = [
+    { s: '10"', cap: 11000 }, { s: '12"', cap: 18000 }, { s: '16"', cap: 30000 },
+    { s: '20"', cap: 42000 }, { s: '24"', cap: 60000 }, { s: '2 x 24"', cap: 120000 },
+  ];
+  const pick = (tbl, need) => tbl.find((t) => t.cap >= need) || tbl[tbl.length - 1];
+  const pv = pick(PV, qOut);
+  const ev = pick(EV, fireFlow);
+  const isFloating = !tt.fixed || tt.roofShape === 'ifr' || tt.roofShape === 'alu';
+
+  return {
+    V: r2(V, 0), insulated, Ri, C, Y,
+    thermalIn: r2(thermalIn, 0), thermalOut: r2(thermalOut, 0),
+    fillRate: r2(fillRate, 0), qIn: r2(qIn, 0), qOut: r2(qOut, 0),
+    wettedArea: r2(wettedArea, 1), fireFlow: r2(fireFlow, 0),
+    pvrv: pv.s, pvrvCapacity: pv.cap, emergency: ev.s, emergencyCapacity: ev.cap,
+    required: isFloating ? 'Rim vents + vacuum breakers' : `${pv.s} PVRV + ${ev.s} emergency vent`,
+    ok: pv.cap >= qOut && ev.cap >= fireFlow,
+    notes: [
+      `Thermal breathing computed at C = ${C}, Y = ${Y}, insulation factor Rᵢ = ${Ri} (API 2000 Table 2, latitude below 42°).`,
+      `Displacement assumes ${geo.D >= 20 ? '12"' : geo.D <= 8 ? '6"' : '8"'} process nozzles at 2 m/s; replace with the actual maximum fill and draw-off rates.`,
+      `Fire exposure uses ${r2(wettedArea, 1)} m² wetted to ${r2(Math.min(geo.liquidLevel, 9.1), 1)} m and the hexane-basis Annex A curve; for other products apply the latent heat and molecular weight of the stored liquid.`,
+      isFloating
+        ? 'Floating-roof tanks vent through the rim space and roof vents; the emergency vent size is shown for the fixed-roof fallback only.'
+        : 'Final vent capacity must be certified by the device vendor at the set pressure; add inert-gas blanketing or vapour recovery where the specification requires it.',
+    ],
+  };
+}
+
+// ------------------------------------------------- roof selection by product
+// Which roof a stored product actually calls for, so the tank type can be
+// checked against the product rather than chosen by habit.
+const ROOF_OPTIONS = [
+  { id: 'fixed-cone', name: 'Fixed cone roof', note: 'Vents through a PVRV; no rim seal or floating deck.' },
+  { id: 'fixed-dome', name: 'Fixed dome roof', note: 'Self-supporting; suits large diameters and low-volatility products.' },
+  { id: 'ifr-steel', name: 'Internal floating roof (steel)', note: 'Floating deck under a fixed cover; seals and vents required.' },
+  { id: 'ifr-alu', name: 'Internal floating roof (aluminium)', note: 'Light deck; lowest roof load and retrofit friendly.' },
+  { id: 'efr', name: 'External floating roof — single deck + pontoon', note: 'Open top, 200 mm rim space, primary + secondary seals.' },
+  { id: 'efr-dd', name: 'External floating roof — double deck', note: 'Two decks on a deep rim with sealed compartments; stiffest deck, lowest rim-space loss.' },
+];
+
+export function buildRoofSelection(tt, fluid, roof, geo) {
+  const vp = Number(fluid.vpKPa) || 0;
+  const flash = fluid.flashC;
+  const classI = flash !== null && flash !== undefined && flash < 23;
+  const hydrocarbon = fluid.group === 'Hydrocarbon';
+  const corrosive = fluid.corr === 'High';
+  let recommended = 'fixed-cone';
+  let why = '';
+
+  if (hydrocarbon && (classI || vp >= 30)) {
+    recommended = 'efr-dd';
+    why = `${fluid.name} is a ${classI ? 'Class I (flash below 23 °C)' : 'high-vapour-pressure'} product: flash point ${flash === null ? 'n/a' : `${flash} °C`}, vapour pressure ${vp} kPa. A double-deck external floating roof gives the stiffest deck and the lowest rim-space loss; single-deck EFR is the lower-cost alternative.`;
+  } else if (hydrocarbon && vp >= 8) {
+    recommended = 'efr';
+    why = `${fluid.name} has a moderate vapour pressure (${vp} kPa) and flash point ${flash} °C. A single-deck pontoon EFR controls losses at lower cost; an IFR is the enclosed alternative.`;
+  } else if (hydrocarbon && vp >= 1) {
+    recommended = 'ifr-steel';
+    why = `${fluid.name} is a low-vapour-pressure product (${vp} kPa). An internal floating roof under a fixed cover holds vapour without the open rim of an EFR.`;
+  } else if (hydrocarbon) {
+    recommended = 'fixed-cone';
+    why = `${fluid.name} is a low-volatility product (${vp} kPa). A fixed cone roof is adequate and the cheapest.`;
+  } else if (flash !== null && flash !== undefined && flash < 23) {
+    recommended = 'ifr-steel';
+    why = `${fluid.name} is a volatile non-hydrocarbon (flash point ${flash} °C). An internal floating roof under a fixed cover, with the specified lining, limits vapour in the tank.`;
+  } else if (corrosive) {
+    recommended = 'fixed-cone';
+    why = `${fluid.name} carries a high corrosion risk. A fixed roof with the specified lining keeps the wetted vapour space simple and inspectable.`;
+  } else {
+    recommended = 'fixed-cone';
+    why = `${fluid.name} is a low-hazard product; a fixed roof is appropriate.`;
+  }
+
+  const rows = ROOF_OPTIONS.map((o) => {
+    const isRec = o.id === recommended;
+    const suitable = isRec || fluid.tankTypes.includes(o.id);
+    let reason = o.note;
+    if (o.id === 'efr-dd') reason = classI || vp >= 30 ? 'Best loss control and the stiffest deck for this product; costs about 45–60% more than a single-deck roof.' : 'Heavier and costlier than needed for this product; use only where wind or emission limits demand it.';
+    if (o.id === 'efr') reason = classI || vp >= 30 ? 'Acceptable and cheaper, but the open rim and single deck lose more vapour.' : 'Open rim is unnecessary for this vapour pressure; the seals are an extra maintenance item.';
+    if (o.id === 'ifr-steel' || o.id === 'ifr-alu') reason = classI || vp >= 30 ? 'Works with vapour recovery, but the fixed cover traps vapour and needs blanketing.' : 'Enclosed alternative to an EFR; seals and vents still required.';
+    if (o.id.startsWith('fixed')) reason = classI || vp >= 30 ? 'Not suitable: the vapour space would need a large vent and vapour recovery, and losses stay high.' : 'Suitable and cheapest where the vapour pressure stays low.';
+    return { id: o.id, name: o.name, status: isRec ? 'Recommended' : suitable ? 'Acceptable' : 'Not suitable', ok: isRec || suitable, reason };
+  });
+  const ok = recommended === tt.id || fluid.tankTypes.includes(tt.id);
+  return {
+    recommended,
+    recommendedName: (ROOF_OPTIONS.find((o) => o.id === recommended) || {}).name || recommended,
+    selected: tt.id, selectedName: tt.name,
+    doubleDeck: tt.roofShape === 'efr-dd',
+    ok, rows, why,
+    basis: `Product group ${fluid.group}; vapour pressure ${vp} kPa; flash point ${flash === null ? 'n/a' : `${flash} °C`}; tank ${geo.D} m dia × ${geo.H} m.`,
+    notes: [
+      'Roof choice is driven by vapour pressure and flash point first, then by wind/seismic deck loads, emission limits and budget.',
+      'A double-deck roof carries two full decks on a deep rim with sealed compartments; a single-deck roof relies on a pontoon ring for flotation.',
+      'Confirm the final selection against the applicable emission regulation, the fire code and the client specification.',
+    ],
+  };
+}
+
+// ------------------------------------------------------------- appurtenances
+export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   const D = geo.D;
   const H = geo.H;
   const big = D >= 30;
   const small = D < 6;
   const isFloating = !tt.fixed || tt.roofShape === 'ifr' || tt.roofShape === 'alu';
   const efr = tt.id === 'efr';
+  const needHeat = !!((fluid && fluid.insulate) || inp.insulate);
+  const insulated = needHeat || !!(fluid && fluid.insulate);
+  const inlet = D >= 20 ? '12"' : D <= 8 ? '6"' : '8"';
+  const v = vent || buildVenting(geo, tt, inp, fluid);
   const items = [];
   const add = (group, code, desc, spec, qty, unit, rate) => {
     if (!(qty > 0)) return;
     items.push({ code, group, desc, spec, qty: r2(qty, 0), unit, rate });
   };
 
-  // access & openings
-  add('Access & openings', 'APP-01', 'Shell manhole', '24" (600 NB) Class 150 to API 650 Fig. 5-7, cover, gasket and davit', small ? 1 : D < 20 ? 2 : 3, 'each', 62000);
-  if (!efr) add('Access & openings', 'APP-02', 'Roof manhole', '24" hinged with gasket, davit and safety interlock', 1, 'each', 58000);
-  add('Access & openings', 'APP-03', 'Shell cleanout door', '24" x 36" rectangular, reinforced, gasketed and hinged', 1, 'each', 56000);
-  add('Access & openings', 'APP-04', 'Gauge / dip hatch', '8" API MPMS with cap, chain and vapour seal', 1, 'each', 48000);
-  add('Access & openings', 'APP-05', 'Sampling hatch', '4" vapour-tight sampling hatch with closure', 1, 'each', 36000);
+  // ------------------------------------------- D-doors, manways & openings
+  add('D-doors, manways & access', 'APP-01', 'Shell manway', '24" (600 NB) Class 150 to API 650 Fig. 5-7, hinged cover, gasket, davit and reinforcing pad', small ? 1 : D < 20 ? 2 : 3, 'each', 62000);
+  if (!efr) add('D-doors, manways & access', 'APP-02', 'Roof manway', '24" (600 NB) hinged with gasket, davit and safety interlock', 1, 'each', 58000);
+  add('D-doors, manways & access', 'APP-03', 'Shell cleanout D-door', '600 x 900 mm D-shaped opening, reinforced, gasketed, hinged and flush with the bottom', 1, 'each', 56000);
+  if (!efr && D >= 20) add('D-doors, manways & access', 'APP-04', 'Roof D-door', '600 x 900 mm D-shaped hinged roof door with gasket and hold-open stay', 1, 'each', 54000);
+  add('D-doors, manways & access', 'APP-05', 'Gauge / dip hatch', '8" API MPMS with cap, chain, vapour seal and calibration reference', 1, 'each', 48000);
+  add('D-doors, manways & access', 'APP-06', 'Sampling hatch', '4" vapour-tight sampling hatch with closure and chain', 1, 'each', 36000);
 
-  // nozzles & connections
-  const inlet = D >= 20 ? '12"' : '8"';
-  add('Nozzles & connections', 'APP-06', 'Inlet nozzle', `${inlet} WN RF 150# with reinforcing pad and blind`, 1, 'each', 54000);
-  add('Nozzles & connections', 'APP-07', 'Outlet nozzle', `${inlet} WN RF 150# with reinforcing pad`, 1, 'each', 54000);
-  add('Nozzles & connections', 'APP-08', 'Drain / water draw-off nozzle', '6" with internal sump, isolation valve and blind', 1, 'each', 48000);
-  add('Nozzles & connections', 'APP-09', 'Vent nozzle with flame arrestor', '8" open vent with SS flame arrestor and weather hood', 1, 'each', 92000);
-  add('Nozzles & connections', 'APP-10', 'Foam connection nozzle', '4" with blind, foam chamber and deflector', 1, 'each', 52000);
-  add('Nozzles & connections', 'APP-11', 'Instrument nozzle', '4" for level gauge / ATG with reinforcing pad', 1, 'each', 38000);
-  add('Nozzles & connections', 'APP-12', 'Sample connection', '2" with valve, cooler and closure', 1, 'each', 30000);
-  add('Nozzles & connections', 'APP-13', 'Spare nozzle', '6" blanked with reinforcing pad', big ? 2 : 1, 'each', 34000);
+  // ------------------------------------------------- nozzles & connections
+  add('Nozzles & connections', 'APP-07', 'Inlet nozzle', `${inlet} WN RF 150# with reinforcing pad, blind, gasket and stud set`, 1, 'each', 54000);
+  add('Nozzles & connections', 'APP-08', 'Outlet / suction nozzle', `${inlet} WN RF 150# with reinforcing pad, vortex breaker and isolation valve`, 1, 'each', 58000);
+  add('Nozzles & connections', 'APP-09', 'Drain / water draw-off nozzle', '6" WN RF 150# with internal sump, swing line, isolation valve and blind', 1, 'each', 52000);
+  add('Nozzles & connections', 'APP-10', 'Vent nozzle', '8" with flame arrestor, weather hood and bird screen', 1, 'each', 92000);
+  add('Nozzles & connections', 'APP-11', 'Foam connection nozzle', '4" WN RF 150# with blind, foam chamber and deflector', 1, 'each', 52000);
+  add('Nozzles & connections', 'APP-12', 'Instrument nozzle (level gauge)', '4" WN RF 150# with reinforcing pad and blind', 1, 'each', 38000);
+  add('Nozzles & connections', 'APP-13', 'ATG / radar nozzle', '6" with reinforcing pad, stilling well or bridle and weather cover', 1, 'each', 46000);
+  add('Nozzles & connections', 'APP-14', 'Sample connection', '2" with valve, sample cooler and closure', 1, 'each', 30000);
+  add('Nozzles & connections', 'APP-15', 'Spare nozzle', '6" WN RF 150# blanked with reinforcing pad and gasket', big ? 2 : 1, 'each', 34000);
+  add('Nozzles & connections', 'APP-16', 'Mixer nozzle', '8" WN RF 150# with reinforcing pad and blind', geo.capacity >= 1000 ? 1 : 0, 'each', 46000);
+  add('Nozzles & connections', 'APP-17', 'Heater suction / recirculation nozzle', '6" WN RF 150# with reinforcing pad and blind', needHeat ? 1 : 0, 'each', 48000);
+  add('Nozzles & connections', 'APP-18', 'Temperature probe nozzle', '3" with thermowell, flange and blind', 1, 'each', 26000);
+  add('Nozzles & connections', 'APP-19', 'Pressure gauge connection', '2" with siphon, cock, snubber and blind', 1, 'each', 24000);
+  add('Nozzles & connections', 'APP-20', 'Utility / nitrogen connection', '2" with valve, blind and check valve', 1, 'each', 28000);
+  add('Nozzles & connections', 'APP-21', 'Overflow nozzle', '12" WN RF 150# with deflector, seal and reinforcing pad', 1, 'each', 68000);
 
-  // relief & pressure protection
-  if (!efr) add('Relief & pressure protection', 'APP-14', 'Pressure / vacuum relief valve', '8" breather valve set to design pressure and vacuum', 1, 'each', 98000);
-  if (!efr) add('Relief & pressure protection', 'APP-15', 'Emergency vent', '12" emergency vent with flame arrestor', 1, 'each', 125000);
-  if (isFloating) add('Relief & pressure protection', 'APP-16', 'Rim vent', '4" rim vent with flame arrestor', Math.max(2, Math.round((Math.PI * D) / 12)), 'each', 26000);
-  if (isFloating) add('Relief & pressure protection', 'APP-17', 'Vacuum breaker', '4" vacuum breaker on roof drain / rim', 2, 'each', 38000);
+  // ----------------------------------------- relief & pressure protection
+  if (!efr) add('Relief & pressure protection', 'APP-22', 'Pressure / vacuum relief valve', `${v.pvrv} weight-loaded breather valve, set to design pressure and vacuum, with flame arrestor`, 1, 'each', 98000);
+  if (!efr) add('Relief & pressure protection', 'APP-23', 'Emergency vent', `${v.emergency} emergency vent with flame arrestor and weather hood`, 1, 'each', 125000);
+  add('Relief & pressure protection', 'APP-24', 'Flame arrestor element', 'Removable SS 316L element with housing and test certificate', efr ? 1 : 2, 'each', 44000);
+  if (isFloating) add('Relief & pressure protection', 'APP-25', 'Rim vent', '4" rim vent with flame arrestor and weather hood', Math.max(2, Math.round((Math.PI * D) / 12)), 'each', 26000);
+  if (isFloating) add('Relief & pressure protection', 'APP-26', 'Vacuum breaker', '4" vacuum breaker on roof drain / rim', 2, 'each', 38000);
+  add('Relief & pressure protection', 'APP-27', 'Pressure gauge', '150 mm dial, glycerine filled, with siphon, cock, snubber and tag', 2, 'each', 18500);
+  if (!efr) add('Relief & pressure protection', 'APP-28', 'Low-pressure alarm / transmitter', 'Pressure transmitter with local indicator and alarm contact', 1, 'each', 86000);
+  add('Relief & pressure protection', 'APP-29', 'Thermal relief valve', '3/4" thermal relief on blocked-in drain and foam lines', 2, 'each', 22000);
 
-  // level & instrumentation
-  add('Level & instrumentation', 'APP-18', 'Float & tape level gauge', 'API MPMS float, tape, guide and calibrated scale', 1, 'each', 62000);
-  if (small) add('Level & instrumentation', 'APP-19', 'Sight glass level indicator', 'Reflex glass, 3/4" connections with isolation valves', 1, 'each', 26000);
-  add('Level & instrumentation', 'APP-20', 'Stilling well for level gauge', '6" perforated well with bracket', 1, 'each', 42000);
+  // ---------------------------------------------- level gauges & instruments
+  add('Level & instrumentation', 'APP-30', 'Float & tape level gauge', 'API MPMS guided float, tape, guide, calibrated scale and reading head', 1, 'each', 62000);
+  add('Level & instrumentation', 'APP-31', 'Reflex sight glass level indicator', '3/4" reflex glass with isolation valves, protectors and drain cock', 1, 'each', 26000);
+  if (D >= 10) add('Level & instrumentation', 'APP-32', 'Magnetic level gauge', 'Magnetic float gauge with scale and switch magnets', 1, 'each', 88000);
+  add('Level & instrumentation', 'APP-33', 'Stilling well for level gauge', '6" perforated stilling well with brackets and calibration slots', 1, 'each', 42000);
+  add('Level & instrumentation', 'APP-34', 'High level alarm switch', 'Independent float / capacitance switch with alarm contact', 1, 'each', 54000);
+  add('Level & instrumentation', 'APP-35', 'Low level / pump cut-out switch', 'Independent low-level switch with pump cut-out contact', 1, 'each', 52000);
+  add('Level & instrumentation', 'APP-36', 'Temperature gauge with thermowell', 'Dial thermometer in SS thermowell, 0-200 C', 1, 'each', 21000);
 
-  // ladders & platforms
-  add('Ladders & platforms', 'APP-21', 'Spiral / straight stairway to roof', 'Galvanised, 30 deg, handrail and toe plate', 1, 'lot', 1200 + 780 * H);
-  if (efr) add('Ladders & platforms', 'APP-22', 'Rolling roof ladder', 'Rail-mounted rolling ladder with counterweight and self-levelling steps', 1, 'each', 175000);
-  if (small) add('Ladders & platforms', 'APP-23', 'Caged shell ladder', 'Galvanised with safety cage and rest platform', 1, 'each', 145000);
-  add('Ladders & platforms', 'APP-24', 'Roof walkway and platform', 'Galvanised grating 1.0 m wide with handrail', 1, 'lot', 85000);
+  // --------------------------------------------------- roof ladders & access
+  if (efr) add('Roof ladders & access', 'APP-37', 'Rolling roof ladder', 'Rail-mounted rolling ladder with counterweight, track and self-levelling steps', 1, 'each', 175000);
+  if (!efr) add('Roof ladders & access', 'APP-38', 'Roof crawling ladder', 'Hook-on roof ladder over the roof slope to the gauge hatch and manway, with rubber shoes', 1, 'each', 42000);
+  add('Roof ladders & access', 'APP-39', 'Roof walkway & platform', 'Galvanised grating 1.0 m wide with handrail and toe plate', 1, 'lot', 85000);
+  if (!efr) add('Roof ladders & access', 'APP-40', 'Internal roof access ladder', 'Caged ladder from the roof hatch to the tank bottom with rest platform', 1, 'each', 58000 + 1800 * H);
 
-  // sumps & drains
-  add('Sumps & drains', 'APP-25', 'Bottom sump', '600 x 600 x 300 with drain connection and grating', 1, 'each', 34000);
-  if (isFloating) add('Sumps & drains', 'APP-26', 'Roof drain with swing joint', '6" with strainer, swing joint, check valve and sump', efr ? 4 : 2, 'each', 46000);
-  else if (tt.roofShape !== 'dome') add('Sumps & drains', 'APP-26', 'Roof drain with sump', '4" with strainer and downpipe', 2, 'each', 42000);
-  add('Sumps & drains', 'APP-27', 'Overflow / emergency drain', '12" overflow with deflector and seal', 1, 'each', 68000);
+  // -------------------------------------------------- shell ladders & stairs
+  add('Shell ladders & stairways', 'APP-41', 'Spiral / straight stairway to roof', 'Galvanised 30° stair, handrail, toe plate and landing at the roof', 1, 'lot', 1200 + 780 * H);
+  add('Shell ladders & stairways', 'APP-42', 'Caged shell ladder', '450 mm wide galvanised ladder, safety cage above 3 m, rest platform every 9 m', 1, 'each', 145000 + 4200 * H);
+  add('Shell ladders & stairways', 'APP-43', 'Stairway / ladder supports & foundation', 'Support brackets, base plates and concrete pads', 1, 'lot', 38000);
 
-  // heating
-  if ((fluid && fluid.insulate) || inp.insulate) {
-    add('Heating', 'APP-28', 'Steam coil / suction heater', 'Sized for 15 C rise, 10 bar steam, with traps and valves', 1, 'lot', 950000);
-    add('Heating', 'APP-29', 'Steam tracing and pipe insulation', 'Tracing on outlet and drain lines with mineral wool and Al cladding', 1, 'lot', 380000);
+  // --------------------------------------------------------- sumps & drains
+  add('Sumps & drains', 'APP-44', 'Bottom sump', '600 x 600 x 300 mm with drain connection, grating and sand collar', 1, 'each', 34000);
+  if (isFloating) add('Sumps & drains', 'APP-45', 'Roof drain with swing joint', '6" with strainer, swing joint, check valve and sump', efr ? 4 : 2, 'each', 46000);
+  else if (tt.roofShape !== 'dome') add('Sumps & drains', 'APP-45', 'Roof drain with sump', '4" with strainer, sump and downpipe connection', 2, 'each', 42000);
+  add('Sumps & drains', 'APP-46', 'Roof drain downpipe', '6" CS drain piping from roof to bund with supports and swing joint', H * (efr ? 4 : 2), 'm', 8500);
+  add('Sumps & drains', 'APP-47', 'Sump drain pipe', '6" CS drain piping with isolation valve, blind and drain box', H + 4, 'm', 7200);
+  add('Sumps & drains', 'APP-48', 'Overflow downpipe', '12" CS overflow piping with deflector, seal and supports', H + 6, 'm', 9800);
+
+  // ---------------------------------------------------------------- heating
+  if (needHeat) {
+    add('Heating', 'APP-49', 'Steam coil / suction heater', 'Sized for 15 C rise, 10 bar steam, with traps, valves and supports', 1, 'lot', 950000);
+    add('Heating', 'APP-50', 'Steam / hot-oil inlet & condensate nozzles', '3" WN RF 150# with reinforcing pads, blinds and gaskets', 2, 'each', 42000);
+    add('Heating', 'APP-51', 'Steam trap station', 'Trap, strainer, bypass, check valve and isolation valves', 1, 'lot', 145000);
+    add('Heating', 'APP-52', 'Steam tracing & pipe insulation', 'Tracing on outlet, drain and heater lines with mineral wool and Al cladding', 1, 'lot', 380000);
   }
 
-  // earthing & miscellaneous
-  add('Earthing & miscellaneous', 'APP-30', 'Grounding lugs and earthing strip', '4 lugs with 25 x 6 mm Cu strip', 4, 'each', 6500);
-  add('Earthing & miscellaneous', 'APP-31', 'Tank nameplate', 'SS with design data and calibration table', 1, 'each', 9500);
-  if (efr) add('Earthing & miscellaneous', 'APP-32', 'Foam dam', 'SS 300 mm high on rim with drain slots', 1, 'lot', 48000);
-  if (isFloating) add('Earthing & miscellaneous', 'APP-33', 'Guide pole and well', 'With roller, seal and sampling platform', 1, 'each', 78000);
-  if (isFloating) add('Earthing & miscellaneous', 'APP-34', 'Earthing shunts', 'SS braid between roof and shell', 8, 'each', 4500);
+  // --------------------------------------------------------------- internals
+  add('Mixing & internals', 'APP-53', 'Side-entry mixer', 'Gear-driven propeller mixer with mechanical seal, motor and support', geo.capacity >= 1000 ? 1 : 0, 'each', 680000);
+  add('Mixing & internals', 'APP-54', 'Jet mixer / educator', 'Jet mixer with pump-around connection, nozzle and diffuser', D >= 10 ? 1 : 0, 'each', 185000);
+  add('Mixing & internals', 'APP-55', 'Vortex breaker', 'Cross baffle vortex breaker on the outlet nozzle', 1, 'each', 24000);
+  if (efr) add('Mixing & internals', 'APP-56', 'Foam dam', 'SS 300 mm high on rim with drain slots and supports', 1, 'lot', 48000);
+  if (isFloating) add('Mixing & internals', 'APP-57', 'Guide pole & well', 'With roller, seal, sampling platform and ladder stop', 1, 'each', 78000);
+  if (isFloating) add('Mixing & internals', 'APP-58', 'Anti-rotation device', 'Guide-pole anti-rotation with roller assembly and stops', 1, 'each', 42000);
+
+  // ------------------------------------------------ earthing & miscellaneous
+  add('Earthing & miscellaneous', 'APP-59', 'Grounding lugs & earthing strip', '4 lugs with 25 x 6 mm Cu strip and exothermic connections', 4, 'each', 6500);
+  add('Earthing & miscellaneous', 'APP-60', 'Tank nameplate', 'SS nameplate with design data, capacity table and calibration reference', 1, 'each', 9500);
+  if (isFloating) add('Earthing & miscellaneous', 'APP-61', 'Earthing shunts', 'SS braid between roof and shell, with clamps', 8, 'each', 4500);
+  if (insulated) add('Earthing & miscellaneous', 'APP-62', 'Insulation support clips & bands', 'Galvanised clips, bands and spacers for shell and roof insulation', Math.PI * D * H + geo.area, 'm2', 320);
   return items;
 }
 
@@ -75,7 +237,7 @@ export function buildQuantities(ctx) {
   const paintIntArea = geo.area + Math.PI * geo.D * geo.liquidLevel + roof.deckArea * (tt.fixed ? 1 : 0.4);
   const paintExtArea = Math.PI * geo.D * geo.H + roof.deckArea;
   const insulArea = (fluid && fluid.insulate) || inp.insulate ? Math.PI * geo.D * geo.H + roof.deckArea : 0;
-  const structureKg = (roof.structureWeight || 0) + (appurts.find((a) => a.code === 'APP-04') ? 0 : 0);
+  const structureKg = (roof.structureWeight || 0) + (appurts.find((a) => a.code === 'APP-05') ? 0 : 0);
   const stairsKg = geo.H * 105;
   const handrailKg = Math.PI * geo.D * 16;
   const shellT = shell.shellWeight / 1000;
@@ -95,13 +257,26 @@ export function buildQuantities(ctx) {
 export function buildBoq(ctx) {
   const { geo, inp, tt, fluid, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, appurts, quantities, weld, rates } = ctx;
   const items = [];
+  // Discipline of each BOQ line drives the mechanical-only rate per tonne.
+  // Instruments are called out individually; there is no electrical scope in
+  // the package (power, MCC and lighting are client scope).
+  const INSTRUMENT_CODES = new Set([
+    'APP-27', 'APP-28', 'APP-30', 'APP-31', 'APP-32', 'APP-33', 'APP-34', 'APP-35', 'APP-36',
+    'G-01', 'G-03', 'G-04',
+  ]);
+  const ELECTRICAL_CODES = new Set(['F-01', 'F-02', 'F-03']);   // cathodic protection package
+  const CIVIL_CODES = new Set(['G-02']);                        // monitoring wells
+  const discOf = (code, group) => (group === 'Civil & foundation' || group === 'Dyke / bund' || CIVIL_CODES.has(code)
+    ? 'civil'
+    : ELECTRICAL_CODES.has(code) ? 'electrical'
+      : INSTRUMENT_CODES.has(code) ? 'instrument' : 'mechanical');
   const add = (code, group, desc, unit, qty, rate) => {
     const q = r2(qty, 2);
     if (!(q > 0)) return;
     // per-line rate override captured from the BOQ table (stored in base currency)
     const override = rates && Object.prototype.hasOwnProperty.call(rates, code) ? Number(rates[code]) : NaN;
     const r = Number.isFinite(override) && override > 0 ? override : rate;
-    items.push({ code, group, desc, unit, qty: q, rate: r2(r, 0), amount: r2(q * r, 0) });
+    items.push({ code, group, desc, unit, qty: q, rate: r2(r, 0), amount: r2(q * r, 0), discipline: discOf(code, group) });
   };
   const isSS = mat.id.startsWith('A240');
   const plateRate = isSS ? rates.ssPlate : rates.steelPlate;
@@ -113,7 +288,7 @@ export function buildBoq(ctx) {
   add('A-03', 'Tank steelwork', 'Annular plates / sketch plates', 'kg', bottom.weightAnn, plateRate);
   if (!aluRoof) add('A-04', 'Tank steelwork', `${roof.shape} plates`, 'kg', roof.plateWeight, plateRate);
   add('A-05', 'Tank steelwork', 'Roof structure (rafters, columns, ring beams, wind girder)', 'kg', roof.structureWeight, rates.steelStruct);
-  add('A-06', 'Tank steelwork', 'Roof perimeter handrail, toe plate & platform (stairway priced under APP-21)', 'kg', quantities.handrailKg, rates.steelStruct);
+  add('A-06', 'Tank steelwork', 'Roof perimeter handrail, toe plate & platform (stairway priced under APP-41)', 'kg', quantities.handrailKg, rates.steelStruct);
   add('A-07', 'Tank steelwork', 'Anchor bolts, chairs & templates', 'kg', ctx.anchor.weight, rates.anchorBolt);
   if (aluRoof) add('A-08', 'Tank steelwork', 'Aluminium internal floating roof (complete with pontoons, legs, fittings)', 'm2', roof.deckArea, rates.aluIfr);
 
@@ -194,14 +369,119 @@ export function buildBoq(ctx) {
   const groups = {};
   for (const i of items) groups[i.group] = r2((groups[i.group] || 0) + i.amount, 0);
 
+  // ------------------------------------------------- discipline split & /tonne
+  const discipline = { mechanical: 0, civil: 0, electrical: 0, instrument: 0 };
+  const lineCount = { mechanical: 0, civil: 0, electrical: 0, instrument: 0 };
+  for (const i of items) {
+    discipline[i.discipline] += i.amount;
+    lineCount[i.discipline] += 1;
+  }
+  const tonnes = Number(ctx.quantities && ctx.quantities.totalSteel) || 0;
+  const mechShare = discipline.mechanical / Math.max(subtotal, 1);
+  const indirects = engineering + mobilisation + contingency;
+  // Mechanical-only rate carries its proportional share of engineering,
+  // mobilisation and contingency, plus tax, so it is comparable with the all-in rate.
+  const mechAllocated = discipline.mechanical + indirects * mechShare;
+  const taxRate = isNaN(taxPct) ? 0.18 : taxPct;
+  const mechAllIn = mechAllocated * (1 + taxRate);
+  const disciplineRows = [
+    { id: 'mechanical', label: 'Mechanical (tankage, appurtenances, painting, NDT, testing)', amount: r2(discipline.mechanical, 0), lines: lineCount.mechanical },
+    { id: 'civil', label: 'Civil (foundation, ringwall, dyke / bund)', amount: r2(discipline.civil, 0), lines: lineCount.civil },
+    { id: 'instrument', label: 'Instrumentation (gauges, switches, ATG, leak sensors)', amount: r2(discipline.instrument, 0), lines: lineCount.instrument },
+    { id: 'electrical', label: 'Electrical (cathodic protection anodes, rectifier, test points)', amount: r2(discipline.electrical, 0), lines: lineCount.electrical },
+  ].map((r) => ({ ...r, share: r2(r.amount / Math.max(subtotal, 1), 3) }));
+  const rpt = (v) => (tonnes > 0 ? r2(v / tonnes, 0) : 0);
+
   return {
     items, groups, subtotal, engineering, mobilisation, contingency, tax,
-    taxPct: isNaN(taxPct) ? 0.18 : taxPct, total,
+    taxPct: taxRate, total,
     costPerM3: r2(total / Math.max(geo.working, 1), 0),
     currency: rates.currency, fx: rates.fx,
+    discipline: disciplineRows,
+    rates: {
+      tonnes: r2(tonnes, 2),
+      overall: rpt(total),                 // all-in, per tonne of steel
+      overallDirect: rpt(subtotal),
+      mechanical: rpt(mechAllIn),          // excluding civil, electrical and instruments
+      mechanicalDirect: rpt(discipline.mechanical),
+      civil: rpt(discipline.civil),
+      instrument: rpt(discipline.instrument),
+      mechanicalShare: r2(mechShare, 3),
+      mechAllocated: r2(mechAllIn, 0),
+      perM3: r2(total / Math.max(geo.working, 1), 0),
+      basis: 'Per tonne of total steel (shell, bottom, roof, structure, stairs and handrail). Overall includes civil, systems, engineering, contingency and tax; mechanical excludes civil, electrical and instrumentation.',
+    },
     steelCost: r2(items.filter((i) => ['Tank steelwork', 'Appurtenances', 'Seals'].includes(i.group)).reduce((a, i) => a + i.amount, 0), 0),
     civilCost: r2(items.filter((i) => i.group === 'Civil & foundation').reduce((a, i) => a + i.amount, 0), 0),
     mepCost: r2(items.filter((i) => ['Fire & foam', 'Cathodic protection', 'Leak detection', 'Welding & NDT', 'Testing & commissioning'].includes(i.group)).reduce((a, i) => a + i.amount, 0), 0),
+  };
+}
+
+// --------------------------------------------------------- brought-out items
+// Vendor-supplied proprietary equipment and assemblies (BOI). Everything else
+// in the attachment register is fabricated in our own shop.
+const SHOP_FABRICATED = new Set([
+  'APP-03', 'APP-07', 'APP-08', 'APP-09', 'APP-11', 'APP-12', 'APP-13', 'APP-14', 'APP-15', 'APP-16',
+  'APP-17', 'APP-18', 'APP-19', 'APP-20', 'APP-21', 'APP-33', 'APP-38', 'APP-39', 'APP-40', 'APP-41',
+  'APP-42', 'APP-43', 'APP-44', 'APP-45', 'APP-46', 'APP-47', 'APP-48', 'APP-50', 'APP-52', 'APP-55',
+  'APP-56', 'APP-58', 'APP-62',
+]);
+
+const BOI_FROM_BOQ = {
+  'H-01': 'Rim seals', 'H-02': 'Rim seals',
+  'E-01': 'Fire & foam equipment', 'E-02': 'Fire & foam equipment', 'E-03': 'Fire & foam equipment',
+  'E-05': 'Fire & foam equipment', 'E-06': 'Fire & foam equipment', 'E-07': 'Fire & foam equipment',
+  'F-01': 'Cathodic protection', 'F-02': 'Cathodic protection', 'F-03': 'Cathodic protection',
+  'G-01': 'Leak detection & gauging', 'G-02': 'Leak detection & gauging',
+  'G-03': 'Leak detection & gauging', 'G-04': 'Leak detection & gauging',
+};
+
+export function buildBoughtOut(ctx) {
+  const { appurts, boq, quantities } = ctx;
+  const byCode = new Map(boq.items.map((i) => [i.code, i]));
+  const appByCode = new Map(appurts.map((a) => [a.code, a]));
+  const items = [];
+
+  for (const [code, group] of Object.entries(BOI_FROM_BOQ)) {
+    const line = byCode.get(code);
+    if (!line) continue;
+    items.push({ category: group, code, desc: line.desc, spec: '', qty: line.qty, unit: line.unit, rate: line.rate, amount: line.amount });
+  }
+  for (const a of appurts) {
+    if (SHOP_FABRICATED.has(a.code)) continue;
+    const line = byCode.get(a.code);
+    if (!line) continue;
+    items.push({ category: a.group, code: a.code, desc: a.desc, spec: a.spec, qty: line.qty, unit: line.unit, rate: line.rate, amount: line.amount });
+  }
+  items.sort((a, b) => (a.category === b.category ? a.code.localeCompare(b.code) : a.category.localeCompare(b.category)));
+
+  const cats = [...new Set(items.map((i) => i.category))];
+  const groups = cats.map((c) => {
+    const rows = items.filter((i) => i.category === c);
+    return {
+      category: c, count: rows.length,
+      qty: r2(rows.reduce((a, i) => a + i.qty, 0), 1),
+      amount: r2(rows.reduce((a, i) => a + i.amount, 0), 0),
+    };
+  }).sort((a, b) => b.amount - a.amount);
+  const total = r2(items.reduce((a, i) => a + i.amount, 0), 0);
+  const tonnes = Number(quantities && quantities.totalSteel) || 0;
+  const fabricated = appurts.filter((a) => SHOP_FABRICATED.has(a.code)).map((a) => {
+    const line = byCode.get(a.code);
+    return { code: a.code, desc: a.desc, qty: line ? line.qty : a.qty, unit: a.unit, amount: line ? line.amount : r2(a.qty * a.rate, 0) };
+  });
+
+  return {
+    items, groups, total,
+    tonnes: r2(tonnes, 2),
+    shareOfDirect: r2(total / Math.max(boq.subtotal, 1), 3),
+    perTonne: tonnes > 0 ? r2(total / tonnes, 0) : 0,
+    fabricated,
+    notes: [
+      'Brought-out items are proprietary equipment and vendor assemblies quoted against vendor offers; test at the vendor works where the ITP requires it.',
+      'Plates, structural steel, nozzles, ladders, stairways, walkways, sumps, drain piping, foam dams and insulation clips are fabricated in our shop and are not in this list.',
+      'Values are the budget rates carried in the BOQ. Replace them with firm vendor quotations and delivery dates before contract award.',
+    ],
   };
 }
 

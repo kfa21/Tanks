@@ -3,9 +3,12 @@ import * as DW from '../render/drawings.js';
 
 export const TABS = [
   { id: 'design', label: 'Design' },
+  { id: 'ai', label: 'AI reader' },
   { id: 'proposal', label: 'Proposal' },
   { id: 'shell', label: 'Shell design' },
   { id: 'roof', label: 'Roof & bottom' },
+  { id: 'attachments', label: 'Attachments' },
+  { id: 'boi', label: 'Brought-out items' },
   { id: 'layouts', label: 'Plate layouts' },
   { id: 'drawings', label: 'Drawings' },
   { id: 'model3d', label: '3D model' },
@@ -69,6 +72,8 @@ function designTab(d) {
     ${kpi('Working capacity', `${n0(geo.working)} m³`, `HHLL ${n2(geo.liquidLevel)} m · freeboard ${n2(geo.freeboard)} m`)}
     ${kpi('Total steel', `${n1(quantities.totalSteel)} t`, `${n1(quantities.steelPerM3)} kg/m³`)}
     ${kpi('Package cost', fmtMoney(boq.total, boq), `${fmtMoney(boq.costPerM3, boq)}/m³`)}
+    ${kpi('Rate / tonne (all-in)', fmtMoney(boq.rates.overall, boq), 'turnkey • civil & systems included')}
+    ${kpi('Mechanical rate / tonne', fmtMoney(boq.rates.mechanical, boq), 'civil, electrical & instruments excluded')}
     ${kpi('Programme', `${schedule.projectDur} days`, `${schedule.projectWeeks} weeks · ${schedule.critical.length} critical`)}
     ${kpi('Foundation bearing', `${n1(civil.pressure)} kPa`, `utilisation ${Math.round(civil.util * 100)}%`)}
   </div>
@@ -82,6 +87,7 @@ function designTab(d) {
       ['Max shell thickness', `${shell.maxT} mm`],
       ['Bottom / annular', `${d.bottom.tBottom} mm / ${d.bottom.tAnn} mm × ${d.bottom.wAnn} mm`],
       ['Roof', esc(d.roof.shape)],
+      ['Roof selection vs product', d.roofSel ? `${esc(d.roofSel.recommendedName)}${d.roofSel.ok ? '' : ' — review'}` : '—'],
       ['Height / diameter', `${n2(geo.ratioActual)}`],
       ['Material', esc(d.mat.name)],
       ['Corrosion allowance', `${n2(inp.ca)} mm`],
@@ -206,6 +212,8 @@ function proposalTab(d) {
     ${kpi('Tank package', M(opt('B').amount), 'supply + erection')}
     ${kpi('Supply only', M(opt('A').amount), 'ex-works Bahrain')}
     ${kpi('Cost / m³', M(turnkey.amount / Math.max(p.tank.working, 1)), `${n0(p.tank.working)} m³ working`)}
+    ${kpi('Rate / tonne (all-in)', M(d.boq.rates.overall), 'turnkey • incl. civil & systems')}
+    ${kpi('Mechanical rate / tonne', M(d.boq.rates.mechanical), 'excl. civil, electrical & instruments')}
     ${kpi('Delivery', `${d.schedule.projectWeeks} weeks`, 'fabrication + erection')}
     ${kpi('Validity', `${p.validityDays} days`, `BHD base · 1 BHD = ${p.usdRate} USD`)}
   </div>
@@ -358,7 +366,7 @@ function roofTab(d) {
   return `
   ${viewHead('Roof, bottom & annular plates', `${esc(roof.shape)} · ${esc(tt.short)}`)}
   <div class="kpis">
-    ${kpi('Roof plates', `${n1(roof.plateWeight / 1000)} t`, `${roof.deckT} mm thick`)}
+    ${kpi('Roof plates', `${n1(roof.plateWeight / 1000)} t`, roof.doubleDeck ? `${roof.deckT} + ${roof.lowerDeckT} mm decks` : `${roof.deckT} mm thick`)}
     ${kpi('Roof structure', `${n1(roof.structureWeight / 1000)} t`, `${roof.columns || 0} columns · ${roof.rafters || 0} rafters`)}
     ${kpi('Bottom + annular', `${n1(bottom.weight / 1000)} t`, `${bottom.tBottom} / ${bottom.tAnn} mm`)}
     ${kpi('Roof area', `${n0(roof.plateArea)} m²`, `${n0(roof.deckArea)} m² deck`)}
@@ -366,7 +374,12 @@ function roofTab(d) {
   <div class="grid2">
     ${card('Roof data', dl([
       ['Roof type', esc(roof.shape)],
-      ['Plate thickness', `${roof.deckT} mm`],
+      ['Plate thickness', roof.doubleDeck ? `${roof.deckT} mm top / ${roof.lowerDeckT} mm bottom deck` : `${roof.deckT} mm`],
+      ...(roof.doubleDeck ? [
+        ['Rim depth', `${n2(roof.rimDepth)} m`],
+        ['Bulkheads', roof.bulkheads],
+        ['Sealed compartments', roof.compartments],
+      ] : []),
       ['Rise', `${n2(roof.rise)} m`],
       ['Slope', `${n1(roof.slope)}° (1:${roof.slopeRatio || 50})`],
       ['Deck diameter', `${n2(roof.deckDia)} m`],
@@ -389,6 +402,15 @@ function roofTab(d) {
       ['Sketch plates', `${d.layouts.bottomSchedule.sketchPlates} off, 50 mm projection`],
     ]))}
   </div>
+  ${d.roofSel ? card('Roof selection vs product', `
+    <p><strong>${esc(d.roofSel.recommendedName)}</strong> &nbsp;${d.roofSel.ok ? badge(true, 'Selected roof is suitable') : badge(false, 'Review selection')}</p>
+    <p class="muted">${esc(d.roofSel.why)}</p>
+    ${tbl(['Roof type', 'Status', 'Basis'], d.roofSel.rows.map((r) => [
+      esc(r.name),
+      r.status === 'Recommended' ? badge(true, 'Recommended') : r.status === 'Acceptable' ? '<span class="muted">Acceptable</span>' : badge(false, 'Not suitable'),
+      `<span class="muted small">${esc(r.reason)}</span>`,
+    ]), 'compact')}
+    ${ul(d.roofSel.notes)}`, d.roofSel.basis) : ''}
   ${seals.required ? card('Rim seals', dl([
     ['Primary seal', `${n1(seals.primary)} m — ${esc(seals.primaryType)}`],
     ['Secondary seal', `${n1(seals.secondary)} m — ${esc(seals.secondaryType)}`],
@@ -465,14 +487,17 @@ function model3dTab(d) {
   return `
   ${viewHead('3D design model', 'Parametric model generated from the design — drag to orbit, wheel to zoom')}
   <div class="card"><div class="card-body">
+    <div id="v3dOpts" class="v3d-opts"></div>
     <canvas id="canvas3d" class="canvas3d" width="1000" height="560"></canvas>
     <div class="legend-row">
       <span><i class="sw" style="background:#94a3b8"></i>Shell</span>
-      <span><i class="sw" style="background:#a6b3c4"></i>Roof</span>
+      <span><i class="sw" style="background:#b4c0cd"></i>Roof</span>
       <span><i class="sw" style="background:#0e7490"></i>Floating deck</span>
       <span><i class="sw" style="background:#f59e0b"></i>Rim</span>
-      <span><i class="sw" style="background:#475569"></i>Stair / nozzles</span>
-      <span><i class="sw" style="background:#cbd5e1"></i>Ground</span>
+      <span><i class="sw" style="background:#46566c"></i>Attachments / access</span>
+      <span><i class="sw" style="background:#b3bdc9"></i>Ringwall foundation</span>
+      <span><i class="sw" style="background:#c2cad4"></i>Bund wall</span>
+      <span><i class="sw" style="background:#c9d4e0"></i>Ground / bund floor</span>
     </div>
   </div></div>
   <div class="grid2">
@@ -481,12 +506,18 @@ function model3dTab(d) {
       ['Courses', d.geo.nCourses],
       ['Roof', esc(d.roof.shape)],
       ['Floating roof', d.roof.type.includes('floating') ? `deck at ${n1(d.geo.liquidLevel)} m` : 'n/a'],
+      ...(d.roof.doubleDeck ? [['Deck construction', `Double deck ${d.roof.deckT} + ${d.roof.lowerDeckT} mm, ${n2(d.roof.rimDepth)} m rim, ${d.roof.compartments} sealed compartments`]] : []),
       ['Nozzles', `${d.appurts.filter((a) => a.group === 'Nozzles & connections').reduce((x, a) => x + a.qty, 0)} shell + roof`],
-      ['Stair', 'Spiral / straight stair to roof'],
+      ['Attachments', `${d.appurts.length} register lines modelled to scale`],
+      ['Foundation', `${n2(d.civil.ringW)} m ringwall x ${n2(d.civil.ringH)} m deep`],
+      ['Bund', `${n1(d.bund.side)} m square x ${n2(d.bund.wallH)} m wall`],
+      ['Stair', 'Stairway, caged ladder and rolling ladder'],
     ]))}
     ${card('How the model is built', ul([
       'The shell is extruded from the course schedule, one annular band per course at its as-designed thickness.',
-      'The roof follows the selected geometry: supported cone, spherical dome, flat framing or floating deck with pontoon.',
+      'Nozzles, manways, D-doors, vents, roof hatches, sump, drain pipes, ladders and stairways are placed from the attachment register with their real sizes and elevations.',
+      'The ringwall foundation and the bund wall/floor are modelled from the civil design, so the tank sits at its correct height above grade.',
+      'Display options: solid, edge-highlighted, wireframe or X-ray; three quality levels; foundation, bund, attachments and labels can be toggled.',
       'Deck level for floating roofs is shown at the design liquid level; the rim band is highlighted.',
       'The model is illustrative — use the drawing set for construction dimensions and nozzle orientations.',
     ]))}
@@ -725,9 +756,25 @@ function boqTab(d) {
     ${kpi('Contingency', fmtMoney(boq.contingency, boq), '5%')}
     ${kpi('Total incl. tax', fmtMoney(boq.total, boq), `tax ${Math.round(boq.taxPct * 100)}%`)}
     ${kpi('Cost per m³', fmtMoney(boq.costPerM3, boq), 'working capacity')}
+    ${kpi('Overall rate / tonne', fmtMoney(boq.rates.overall, boq), 'all-in, incl. civil & systems')}
+    ${kpi('Mechanical rate / tonne', fmtMoney(boq.rates.mechanical, boq), 'excl. civil, electrical & instrumentation')}
   </div>
   <div class="chips">${Object.entries(boq.groups).sort((a, b) => b[1] - a[1]).map(([g, v]) => `<span class="chip"><b>${esc(g)}</b>${fmtMoney(v, boq)}</span>`).join('')}</div>
   ${card('BOQ line items', body, 'rates in selected currency — edit and press Enter')}
+  ${card('Discipline split & rate per tonne', `
+    <div class="grid2">
+      ${tbl(['Discipline', 'Lines', 'Direct amount', 'Share'], boq.discipline.map((r) => [esc(r.label), r.lines, fmtMoney(r.amount, boq), pct(r.share)]), 'compact num')}
+      ${dl([
+        ['Total steel', `${n1(boq.rates.tonnes)} t`],
+        ['Overall rate / tonne (all-in)', fmtMoney(boq.rates.overall, boq)],
+        ['Overall direct rate / tonne', fmtMoney(boq.rates.overallDirect, boq)],
+        ['Mechanical rate / tonne (all-in)', fmtMoney(boq.rates.mechanical, boq)],
+        ['Mechanical direct rate / tonne', fmtMoney(boq.rates.mechanicalDirect, boq)],
+        ['Civil rate / tonne', fmtMoney(boq.rates.civil, boq)],
+        ['Instrumentation rate / tonne', fmtMoney(boq.rates.instrument, boq)],
+      ])}
+    </div>
+    <p class="muted small">${esc(boq.rates.basis)}</p>`, 'per tonne of fabricated steel')}
   ${card('Commercial summary', tbl(
     ['Description', 'Amount'],
     [['Direct cost (subtotal)', fmtMoney(boq.subtotal, boq)],
@@ -739,6 +786,110 @@ function boqTab(d) {
     'num',
   ))}
   <p class="footnote">Parametric rates (2026 basis) include supply, fabrication and erection. Replace with vendor quotations before contract award; escalation and freight are not included.</p>`;
+}
+
+/* --------------------------------------------------------------- attachments */
+function attachmentsTab(d) {
+  const { appurts, venting: v, boq } = d;
+  const M = (x) => fmtMoney(x, boq);
+  const amount = (a) => a.qty * a.rate;
+  const groups = [...new Set(appurts.map((a) => a.group))];
+  const total = appurts.reduce((x, a) => x + amount(a), 0);
+  const nozzleItems = appurts.filter((a) => a.group === 'Nozzles & connections');
+  const floating = d.roof.type.includes('floating');
+  const groupRows = groups.map((g) => {
+    const rows = appurts.filter((a) => a.group === g);
+    return [esc(g), rows.length, rows.reduce((x, a) => x + a.qty, 0), M(rows.reduce((x, a) => x + amount(a), 0))];
+  });
+  const registerRows = appurts.map((a) => [
+    `<span class="nw">${esc(a.code)}</span>`, `<strong>${esc(a.desc)}</strong>`,
+    `<span class="muted small">${esc(a.spec)}</span>`, `${a.qty} ${esc(a.unit)}`, M(a.rate), M(amount(a)),
+  ]);
+  return `
+  ${viewHead('Attachments & appurtenances', 'D-doors, manways, nozzles, relief and pressure protection, level gauges, ladders, sumps, drains, heating and internals',
+    `<button class="btn" data-action="print-proposal">Print proposal</button>`)}
+  <div class="kpis">
+    ${kpi('Attachment lines', appurts.length, `${groups.length} groups`)}
+    ${kpi('Nozzles & connections', nozzleItems.reduce((x, a) => x + a.qty, 0), 'process, utility and instrument')}
+    ${kpi('Attachment value', M(total), 'supply & install, ex-VAT')}
+    ${kpi('Normal venting', `${n0(v.qOut)} Nm³/h`, floating ? 'rim vents + vacuum breakers' : `${esc(v.pvrv)} PVRV`)}
+    ${kpi('Emergency venting', `${n0(v.fireFlow)} Nm³/h`, floating ? 'fire case, fixed-roof basis' : `${esc(v.emergency)} emergency vent`)}
+    ${kpi('Wetted area', `${n1(v.wettedArea)} m²`, 'API 2000 fire exposure, 9.1 m cap')}
+  </div>
+  ${card('Register summary', tbl(['Group', 'Lines', 'Qty', 'Value'], groupRows, 'num'), 'each line in its own unit (each, m, m²)')}
+  ${card('Attachment register', tbl(
+    ['Code', 'Item', 'Specification', 'Qty', 'Rate', 'Amount'], registerRows, 'compact num',
+  ), `${appurts.length} lines · attachment total ${M(total)}`)}
+  ${card('Nozzle schedule', tbl(
+    ['Code', 'Service', 'Size / detail', 'Qty'],
+    nozzleItems.map((a) => [esc(a.code), esc(a.desc), esc(a.spec), `${a.qty} ${esc(a.unit)}`]), 'compact num',
+  ), 'confirm orientation and spacing on the GA drawing')}
+  ${card('Vent & relief sizing (API 2000 screening)', `
+    <div class="grid2">
+      ${dl([
+        ['Tank volume', `${n0(v.V)} m³`],
+        ['Thermal inbreathing', `${n0(v.thermalIn)} Nm³/h`],
+        ['Thermal outbreathing', `${n0(v.thermalOut)} Nm³/h`],
+        ['Fill / draw rate assumed', `${n0(v.fillRate)} m³/h`],
+        ['Total inbreathing', `${n0(v.qIn)} Nm³/h`],
+        ['Total outbreathing', `${n0(v.qOut)} Nm³/h`],
+        ['PVRV selected', `${esc(v.pvrv)} · ${n0(v.pvrvCapacity)} Nm³/h`],
+        ['Insulation factor Rᵢ', v.Ri],
+      ])}
+      ${dl([
+        ['Wetted area (fire)', `${n1(v.wettedArea)} m²`],
+        ['Emergency flow required', `${n0(v.fireFlow)} Nm³/h`],
+        ['Emergency vent selected', `${esc(v.emergency)} · ${n0(v.emergencyCapacity)} Nm³/h`],
+        ['Latitude factors C / Y', `${v.C} / ${v.Y}`],
+        ['Screening result', badge(v.ok)],
+        ['Venting arrangement', esc(v.required)],
+      ])}
+    </div>
+    ${ul(v.notes)}`, 'confirm with API 2000 and the certified vent capacity before ordering')}
+  ${card('Basis of the register', ul([
+    'Shell and roof manways, the shell cleanout D-door and the roof D-door follow API 650 §5.7 with reinforcing pads and gasketed, hinged covers.',
+    'Every process and utility nozzle is 150# RF with a reinforcing pad, blind, gasket and stud set; sizes follow the tank diameter and service.',
+    'Relief devices are screened per API 2000: thermal breathing, pump-in/out displacement and fire exposure to 9.1 m wetted height.',
+    'Level gauges, switches and transmitters are independent of the ATG and the high-high overfill switch priced under leak detection (API 2350).',
+    'Roof ladders, shell ladders, stairways, walkways and internal roof access are included for safe operation and maintenance.',
+    'Drain piping is priced per metre from roof or sump to the bund; heating coils, nozzles, traps and tracing are included when the product or insulation setting requires heat.',
+  ]))}
+  <p class="footnote">Verify every size, flange rating, material and orientation against the P&ID, the project specification and the vent vendor's certified capacity before fabrication.</p>`;
+}
+
+/* ------------------------------------------------------- brought-out items */
+function boiTab(d) {
+  const { boughtOut: b, boq } = d;
+  const M = (x) => fmtMoney(x, boq);
+  const rows = [];
+  let last = '';
+  for (const i of b.items) {
+    if (i.category !== last) {
+      rows.push(`<tr><td colspan="6" class="grp">${esc(i.category)}</td></tr>`);
+      last = i.category;
+    }
+    rows.push(`<tr><td class="nw">${esc(i.code)}</td><td><strong>${esc(i.desc)}</strong></td><td><span class="muted small">${esc(i.spec || '')}</span></td><td class="nw">${n2(i.qty)} ${esc(i.unit)}</td><td class="nw">${M(i.rate)}</td><td class="nw">${M(i.amount)}</td></tr>`);
+  }
+  const register = `<div class="tbl-wrap"><table class="compact num"><thead><tr><th>Code</th><th>Item</th><th>Specification</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  const groupRows = b.groups.map((g) => [esc(g.category), g.count, `${n1(g.qty)}`, M(g.amount), pct(g.amount / Math.max(b.total, 1))]);
+  return `
+  ${viewHead('Brought-out items (BOI)', `Vendor-supplied equipment and proprietary assemblies · ${b.items.length} lines in ${b.groups.length} categories`,
+    `<button class="btn" data-action="print-proposal">Print proposal</button>`)}
+  <div class="kpis">
+    ${kpi('Brought-out lines', b.items.length, 'vendor supplied')}
+    ${kpi('Brought-out value', M(b.total), `${pct(b.shareOfDirect)} of direct cost`)}
+    ${kpi('Value per tonne', M(b.perTonne), `on ${n1(b.tonnes)} t of steel`)}
+    ${kpi('Shop-fabricated items', b.fabricated.length, 'not in this list')}
+  </div>
+  ${card('Summary by category', tbl(['Category', 'Lines', 'Qty', 'Value', 'Share'], groupRows, 'num'), 'ex-VAT, at BOQ budget rates')}
+  ${card('Brought-out item register', register, `${b.items.length} lines · ${M(b.total)}`)}
+  ${card('Fabricated in our shop (excluded)', tbl(
+    ['Code', 'Item', 'Qty', 'Value'],
+    b.fabricated.map((f) => [esc(f.code), esc(f.desc), `${n2(f.qty)} ${esc(f.unit)}`, M(f.amount)]),
+    'compact num',
+  ), 'plates, structure, nozzles, ladders, drains and insulation clips')}
+  ${card('Basis of the list', ul(b.notes))}
+  <p class="footnote">Brought-out items are the vendor packages to be procured against offers. Confirm the scope split with the client specification: some projects place gauges, CP and fire equipment in separate instrumentation, electrical or fire contracts.</p>`;
 }
 
 /* ----------------------------------------------------------------- optimize */
@@ -829,12 +980,21 @@ function docsTab(d) {
   <p class="footnote">This report is generated from the design model. Use “Print full report” for a paginated PDF with all sections, drawings and the BOQ.</p>`;
 }
 
+function aiTab() {
+  return `
+  ${viewHead('AI document reader', 'Read a PDF datasheet or specification and apply the values it contains. The model runs in this page — no external AI service is called.')}
+  <div id="aiRoot"><p class="ai-empty">Loading the local model…</p></div>`;
+}
+
 export function renderView(tab, d, opt) {
   switch (tab) {
     case 'design': return designTab(d);
+    case 'ai': return aiTab();
     case 'proposal': return proposalTab(d);
     case 'shell': return shellTab(d);
     case 'roof': return roofTab(d);
+    case 'attachments': return attachmentsTab(d);
+    case 'boi': return boiTab(d);
     case 'layouts': return layoutsTab(d);
     case 'drawings': return drawingsTab(d);
     case 'model3d': return model3dTab(d);

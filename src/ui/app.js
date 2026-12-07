@@ -4,6 +4,7 @@ import { TANK_TYPES, findTankType, MATERIALS, SOILS, SITE_CLASSES, CURRENCIES, C
 import { computeDesign, defaultInput, normalizeInput, optimizeDesign, serializeInput, SCALAR_KEYS } from '../engine/index.js';
 import { TABS, renderView, fmtMoney } from './views.js';
 import { mount3D } from '../render/view3d.js';
+import { mountAI } from './ai.js';
 import { reportHTML, drawingsHTML, boqHTML, proposalHTML, openPrint } from './print.js';
 
 const STATE_KEY = 'tankforge.current.v1';
@@ -236,7 +237,19 @@ function renderMain() {
   if (state.view3d) { state.view3d.dispose(); state.view3d = null; }
   if (state.tab === 'model3d') {
     const canvas = document.getElementById('canvas3d');
-    if (canvas) requestAnimationFrame(() => { state.view3d = mount3D(canvas, state.design); });
+    if (canvas) setTimeout(() => { state.view3d = mount3D(canvas, state.design); }, 0);
+  }
+  if (state.tab === 'ai') {
+    const root = document.getElementById('aiRoot');
+    if (root) {
+      setTimeout(() => mountAI(root, {
+        apply: (patch, count) => {
+          state.input = { ...state.input, ...patch };
+          recompute();
+          toast(`${count} document value${count === 1 ? '' : 's'} applied`);
+        },
+      }), 0);
+    }
   }
   document.querySelector('.content').scrollTop = 0;
 }

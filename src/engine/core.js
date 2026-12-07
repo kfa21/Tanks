@@ -155,23 +155,35 @@ export function buildRoof(tt, geo, inp, mat, shell) {
   const shape = tt.roofShape;
   let roof = {};
 
-  if (shape === 'efr') {
+  if (shape === 'efr' || shape === 'efr-dd') {
+    const doubleDeck = shape === 'efr-dd';
     const rimGap = 0.2;
     const deckDia = r2(D - 2 * rimGap, 2);
     const deckArea = (Math.PI * deckDia * deckDia) / 4;
-    const kgPerM2 = 64;
+    // Double deck: two full decks on a deep rim with sealed compartments (API 650 App. C).
+    const kgPerM2 = doubleDeck ? 112 : 64;
     const deckT = 5;
+    const lowerDeckT = doubleDeck ? 5 : 0;
     const pontoonT = 6;
+    const rimDepth = doubleDeck ? 1.2 : 0.6;
+    const bulkheads = doubleDeck ? Math.max(16, Math.ceil((Math.PI * deckDia) / 3.6)) : 0;
+    const compartments = bulkheads;   // one sealed bay between each pair of bulkheads
     const weight = deckArea * kgPerM2;
-    const plateWeight = deckArea * (deckT + 1.0) * STEEL_DENSITY;
+    const plateWeight = deckArea * (deckT + lowerDeckT + (doubleDeck ? 0.6 : 1.0)) * STEEL_DENSITY;
     roof = {
-      type: 'external-floating', shape: 'Floating roof (single deck + pontoon)',
-      deckDia, deckArea: r2(deckArea, 1), deckT, pontoonT, rimGap, rimSpace: 0.2,
-      plateArea: r2(deckArea * 1.12, 1), plateWeight: r2(plateWeight, 0),
+      type: 'external-floating',
+      shape: doubleDeck ? 'Floating roof (double deck + pontoon)' : 'Floating roof (single deck + pontoon)',
+      doubleDeck, decks: doubleDeck ? 2 : 1,
+      deckDia, deckArea: r2(deckArea, 1), deckT, lowerDeckT, pontoonT, rimGap, rimSpace: 0.2,
+      rimDepth: r2(rimDepth, 2), bulkheads, compartments,
+      plateArea: r2(deckArea * (doubleDeck ? 1.24 : 1.12), 1), plateWeight: r2(plateWeight, 0),
       structureWeight: r2(weight - plateWeight, 0), weight: r2(weight, 0),
-      rise: 0, slope: 0, drains: 2, drainSize: '4" (100 NB)', vents: 2, legs: 0,
+      rise: 0, slope: doubleDeck ? 0.9 : 0, slopeRatio: doubleDeck ? 64 : 0,
+      drains: doubleDeck ? 4 : 2, drainSize: '4" (100 NB)', vents: 2, legs: 0,
       columns: 0, rafters: 0, supported: false, kgPerM2,
-      description: 'Steel pontoon floating roof, 200 mm rim space, double rim seal, 2 x 100 NB roof drains with swing joints, 2 automatic bleeder vents, rolling ladder and guide poles.',
+      description: doubleDeck
+        ? `Double-deck steel floating roof: ${deckT} mm top deck over ${lowerDeckT} mm bottom deck on a ${Math.round(rimDepth * 1000)} mm deep rim, ${bulkheads} radial bulkheads forming ${compartments} sealed compartments, 200 mm rim space, double rim seal, 4 x 100 NB roof drains with swing joints, 2 automatic bleeder vents, rolling ladder and guide poles.`
+        : 'Steel pontoon floating roof, 200 mm rim space, double rim seal, 2 x 100 NB roof drains with swing joints, 2 automatic bleeder vents, rolling ladder and guide poles.',
     };
   } else if (shape === 'ifr' || shape === 'alu') {
     const alu = shape === 'alu';
@@ -326,7 +338,7 @@ export function buildAnchor(geo, loads, shell, roof, bottom, inp) {
   };
 }
 
-export function buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, fluid) {
+export function buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, fluid, roofSel) {
   const checks = [];
   const add = (item, required, provided, ok, note) => checks.push({ item, required, provided, ok, note });
   add('Sizing basis', `${inp.volume} m3 working volume`, `${r2(geo.working, 0)} m3 working / ${r2(geo.capacity, 0)} m3 gross`,
@@ -349,6 +361,12 @@ export function buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, f
   add('Anchor bolts', anchor.required ? 'required' : 'not required by screening',
     anchor.required ? `${anchor.n} x ${anchor.dia}` : 'none required', anchor.required ? anchor.capacity >= anchor.perBolt : true,
     'Combined wind + seismic uplift.');
+  if (roofSel) add('Roof selection vs product', `${roofSel.recommendedName} recommended`,
+    `${roofSel.selectedName}${roofSel.doubleDeck ? ' (double deck)' : ''}`, roofSel.ok,
+    roofSel.ok ? `Vapour pressure ${fluid.vpKPa} kPa and flash point ${fluid.flashC === null ? 'n/a' : `${fluid.flashC} °C`} suit this roof.` : roofSel.why);
+  if (roof.doubleDeck) add('Double-deck roof compartments', 'sealed compartments tested for buoyancy',
+    `${roof.compartments} compartments, ${roof.bulkheads} bulkheads, ${roof.rimDepth} m rim`, true,
+    'Each compartment is leak tested before the decks are closed; confirm the deck can float with two adjacent compartments flooded.');
   if (fluid.ca >= 3) add('Corrosion allowance', 'aggressive service', `CA = ${inp.ca} mm + lining`, true, 'Verify with corrosion study / coupon monitoring.');
   return checks;
 }

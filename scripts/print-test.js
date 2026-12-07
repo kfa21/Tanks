@@ -6,6 +6,7 @@ const cases = [
   { fluidId: 'diesel', tankType: 'fixed-cone', volume: 5000 },
   { fluidId: 'crude', tankType: 'efr', volume: 30000 },
   { fluidId: 'gasoline', tankType: 'ifr-alu', volume: 8000 },
+  { fluidId: 'gasoline', tankType: 'efr-dd', volume: 20000 },
   { fluidId: 'water', tankType: 'fixed-dome', volume: 800 },
   { fluidId: 'hcl', tankType: 'fixed-cone', volume: 300 },
 ];

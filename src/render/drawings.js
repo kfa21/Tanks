@@ -1,5 +1,6 @@
 // Engineering drawings as self-contained SVG (no external libraries).
 import { r2 } from '../engine/core.js';
+import { attachmentLayout, roofY } from './attachments.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -115,36 +116,120 @@ export function elevationSVG(d) {
   let deck = '';
   if (roof.type === 'external-floating' || roof.type.startsWith('internal-floating')) {
     const deckY = yb - geo.liquidLevel * k;
-    deck = `<line x1="${cx - halfW + 4}" y1="${deckY}" x2="${cx + halfW - 4}" y2="${deckY}" stroke="#0e7490" stroke-width="4"/>
-      <text x="${cx - halfW + 12}" y="${deckY + 14}" class="note halo">Floating roof deck @ ${f1(geo.liquidLevel)} m</text>`;
+    if (roof.doubleDeck) {
+      const rimPx = Math.max(10, (roof.rimDepth || 1.2) * k);
+      const topDeckY = deckY - rimPx;
+      deck = `<line x1="${cx - halfW + 4}" y1="${deckY}" x2="${cx + halfW - 4}" y2="${deckY}" stroke="#0e7490" stroke-width="3"/>
+        <line x1="${cx - halfW + 4}" y1="${topDeckY}" x2="${cx + halfW - 4}" y2="${topDeckY}" stroke="#0e7490" stroke-width="5"/>
+        <line x1="${cx - halfW + 4}" y1="${topDeckY}" x2="${cx - halfW + 4}" y2="${deckY}" stroke="#0e7490" stroke-width="2"/>
+        <line x1="${cx + halfW - 4}" y1="${topDeckY}" x2="${cx + halfW - 4}" y2="${deckY}" stroke="#0e7490" stroke-width="2"/>
+        <text x="${cx - halfW + 12}" y="${topDeckY - 8}" class="note halo">Double-deck floating roof @ ${f1(geo.liquidLevel)} m (rim ${f1(roof.rimDepth)} m, ${roof.compartments} compartments)</text>`;
+    } else {
+      deck = `<line x1="${cx - halfW + 4}" y1="${deckY}" x2="${cx + halfW - 4}" y2="${deckY}" stroke="#0e7490" stroke-width="4"/>
+        <text x="${cx - halfW + 12}" y="${deckY + 14}" class="note halo">Floating roof deck @ ${f1(geo.liquidLevel)} m</text>`;
+    }
     if (roof.type === 'external-floating') {
       deck += `<line x1="${cx - halfW}" y1="${topY}" x2="${cx + halfW}" y2="${topY}" class="ln" stroke-dasharray="6 4"/>
         <text x="${cx}" y="${topY - 8}" class="note" text-anchor="middle">Open top - rim + wind girder</text>`;
     }
   }
 
-  // nozzles
-  const nozzles = [
-    { y: 0.9, side: 1, label: 'Inlet' },
-    { y: 0.55, side: 1, label: 'Outlet' },
-    { y: 0.18, side: 1, label: 'Drain' },
-    { y: 0.7, side: -1, label: 'Foam' },
-    { y: 0.35, side: -1, label: 'Instrument' },
-  ];
+  // attachments placed from the register, scaled to the drawing
+  const layout = attachmentLayout(d);
+  const shellItems = layout.filter((it) => it.side === 'shell');
+  const roofItems = layout.filter((it) => ['roof', 'deck', 'rim'].includes(it.side) && !['rolling', 'walkway'].includes(it.kind));
+  const access = layout.filter((it) => it.side === 'access' || it.kind === 'rolling');
+  const pipes = layout.filter((it) => it.side === 'pipe');
+
   let noz = '';
-  for (const n of nozzles) {
-    const ny = yb - n.y * geo.liquidLevel * k;
-    const nx = n.side > 0 ? cx + halfW : cx - halfW;
-    noz += `<rect x="${n.side > 0 ? nx : nx - 18}" y="${ny - 5}" width="18" height="10" fill="#334155"/>
-      <text x="${nx + n.side * 22}" y="${ny + 4}" class="note" text-anchor="${n.side > 0 ? 'start' : 'end'}">${n.label}</text>`;
+  for (const it of shellItems) {
+    const ny = yb - it.elev * k;
+    const nx = cx + Math.cos(it.angle) * halfW;
+    const dir = Math.cos(it.angle) >= 0 ? 1 : -1;
+    const hh = Math.max(3, it.dia * k);
+    const ww = Math.max(7, Math.min(30, it.dia * k * 2.6));
+    const far = Math.cos(it.angle) < -0.05;
+    const fill = far ? '#9aa8ba' : '#334155';
+    const x0 = dir > 0 ? nx : nx - ww;
+    noz += `<rect x="${x0}" y="${ny - hh / 2}" width="${ww}" height="${hh}" fill="${fill}"${far ? ' stroke="#64748b" stroke-dasharray="3 2"' : ''}/>`;
+    noz += `<rect x="${dir > 0 ? nx + ww - 2 : nx - ww}" y="${ny - hh * 0.8}" width="3" height="${hh * 1.6}" fill="${far ? '#94a3b8' : '#0f172a'}"/>`;
+    if (it.kind === 'manway') noz += `<circle cx="${nx}" cy="${ny}" r="${Math.max(4, hh * 0.8)}" fill="none" stroke="${far ? '#94a3b8' : '#0f172a'}" stroke-width="1.2"${far ? ' stroke-dasharray="3 2"' : ''}/>`;
+    if (it.kind === 'door') noz += `<rect x="${nx - 3}" y="${ny - hh * 1.2}" width="6" height="${hh * 2.4}" fill="none" stroke="#0f172a"/>`;
+    if (!far) {
+      const txt = `${it.code}${it.sizeIn ? ' ' + it.sizeIn + '"' : ''}`;
+      noz += `<text x="${nx + dir * 9}" y="${ny - hh * 0.9}" class="note halo" text-anchor="${dir > 0 ? 'start' : 'end'}">${txt}</text>`;
+    }
   }
 
-  // stair
-  const stairX = cx - halfW - 96;
-  let stair = `<line x1="${stairX}" y1="${yb}" x2="${stairX}" y2="${topY}" class="ln2"/>`;
-  for (let i = 0; i < 14; i++) {
-    const yy = yb - ((yb - topY) * i) / 13;
-    stair += `<line x1="${stairX}" y1="${yy}" x2="${stairX + 12}" y2="${yy}" class="ln2"/>`;
+  let roofAtt = '';
+  for (const it of roofItems) {
+    const rx = cx + Math.cos(it.angle) * it.r * k;
+    const ry = it.side === 'deck' ? yb - it.elev * k : it.side === 'rim' ? topY : yb - roofY(d, it.r) * k;
+    if (it.kind === 'walkway') continue;
+    const hh = Math.max(6, (it.kind === 'vent' || it.kind === 'manway' ? 0.9 : 0.45) * k);
+    roofAtt += `<rect x="${rx - 3}" y="${ry - hh}" width="6" height="${hh}" fill="#334155"/>`;
+    if (it.kind === 'manway' || it.kind === 'vent' || it.kind === 'hatch') {
+      roofAtt += `<text x="${rx + 5}" y="${ry - hh - 2}" class="note halo">${it.code}</text>`;
+    }
+  }
+
+  let pipeSvg = '';
+  const drainCount = pipes.filter((it) => it.kind === 'downpipe').length;
+  if (drainCount) {
+    const px = cx + halfW + 34;
+    const top = yb - (roof.type.includes('floating') ? geo.liquidLevel : geo.H) * k;
+    pipeSvg += `<line x1="${px}" y1="${top}" x2="${px}" y2="${groundY}" stroke="#64748b" stroke-width="2.5"/>
+      <line x1="${px}" y1="${groundY}" x2="${px + 16}" y2="${groundY}" stroke="#64748b" stroke-width="2.5"/>
+      <text x="${px + 3}" y="${top - 4}" class="note halo">${drainCount} x drain pipes</text>`;
+  }
+  if (pipes.some((it) => it.kind === 'overflow')) {
+    const px = cx + halfW + 62;
+    const top = yb - Math.max(0.5, geo.liquidLevel * 0.9) * k;
+    pipeSvg += `<line x1="${px}" y1="${top}" x2="${px}" y2="${groundY}" stroke="#64748b" stroke-width="3"/>
+      <line x1="${px}" y1="${groundY}" x2="${px + 16}" y2="${groundY}" stroke="#64748b" stroke-width="3"/>
+      <text x="${px + 3}" y="${top - 4}" class="note halo">APP-48 overflow</text>`;
+  }
+  if (pipes.some((it) => it.kind === 'sumpdrain')) {
+    pipeSvg += `<line x1="${cx}" y1="${yb - 0.12 * k}" x2="${cx - halfW}" y2="${yb - 0.12 * k}" class="ln2" stroke-width="2" stroke="#64748b"/>`;
+  }
+
+  // access: stairway, caged shell ladder and rolling roof ladder
+  const stairIt = access.find((it) => it.kind === 'stair');
+  const ladderIt = access.find((it) => it.kind === 'ladder');
+  const rollIt = access.find((it) => it.kind === 'rolling');
+  let stair = '';
+  if (stairIt) {
+    const stairX = cx - halfW - 96;
+    stair += `<line x1="${stairX}" y1="${yb}" x2="${stairX}" y2="${topY}" class="ln2"/>`;
+    stair += `<line x1="${cx - halfW - 16}" y1="${topY - 10}" x2="${cx - halfW}" y2="${topY}" class="ln2"/>`;
+    for (let i = 0; i < 18; i++) {
+      const yy = yb - ((yb - topY) * i) / 17;
+      stair += `<line x1="${stairX}" y1="${yy}" x2="${stairX + 14}" y2="${yy}" class="ln2"/>`;
+    }
+    stair += `<text x="${stairX - 6}" y="${topY - 8}" class="note halo" text-anchor="end">APP-41 stair</text>`;
+  }
+  if (ladderIt) {
+    const lx = cx + halfW + 18;
+    stair += `<line x1="${lx}" y1="${yb}" x2="${lx}" y2="${topY}" class="ln2"/>
+      <line x1="${lx + 12}" y1="${yb}" x2="${lx + 12}" y2="${topY}" class="ln2"/>`;
+    for (let i = 0; i < 20; i++) {
+      const yy = yb - ((yb - topY) * i) / 19;
+      stair += `<line x1="${lx}" y1="${yy}" x2="${lx + 12}" y2="${yy}" class="ln2"/>`;
+    }
+    stair += `<text x="${lx + 16}" y="${topY - 8}" class="note halo">APP-42 ladder</text>`;
+  }
+  if (rollIt) {
+    const deckY = yb - geo.liquidLevel * k;
+    const rx0 = cx - halfW - 14;
+    const rx1 = cx - halfW + 6;
+    stair += `<line x1="${rx0}" y1="${yb}" x2="${rx1}" y2="${deckY}" stroke="#b45309" stroke-width="2"/>`;
+    stair += `<line x1="${rx0 + 12}" y1="${yb}" x2="${rx1 + 12}" y2="${deckY}" stroke="#b45309" stroke-width="2"/>`;
+    for (let i = 1; i < 14; i++) {
+      const f = i / 14;
+      const xx = rx0 + (rx1 - rx0) * f, yy = yb - (yb - deckY) * f;
+      stair += `<line x1="${xx - 5}" y1="${yy}" x2="${xx + 7}" y2="${yy}" stroke="#b45309" stroke-width="1.2"/>`;
+    }
+    stair += `<text x="${rx0 - 4}" y="${deckY + 4}" class="note halo" text-anchor="end">APP-37 rolling ladder</text>`;
   }
   const riseNote = rise ? `<line x1="${cx}" y1="${topY - rise * k}" x2="${cx + 44}" y2="${topY - rise * k - 20}" class="ln2"/>
     <text x="${cx + 48}" y="${topY - rise * k - 22}" class="note halo">roof rise ${f1(rise)} m</text>` : '';
@@ -164,6 +249,8 @@ export function elevationSVG(d) {
   ${roofPath}
   ${deck}
   ${noz}
+  ${roofAtt}
+  ${pipeSvg}
   ${stair}
 
   <line x1="${cx - halfW - 116}" y1="${groundY}" x2="${cx + halfW + 64}" y2="${groundY}" class="ground"/>
@@ -224,21 +311,63 @@ export function planSVG(d) {
     rafters += `<circle cx="${cx}" cy="${cy}" r="${R * 0.93}" fill="none" stroke="#0e7490" stroke-width="2" stroke-dasharray="5 4"/>`;
   }
 
-  const nozzles = [
-    { a: -90, label: 'Inlet 12"' }, { a: -45, label: 'Manhole' }, { a: 0, label: 'Outlet 12"' },
-    { a: 40, label: 'Drain' }, { a: 90, label: 'Stair' }, { a: 140, label: 'Foam' },
-    { a: 180, label: 'Instrument' }, { a: 220, label: 'Spare' },
-  ];
+  const nozList = d.appurts.filter((a) => a.group === 'Nozzles & connections');
+  const layout = attachmentLayout(d);
+  const shellItems = layout.filter((it) => it.side === 'shell');
+  const roofItems = layout.filter((it) => ['roof', 'deck', 'rim'].includes(it.side) && !['rolling', 'walkway'].includes(it.kind));
+  const access = layout.filter((it) => it.side === 'access' || it.kind === 'rolling');
+
   let noz = '';
-  for (const n of nozzles) {
-    const rad = (n.a * Math.PI) / 180;
-    const x1 = cx + Math.cos(rad) * R;
-    const y1 = cy + Math.sin(rad) * R;
-    const x2 = cx + Math.cos(rad) * (R + 26);
-    const y2 = cy + Math.sin(rad) * (R + 26);
-    noz += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="ln"/>
-      <rect x="${x2 - 4}" y="${y2 - 4}" width="8" height="8" fill="#334155"/>
-      <text x="${cx + Math.cos(rad) * (R + 42)}" y="${cy + Math.sin(rad) * (R + 42) + 4}" class="note" text-anchor="middle">${n.label}</text>`;
+  shellItems.forEach((it, idx) => {
+    const px = cx + Math.cos(it.angle) * R;
+    const py = cy + Math.sin(it.angle) * R;
+    const x2 = cx + Math.cos(it.angle) * (R + 26);
+    const y2 = cy + Math.sin(it.angle) * (R + 26);
+    const rad = Math.max(2, (it.dia / 2) * k);
+    const fl = Math.max(4, rad * 1.6);
+    noz += `<line x1="${px}" y1="${py}" x2="${x2}" y2="${y2}" class="ln"/>
+      <circle cx="${px}" cy="${py}" r="${rad}" fill="#334155"/>
+      <circle cx="${x2}" cy="${y2}" r="${fl}" fill="#475569" stroke="#0f172a" stroke-width="0.8"/>`;
+    if (it.kind === 'manway' || it.kind === 'door') {
+      noz += `<circle cx="${px}" cy="${py}" r="${rad * 1.35}" fill="none" stroke="#0f172a" stroke-width="1.2"/>`;
+    }
+    const lr = R + 44 + (idx % 3) * 15;
+    const lx = cx + Math.cos(it.angle) * lr;
+    const ly = cy + Math.sin(it.angle) * lr + 4;
+    noz += `<text x="${lx}" y="${ly}" class="note" text-anchor="middle">${it.code}${it.sizeIn ? ' ' + it.sizeIn + '"' : ''}</text>`;
+  });
+
+  for (const it of roofItems) {
+    const px = cx + Math.cos(it.angle) * it.r * k;
+    const py = cy + Math.sin(it.angle) * it.r * k;
+    if (it.kind === 'foamdam') {
+      noz += `<circle cx="${cx}" cy="${cy}" r="${it.r * k}" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="4 3"/>`;
+      continue;
+    }
+    if (it.kind === 'walkway') continue;
+    const rr = Math.max(2, (it.dia / 2) * k);
+    noz += `<circle cx="${px}" cy="${py}" r="${rr}" fill="#475569" stroke="#0f172a" stroke-width="0.6"/>`;
+    if (it.kind === 'manway' || it.kind === 'vent' || it.kind === 'hatch') {
+      noz += `<text x="${px + 6}" y="${py - 6}" class="note halo">${it.code}</text>`;
+    }
+  }
+
+  for (const it of access) {
+    if (it.kind === 'stair') {
+      const sx = cx + Math.cos(it.angle) * (R + 34), sy = cy + Math.sin(it.angle) * (R + 34);
+      noz += `<rect x="${sx - 10}" y="${sy - 8}" width="20" height="16" fill="none" stroke="#334155"/>
+        <text x="${sx}" y="${sy + 24}" class="note halo" text-anchor="middle">APP-41 stair</text>`;
+    }
+    if (it.kind === 'ladder') {
+      const lx = cx + Math.cos(it.angle) * (R + 16), ly = cy + Math.sin(it.angle) * (R + 16);
+      noz += `<line x1="${cx + Math.cos(it.angle) * (R + 6)}" y1="${cy + Math.sin(it.angle) * (R + 6)}" x2="${lx}" y2="${ly}" stroke="#334155" stroke-width="2"/>
+        <text x="${lx + 6}" y="${ly + 4}" class="note halo">APP-42</text>`;
+    }
+    if (it.kind === 'rolling') {
+      const lx = cx + Math.cos(it.angle) * (it.r * k), ly = cy + Math.sin(it.angle) * (it.r * k);
+      noz += `<rect x="${lx - 6}" y="${ly - 6}" width="12" height="12" fill="#b45309"/>
+        <text x="${lx + 9}" y="${ly + 4}" class="note halo">APP-37</text>`;
+    }
   }
 
   const body = `
@@ -255,7 +384,7 @@ export function planSVG(d) {
   ${dimH(cx - R, cx + R, cy + R + 72, 'D = ' + f2(D) + ' m')}
   ${tag(880, 180, ['PLAN DATA', `Shell dia: ${f2(geo.D)} m`, `Circumference: ${f1(geo.circumference)} m`,
     `Roof: ${roof.shape}`, `Roof plates: ${f0(roof.plateArea)} m2`, `Deck t: ${roof.deckT} mm`,
-    `Nozzle count: ${d.appurts.find((a) => a.code === 'APP-03')?.qty || 0}`])}
+    `Nozzle count: ${nozList.reduce((x, a) => x + a.qty, 0)}`])}
   ${tag(880, 340, ['ORIENTATION', '0 deg = north / stair side', 'Nozzle angles from GA drawing',
     'Minimum spacing between nozzles: 3 x shell t', 'Check nozzle reinforcement per API 650 5.7'])}
   <text x="40" y="700" class="note">Plan view. Nozzle orientations are indicative; confirm against piping and instrumentation drawings before fabrication.</text>`;
@@ -400,13 +529,14 @@ export function roofLayoutSVG(d) {
 
   const body = `
   <text x="40" y="46" class="dwgtitle">ROOF PLATE LAYOUT${floating ? ' / FLOATING ROOF ARRANGEMENT' : ''}</text>
-  <text x="40" y="66" class="dwgsub">${esc(roof.shape)}  |  plates ${roof.deckT} mm  |  area ${f0(roof.plateArea)} m2  |  slope ${roof.slope || 0} deg</text>
+  <text x="40" y="66" class="dwgsub">${esc(roof.shape)}  |  plates ${roof.deckT}${roof.doubleDeck ? ` + ${roof.lowerDeckT}` : ''} mm  |  area ${f0(roof.plateArea)} m2  |  slope ${roof.slope || 0} deg</text>
   ${g}
   ${dimH(cx - R, cx + R, cy + R + 70, 'D = ' + f2(D) + ' m')}
   ${tag(880, 170, ['ROOF DATA', `Type: ${roof.shape}`, `Plate t: ${roof.deckT} mm`, `Rise: ${f2(roof.rise)} m`,
     `Slope: ${f1(roof.slope)} deg`, `Structure: ${f0(roof.structureWeight)} kg`,
     `Columns: ${roof.columns || 0}`, `Rafters: ${roof.rafters || 0}`])}
   ${tag(880, 380, floating ? ['FLOATING ROOF', `Rim space: ${roof.rimSpace * 1000} mm`, `Seals: primary + secondary`,
+    ...(roof.doubleDeck ? [`Decks: 2 (${roof.deckT} + ${roof.lowerDeckT} mm)`, `Rim depth: ${f0(roof.rimDepth * 1000)} mm`, `Compartments: ${roof.compartments}`] : []),
     `Drains: ${roof.drains} x ${roof.drainSize}`, `Vents: ${roof.vents}`, `Legs: ${roof.legs || 'adjustable'}`]
     : ['ROOF PLATES', `Rings: ${d.layouts.roofSchedule.rings || '-'}`, `Plate length: ${d.layouts.roofSchedule.plateL} mm`,
       'Weld radial first, then rings', 'Leave shell closure last', 'Ponding test before handover'])}

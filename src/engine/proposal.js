@@ -410,6 +410,10 @@ export function buildProposal(ctx) {
     attachments,
     attachmentGroups,
     attachmentTotal,
+    boughtOut: ctx.boughtOut,
+    roofSelection: ctx.roofSel,
+    rates: boq.rates,
+    discipline: boq.discipline,
     systemTotals: {
       steelwork: steelwork,
       appurtenances: appurtValue,

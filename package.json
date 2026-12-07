@@ -8,7 +8,9 @@
     "serve": "bun tools/serve.js 5173",
     "start": "bun tools/serve.js 5173",
     "build:desktop": "bun desktop/build.js",
-    "test": "bun scripts/selftest.js"
+    "train:ai": "bun scripts/train-ai.js",
+    "test": "bun scripts/selftest.js",
+    "test:ai": "bun scripts/ai-test.js"
   },
   "keywords": ["api-650", "storage-tank", "boq", "estimation", "construction"],
   "license": "MIT"

@@ -21,6 +21,7 @@ for (const c of cases) {
     ['plates', d.layouts.summary.shellPlates], ['foam L/min', d.fire.foamSolution],
     ['turnkey', d.proposal.options[2].amount], ['attachments', d.proposal.attachments.length],
     ['sourcing options', d.proposal.sourcing.options.length],
+    ['normal vent', d.venting.qOut], ['emergency vent', d.venting.fireFlow], ['wetted area', d.venting.wettedArea],
   ];
   const bad = sanity.filter(([, v]) => !finite(v) || v < 0);
   const courseT = d.shell.courses.map((x) => x.t);
@@ -42,6 +43,53 @@ for (const c of cases) {
   if (!capOK) { console.log('  FAIL capacity mismatch'); failed++; }
   if (!(d.boq.total > 0)) { console.log('  FAIL zero cost'); failed++; }
 }
+
+// Attachment register coverage
+const requiredGroups = ['D-doors, manways & access', 'Nozzles & connections', 'Relief & pressure protection',
+  'Level & instrumentation', 'Roof ladders & access', 'Shell ladders & stairways', 'Sumps & drains'];
+for (const c of cases) {
+  const d = computeDesign({ ...defaultInput(), ...c.raw });
+  const groups = new Set(d.appurts.map((a) => a.group));
+  const missing = requiredGroups.filter((g) => !groups.has(g));
+  const codes = d.appurts.map((a) => a.code);
+  const dupes = codes.filter((code, i) => codes.indexOf(code) !== i);
+  const totals = d.appurts.reduce((x, a) => x + a.qty * a.rate, 0);
+  console.log(`attachments: ${d.appurts.length} lines in ${groups.size} groups, value ${Math.round(totals).toLocaleString()} INR`);
+  if (missing.length) { console.log('  FAIL missing attachment groups:', missing); failed++; }
+  if (dupes.length) { console.log('  FAIL duplicate attachment codes:', dupes); failed++; }
+  if (!(d.appurts.length >= 40)) { console.log('  FAIL too few attachment lines'); failed++; }
+  if (!(d.venting.qOut > 0) || !(d.venting.fireFlow > 0)) { console.log('  FAIL venting not computed'); failed++; }
+}
+// Double-deck floating roof, product linkage, rate per tonne and brought-out items
+const dd = computeDesign({ ...defaultInput(), fluidId: 'gasoline', volume: 20000, tankType: 'efr-dd' });
+console.log(`\ndouble-deck roof: ${dd.roof.shape} | decks ${dd.roof.decks} | rim ${dd.roof.rimDepth} m | ${dd.roof.compartments} compartments | ${Math.round(dd.roof.weight)} kg`);
+console.log(`roof selection (gasoline): recommended ${dd.roofSel.recommended} | selected ${dd.tt.id} | suitable ${dd.roofSel.ok}`);
+if (!dd.roof.doubleDeck || dd.roof.decks !== 2 || !(dd.roof.lowerDeckT > 0)) { console.log('  FAIL double-deck roof not modelled'); failed++; }
+if (!(dd.roof.compartments >= 12) || !(dd.roof.bulkheads >= 16)) { console.log('  FAIL double-deck compartments missing'); failed++; }
+if (dd.roofSel.recommended !== 'efr-dd' || !dd.roofSel.ok) { console.log('  FAIL roof not linked to product usage'); failed++; }
+if (!(dd.roofSel.rows.length >= 5)) { console.log('  FAIL roof option evaluation missing'); failed++; }
+if (!dd.layouts.roofSchedule.doubleDeck || !(dd.layouts.roofSchedule.rimDepth >= 1000)) { console.log('  FAIL deck layout not double deck'); failed++; }
+
+const r = dd.boq.rates;
+const discSum = dd.boq.discipline.reduce((a, x) => a + x.amount, 0);
+const mechOnly = dd.boq.discipline.find((x) => x.id === 'mechanical').amount;
+console.log(`rates/tonne: overall ${Math.round(r.overall * dd.boq.fx * 1000) / 1000} | mechanical ${Math.round(r.mechanical * dd.boq.fx * 1000) / 1000} | direct mech ${Math.round(r.mechanicalDirect * dd.boq.fx * 1000) / 1000} ${dd.boq.currency}/t on ${r.tonnes} t`);
+if (!(r.overall > 0) || !(r.mechanical > 0)) { console.log('  FAIL rate per tonne not computed'); failed++; }
+if (!(r.mechanical < r.overall)) { console.log('  FAIL mechanical rate should exclude civil and instruments'); failed++; }
+if (Math.abs(discSum - dd.boq.subtotal) > 2) { console.log('  FAIL discipline split does not sum to subtotal'); failed++; }
+if (!(mechOnly > 0) || !(r.mechanicalShare > 0 && r.mechanicalShare < 1)) { console.log('  FAIL mechanical share wrong'); failed++; }
+
+const boi = dd.boughtOut;
+const boiTies = boi.items.every((i) => { const line = dd.boq.items.find((x) => x.code === i.code); return line && Math.abs(line.amount - i.amount) < 1; });
+console.log(`brought-out items: ${boi.items.length} lines in ${boi.groups.length} categories, ${boi.fabricated.length} shop-fabricated excluded, value ${Math.round(boi.total).toLocaleString()} INR (${Math.round(boi.shareOfDirect * 100)}% of direct)`);
+if (!(boi.items.length >= 20)) { console.log('  FAIL brought-out list too short'); failed++; }
+if (!(boi.total > 0) || !boiTies) { console.log('  FAIL brought-out values do not tie to the BOQ'); failed++; }
+if (!(boi.fabricated.length > 0)) { console.log('  FAIL shop-fabricated exclusions not listed'); failed++; }
+
+const hot = computeDesign({ ...defaultInput(), fluidId: 'fueloil', volume: 2000, tankType: 'fixed-cone' });
+const heatGroups = hot.appurts.filter((a) => a.group === 'Heating').map((a) => a.code);
+console.log(`heating attachments (fuel oil): ${heatGroups.join(', ') || 'none'}`);
+if (heatGroups.length < 4) { console.log('  FAIL heating attachments missing'); failed++; }
 
 // Override behaviour
 const base = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 1000 });

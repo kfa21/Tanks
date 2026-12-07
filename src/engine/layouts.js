@@ -53,7 +53,12 @@ export function buildLayouts(d) {
       mode: 'deck', nPlates: n, plateL: plateLen, plateW: 1200, t: roof.deckT,
       rings: Math.max(2, Math.ceil(roof.deckDia / 2 / plateLen)),
       pontoonT: roof.pontoonT || 6, rimSpace: roof.rimSpace * 1000,
-      note: 'Deck plates laid in parallel strips, lap-welded top side; pontoons fabricated as separate boxes and welded to deck.',
+      doubleDeck: !!roof.doubleDeck, decks: roof.decks || 1,
+      lowerDeckT: roof.lowerDeckT || 0, rimDepth: roof.rimDepth ? r2(roof.rimDepth * 1000, 0) : 0,
+      bulkheads: roof.bulkheads || 0, compartments: roof.compartments || 0,
+      note: roof.doubleDeck
+        ? 'Both decks laid in parallel strips and lap-welded; radial bulkheads divide the rim into sealed compartments, each leak tested before the top deck is closed.'
+        : 'Deck plates laid in parallel strips, lap-welded top side; pontoons fabricated as separate boxes and welded to deck.',
     };
   } else {
     const slantR = (D / 2) / Math.cos((roof.slope * Math.PI) / 180);

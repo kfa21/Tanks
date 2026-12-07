@@ -68,6 +68,8 @@ export function reportHTML(d) {
       <div class="kpi">Total steel<b>${n1(d.quantities.totalSteel)} t</b></div>
       <div class="kpi">Package cost<b>${fmtMoney(boq.total, boq)}</b></div>
       <div class="kpi">Cost / m³<b>${fmtMoney(boq.costPerM3, boq)}</b></div>
+      <div class="kpi">Rate / tonne<b>${fmtMoney(boq.rates.overall, boq)}</b></div>
+      <div class="kpi">Mechanical / tonne<b>${fmtMoney(boq.rates.mechanical, boq)}</b></div>
       <div class="kpi">Programme<b>${schedule.projectDur} days</b></div>
     </div>
   </div>`;
@@ -127,6 +129,8 @@ export function reportHTML(d) {
     ['Mobilisation', fmtMoney(boq.mobilisation, boq)],
     ['Contingency 5%', fmtMoney(boq.contingency, boq)],
     [`Tax ${Math.round(boq.taxPct * 100)}%`, fmtMoney(boq.tax, boq)],
+    ['Overall rate per tonne (all-in)', fmtMoney(boq.rates.overall, boq)],
+    ['Mechanical rate per tonne (excl. civil, electrical, instruments)', fmtMoney(boq.rates.mechanical, boq)],
     ['<b>Total</b>', `<b>${fmtMoney(boq.total, boq)}</b>`],
   ])}`;
 
@@ -186,6 +190,8 @@ export function proposalHTML(d) {
       <div class="kpi">Tank package<b>${M(opt('B').amount)}</b></div>
       <div class="kpi">Supply only<b>${M(opt('A').amount)}</b></div>
       <div class="kpi">Total steel<b>${n1(p.tank.tonnes)} t</b></div>
+      <div class="kpi">Rate / tonne<b>${M(p.rates.overall)}</b></div>
+      <div class="kpi">Mechanical / tonne<b>${M(p.rates.mechanical)}</b></div>
       <div class="kpi">Programme<b>${d.schedule.projectWeeks} weeks</b></div>
     </div>
   </div>`;
@@ -193,6 +199,12 @@ export function proposalHTML(d) {
   const options = `<h2>1. Commercial options</h2>${ptbl(['Option', 'Scope', 'Basis', `Price (${esc(p.currency)})`],
     p.options.map((o) => [`<b>${o.id}</b>`, esc(o.name), esc(o.note), `<b>${M(o.amount)}</b>`]))}
     <p class="note">Budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the invoice. Option C is the full scope described below.</p>
+    <h3>Rate per tonne</h3>${ptbl(['Metric', 'Per tonne of steel'], [
+      ['Overall, all-in (civil, systems, engineering, contingency and tax included)', M(p.rates.overall)],
+      ['Mechanical only (civil, electrical and instrumentation excluded)', M(p.rates.mechanical)],
+      ['Mechanical, direct cost only', M(p.rates.mechanicalDirect)],
+      ['Total fabricated steel', `${n1(p.rates.tonnes)} t`],
+    ])}
     <h3>Payment milestones</h3>${ptbl(['Milestone', 'Share', 'Trigger'], p.payment.map((m) => [esc(m.milestone), `${m.pct}%`, esc(m.trigger)]))}
     <h3>Price build-up</h3>${ptbl(['Cost element', 'A · Supply only', 'B · Supply + erect', 'C · Turnkey'],
       [...p.buildUp.rows.map((r) => [esc(r.label), r.A ? M(r.A) : '—', r.B ? M(r.B) : '—', r.C ? M(r.C) : '—']),
@@ -259,14 +271,19 @@ export function proposalHTML(d) {
   const attachments = `<h2 class="pb">8. Attachment register</h2>${ptbl(
     ['Group', 'Code', 'Item', 'Specification', 'Qty', 'Unit', 'Rate', 'Amount'],
     p.attachments.map((a) => [esc(a.group), esc(a.code), esc(a.desc), esc(a.spec), a.qty, esc(a.unit), M(a.rate), M(a.amount)]),
-  )}<p class="note">Attachment total ${M(p.attachmentTotal)}. Rim seals, foam, cathodic protection, ATG and the overfill switch are priced separately.</p>`;
+  )}<p class="note">Attachment total ${M(p.attachmentTotal)}. Rim seals, foam pourers, cathodic protection, the ATG and the independent overfill switch are priced separately.</p>`;
 
-  const assumptions = `<h2>9. Assumptions &amp; clarifications</h2><ul>${p.assumptions.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
-    <h2>10. Sign-off</h2><div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
+  const boi = p.boughtOut ? `<h2 class="pb">9. Brought-out items</h2>${ptbl(
+    ['Category', 'Code', 'Item', 'Qty', 'Unit', 'Rate', 'Amount'],
+    p.boughtOut.items.map((a) => [esc(a.category), esc(a.code), esc(a.desc), n2(a.qty), esc(a.unit), M(a.rate), M(a.amount)]),
+  )}<p class="note">Brought-out total ${M(p.boughtOut.total)} — ${Math.round(p.boughtOut.shareOfDirect * 100)}% of the direct cost. Plates, structural steel, nozzles, ladders, stairways, drains and insulation clips are shop fabricated and excluded from this list.</p>` : '';
+
+  const assumptions = `<h2>10. Assumptions &amp; clarifications</h2><ul>${p.assumptions.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
+    <h2>11. Sign-off</h2><div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
     <p class="note">Budgetary proposal generated from the parametric design. Firm quotation requires vendor plate prices, freight and duty confirmation, a geotechnical report and the client specification.</p>`;
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(p.reference)} - Proposal</title><style>${CSS}</style></head><body>
-  ${cover}${options}${technical}${commercial}${matrix}${inclExc}${method}${sourcing}${attachments}${assumptions}
+  ${cover}${options}${technical}${commercial}${matrix}${inclExc}${method}${sourcing}${attachments}${boi}${assumptions}
   </body></html>`;
 }
 
@@ -296,7 +313,7 @@ export function boqHTML(d) {
   <h1>Bill of Quantities</h1>
   <p>${esc(d.inp.projectName)} · ${esc(d.tt.name)} · ${n2(d.geo.D)} × ${n2(d.geo.H)} m · ${esc(d.fluid.name)}</p>
   ${ptbl(['Code', 'Description', 'Unit', 'Qty', 'Rate', 'Amount'], boq.items.map((i) => [esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty), fmtMoney(i.rate, boq), fmtMoney(i.amount, boq)]))}
-  ${ptbl(['Summary', 'Amount'], [['Subtotal', fmtMoney(boq.subtotal, boq)], ['Engineering', fmtMoney(boq.engineering, boq)], ['Mobilisation', fmtMoney(boq.mobilisation, boq)], ['Contingency', fmtMoney(boq.contingency, boq)], ['Tax', fmtMoney(boq.tax, boq)], ['<b>Total</b>', `<b>${fmtMoney(boq.total, boq)}</b>`]])}
+  ${ptbl(['Summary', 'Amount'], [['Subtotal', fmtMoney(boq.subtotal, boq)], ['Engineering', fmtMoney(boq.engineering, boq)], ['Mobilisation', fmtMoney(boq.mobilisation, boq)], ['Contingency', fmtMoney(boq.contingency, boq)], ['Tax', fmtMoney(boq.tax, boq)], ['<b>Total</b>', `<b>${fmtMoney(boq.total, boq)}</b>`], ['Overall rate per tonne', fmtMoney(boq.rates.overall, boq)], ['Mechanical rate per tonne', fmtMoney(boq.rates.mechanical, boq)]])}
   </body></html>`;
 }
 

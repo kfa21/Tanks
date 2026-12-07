@@ -5,7 +5,7 @@ import {
   computeGeometry, buildShell, buildBottom, buildRoof, buildLoads, buildAnchor, buildChecks, r2,
 } from './core.js';
 import { buildCivil, buildBund, buildFire, buildCP, buildLeak, buildSeals, buildRates } from './systems.js';
-import { buildAppurtenances, buildQuantities, buildBoq } from './quantities.js';
+import { buildAppurtenances, buildQuantities, buildBoq, buildVenting, buildRoofSelection, buildBoughtOut } from './quantities.js';
 import { buildWelding } from './welding.js';
 import { buildSchedule } from './schedule.js';
 import { buildLayouts } from './layouts.js';
@@ -113,15 +113,18 @@ export function computeCore(raw) {
   const cp = buildCP(geo, inp, tt, bottom);
   const leak = buildLeak(geo, inp, tt, bottom);
   const seals = buildSeals(geo, inp, tt, roof);
-  const appurts = buildAppurtenances(geo, tt, inp, fluid);
+  const venting = buildVenting(geo, tt, inp, fluid);
+  const appurts = buildAppurtenances(geo, tt, inp, fluid, venting);
+  const roofSel = buildRoofSelection(tt, fluid, roof, geo);
   const rates = buildRates(inp);
-  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, loads, anchor, civil, bund, fire, cp, leak, seals, appurts, rates };
+  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, loads, anchor, civil, bund, fire, cp, leak, seals, appurts, venting, roofSel, rates };
   const quantities = buildQuantities(base);
   const weld = buildWelding(geo, tt, inp, shell, bottom, roof, mat);
   const boq = buildBoq({ ...base, quantities, weld, rates });
-  const checks = buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, fluid);
+  const boughtOut = buildBoughtOut({ ...base, quantities, weld, boq });
+  const checks = buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, fluid, roofSel);
 
-  return { ...base, quantities, weld, boq, checks };
+  return { ...base, quantities, weld, boq, boughtOut, checks };
 }
 
 export function computeDesign(raw) {

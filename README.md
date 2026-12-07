@@ -43,6 +43,14 @@ design report.
   resistance, test points.
 - **Leak detection & overfill protection** (API 2350): double bottom with interstitial sensors,
   monitoring wells, ATG and independent high-high switch.
+- **Complete attachment register**: shell cleanout D-doors, shell and roof manways, process/utility/instrument nozzles,
+  API 2000 vent and emergency-relief sizing, pressure and level instruments, roof and shell ladders, stairways,
+  sumps, drain and overflow piping, heating coils/nozzles/traps/tracing, mixers, foam dam, guide poles and earthing.
+- **Double-deck floating roof** (EFR-DD): two 5 mm decks on a 1.2 m rim with radial bulkheads and sealed
+  compartments, checked for buoyancy; single-deck pontoon EFR remains available.
+- **Roof selection linked to product**: vapour pressure, flash point and product group decide the
+  recommended roof (double-deck EFR, single-deck EFR, IFR or fixed), with the selected roof verdict shown
+  on the Roof tab and in the compliance checks.
 - **Rim seals**: primary and secondary, lengths, gap, material.
 - **Weld plan**: joint-by-joint register, lengths, passes, consumables, man-hours, WPS/PQR list and NDT
   scope (RT/UT/PT/MT/vacuum box).
@@ -55,11 +63,23 @@ design report.
 - **Plate layouts**: shell (per course, staggered 1/3 joints), bottom, annular, roof — with plate
   schedules and developed dimensions.
 - **Drawings (SVG)**: elevation, plan, shell layout, bottom/annular layout, roof layout, foundation
-  section, bund, foam schematic, CP/leak schematic, weld map, Gantt.
-- **3D model**: parametric, orbit/zoom, no external library.
-- **BOQ** with editable unit rates, group totals, contingency, tax and cost per m³.
+  section, bund, foam schematic, CP/leak schematic, weld map, Gantt. Nozzles, manways, D-doors, vents,
+  hatches, sump, drain pipes, stairways and ladders are placed from the attachment register at their real
+  sizes and elevations, with hidden (far-side) openings shown dashed.
+- **3D model**: parametric, orbit/zoom, no external library — solid, edge, wireframe and X-ray display;
+  three quality levels; foundation ringwall, bund wall/floor, scaled attachments and labels can be
+  toggled; iso, front, side, top, tank-fit and full-fit views.
+- **BOQ** with editable unit rates, group totals, contingency, tax and cost per m³, plus a discipline
+  split (mechanical / civil / instrument / electrical) and **rate per tonne overall and for mechanical works
+  only** (civil, electrical and instrumentation excluded).
+- **Brought-out items (BOI) register**: vendor-supplied manways, vents, relief devices, instruments,
+  seals, foam/CP/leak-detection equipment and other proprietary assemblies, with the shop-fabricated
+  items listed separately.
 - **Optimised BOQ**: 55 full re-designs across H/D ratio and plate width; ranks by total installed cost
   and applies the optimum in one click.
+- **AI document reader** (local model, no external AI service): reads the text layer of a PDF datasheet or
+  specification, labels each line and extracts product, tank type, capacity, diameter, height, material,
+  corrosion allowance, wind and insulation, then applies them to the design in one click.
 - **Design basis report** and 19-document deliverable register, printable to PDF.
 
 ---
@@ -132,6 +152,32 @@ as JSON/CSV. Nothing is sent anywhere.
    schedule to PDF. **JSON** exports the design; the BOQ tab exports CSV.
 7. **Save** stores the project in the browser; the dropdown reloads it later.
 
+### AI document reader
+
+The **AI reader** tab reads a PDF datasheet (or pasted text) and proposes design values. Nothing is
+uploaded and no Gemini/OpenAI/remote model is called: a small classifier trained inside this repository
+labels each line, and deterministic parsers pull the value and convert the unit (mm → m, m/s → km/h,
+litres → m³, bar → kPa).
+
+| Part | Where |
+| --- | --- |
+| PDF text layer | `src/ai/pdf.js` — inflates FlateDecode streams with `DecompressionStream`, walks `BT/ET`, `Tm/Td`, `Tj/TJ` operators. Scanned image PDFs have no text layer, so the UI asks for paste instead of guessing. |
+| Classifier | `src/ai/features.js` + `src/ai/model.js` — 24 classes over hashed word/prefix/unit/bigram features |
+| Weights | `src/ai/model.json` (3,600 weights, 48 kB) and the bundled copy `src/ai/weights.js` |
+| Training | `src/ai/corpus.js` — 362 datasheet-style lines; `scripts/train-ai.js` fits a softmax logistic regression and reports 5-fold cross-validation accuracy (currently 89.5 %) |
+| Extraction | `src/ai/extract.js` — field parsers, confidence scoring, apply-to-design, document Q&A |
+
+Retrain after changing the corpus, then commit the regenerated weights:
+
+```bash
+bun run train:ai      # writes src/ai/model.json + src/ai/weights.js
+bun run test:ai       # PDF (plain + FlateDecode), extraction, apply, Q&A checks
+```
+
+The runtime tries `./src/ai/model.json` first, then
+`https://raw.githubusercontent.com/kfa21/Tanks/main/src/ai/model.json`, and falls back to the bundled
+weights, so a retrained model can be published by pushing the JSON alone.
+
 ---
 
 ## 5. Engineering basis & assumptions
@@ -179,14 +225,24 @@ src/
   engine/index.js          orchestration + optimiser
   render/drawings.js       all engineering drawings as SVG
   render/view3d.js         canvas 3D viewer
+  ai/pdf.js                dependency-free PDF text-layer extraction
+  ai/features.js           hashed feature extractor for the document model
+  ai/model.js              model loader (repo / GitHub / bundled) and prediction
+  ai/extract.js            field parsers, apply-to-design, document Q&A
+  ai/corpus.js             labelled datasheet corpus
+  ai/model.json            trained weights (served from the repository)
+  ai/weights.js            same weights bundled for offline/desktop use
   ui/app.js                state, inputs, tabs, storage, exports
-  ui/views.js              the 15 workspace tabs
+  ui/views.js              the workspace tabs
+  ui/ai.js                 AI reader tab behaviour
   ui/print.js              report / drawing set / BOQ print documents
 desktop/main.js            desktop launcher (serves the embedded app)
 desktop/build.js           one-command Windows build
 tools/serve.js             dev static server
 scripts/selftest.js        engine regression checks
 scripts/print-test.js      print generator checks
+scripts/train-ai.js        trains the document model
+scripts/ai-test.js         PDF reader / extraction checks
 .github/workflows/pages.yml
 ```
 
@@ -209,6 +265,8 @@ scripts/print-test.js      print generator checks
 ```bash
 bun scripts/selftest.js     # 5 tank types, override behaviour, optimiser
 bun scripts/print-test.js   # report / drawing set / BOQ generation for every type
+bun scripts/ai-test.js      # PDF text layer, field extraction, apply, document Q&A
+bun scripts/train-ai.js     # retrain the document model (prints cross-validation accuracy)
 ```
 
 ---

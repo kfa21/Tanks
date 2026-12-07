@@ -24,6 +24,11 @@ export const TANK_TYPES = [
     desc: 'Open-top tank with a steel pontoon floating roof, primary + secondary rim seals, rolling ladder, roof drains. Minimum vapour loss.',
   },
   {
+    id: 'efr-dd', name: 'External Floating Roof (double deck)', short: 'EFR DD',
+    roofShape: 'efr-dd', fixed: false, ratio: 0.36, freeboard: 0.60, minD: 8, maxD: 90,
+    desc: 'Open-top tank with a double-deck steel floating roof: two full decks on a deep rim with sealed compartments. Stiffer deck, lower rim-space losses and better wind stability than a single-deck pontoon roof; preferred for high-vapour-pressure and Class I products.',
+  },
+  {
     id: 'ifr-steel', name: 'Internal Floating Roof (steel deck, fixed roof cover)', short: 'IFR Steel',
     roofShape: 'ifr', fixed: true, ratio: 0.50, freeboard: 0.30, minD: 4, maxD: 60,
     desc: 'Steel floating deck inside a fixed cone/dome roof. Retains vapour, protects product from weather, lower capex than EFR.',
