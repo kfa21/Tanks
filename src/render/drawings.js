@@ -266,7 +266,7 @@ export function elevationSVG(d) {
     `Courses: ${geo.nCourses} x ${inp.plateWidth} mm`,
     `Shell t: ${shell.courses.map((c) => c.t).join(' / ')} mm`,
     `Roof: ${roof.shape}`,
-    `Bottom: ${d.bottom.tBottom} mm + annular ${d.bottom.tAnn} mm`,
+    d.bottom.annular ? `Bottom: ${d.bottom.tBottom} mm + annular ${d.bottom.tAnn} mm` : `Bottom: ${d.bottom.tBottom} mm, sketch plates (no annular ring)`,
     `Anchors: ${d.anchor.required ? d.anchor.n + ' x ' + d.anchor.dia : 'none'}`,
   ])}
   ${tag(820, 400, [
@@ -469,30 +469,32 @@ export function bottomLayoutSVG(d) {
   }
   // annular radial joints
   let ann = '';
-  for (let i = 0; i < bottom.annularSegments; i++) {
+  for (let i = 0; bottom.annular && i < bottom.annularSegments; i++) {
     const a = (i / bottom.annularSegments) * Math.PI * 2;
     ann += `<line x1="${cx + Math.cos(a) * rIn}" y1="${cy + Math.sin(a) * rIn}" x2="${cx + Math.cos(a) * (R + 6)}" y2="${cy + Math.sin(a) * (R + 6)}" stroke="#b45309" stroke-width="1.4"/>`;
   }
 
   const body = `
-  <text x="40" y="46" class="dwgtitle">BOTTOM PLATE LAYOUT &amp; ANNULAR ARRANGEMENT</text>
-  <text x="40" y="66" class="dwgsub">Centre plates ${bottom.tBottom} mm  |  annular ${bottom.wAnn} mm x ${bottom.tAnn} mm  |  slope ${bottom.slopePct}% to sump</text>
+  <text x="40" y="46" class="dwgtitle">BOTTOM PLATE LAYOUT${bottom.annular ? ' &amp; ANNULAR ARRANGEMENT' : ' (SKETCH PLATES, NO ANNULAR RING)'}</text>
+  <text x="40" y="66" class="dwgsub">Centre plates ${bottom.tBottom} mm  |  ${bottom.annular ? `annular ${bottom.wAnn} mm x ${bottom.tAnn} mm` : `${bottom.sketchPlates} sketch plates at shell junction`}  |  slope ${bottom.slopePct}% to sump</text>
   <circle cx="${cx}" cy="${cy}" r="${R}" fill="#eef2f7" stroke="#0f172a" stroke-width="2"/>
-  <circle cx="${cx}" cy="${cy}" r="${rIn}" fill="none" stroke="#b45309" stroke-width="1.6"/>
+  ${bottom.annular ? `<circle cx="${cx}" cy="${cy}" r="${rIn}" fill="none" stroke="#b45309" stroke-width="1.6"/>` : ''}
   <clipPath id="botclip"><circle cx="${cx}" cy="${cy}" r="${R}"/></clipPath>
   <g clip-path="url(#botclip)">${grid}</g>
   ${ann}
   <circle cx="${cx}" cy="${cy}" r="9" fill="#fff" stroke="#0f172a" stroke-width="1.6"/>
   <text x="${cx}" y="${cy + 26}" class="note" text-anchor="middle">Sump</text>
   ${dimH(cx - R, cx + R, cy + R + 70, 'D = ' + f2(D) + ' m')}
-  ${tag(880, 150, ['BOTTOM DATA', `Bottom plates: ${bottom.tBottom} mm`, `Annular width: ${bottom.wAnn} mm`,
-    `Annular t: ${bottom.tAnn} mm`, `Annular segments: ${bottom.annularSegments}`, `Slope: ${bottom.slopePct}%`,
-    `Projection outside shell: 50 mm`])}
+  ${tag(880, 150, ['BOTTOM DATA', `Bottom plates: ${bottom.tBottom} mm`, bottom.annular ? `Annular width: ${bottom.wAnn} mm` : 'No annular ring - sketch plates',
+    bottom.annular ? `Annular t: ${bottom.tAnn} mm` : `Sketch plates: ${bottom.sketchPlates}`, bottom.annular ? `Annular segments: ${bottom.annularSegments}` : 'Shell junction: lap + sketch plate', `Slope: ${bottom.slopePct}%`,
+    bottom.annular ? 'Projection outside shell: 50 mm' : 'Sketch plates dressed flush under shell'])}
   ${tag(880, 330, ['LAYING SEQUENCE', '1. Centre plates from centre outwards', '2. Lap weld short-arc, vacuum test',
-    '3. Annular ring + sketch plates', '4. Butt weld annular, PT at corners', '5. Mark shell radius & course lines'])}
+    bottom.annular ? '3. Annular ring + sketch plates' : `3. Sketch plates at shell line (${bottom.sketchPlates})`,
+    bottom.annular ? '4. Butt weld annular, PT at corners' : '4. Butt weld sketch plates, PT at corners', '5. Mark shell radius & course lines'])}
   <text x="40" y="700" class="note">Bottom plates lap in one direction only; all lap welds vacuum-box tested before shell erection.</text>`;
 
-  return sheet(d, 'BOTTOM & ANNULAR PLATE LAYOUT', `${bottom.tBottom} mm bottom, ${bottom.wAnn} mm annular`, body);
+  return sheet(d, bottom.annular ? 'BOTTOM & ANNULAR PLATE LAYOUT' : 'BOTTOM PLATE LAYOUT (SKETCH PLATES)',
+    bottom.annular ? `${bottom.tBottom} mm bottom, ${bottom.wAnn} mm annular` : `${bottom.tBottom} mm bottom, no annular ring`, body);
 }
 
 /* ---------------------------------------------------------------- roof layout */

@@ -1,5 +1,6 @@
 // HTML renderers for each workspace tab.
 import * as DW from '../render/drawings.js';
+import { PLATE_THICKNESS } from '../data/standards.js';
 
 export const TABS = [
   { id: 'design', label: 'Design' },
@@ -62,6 +63,12 @@ const dl = (pairs) => `<dl class="dl">${pairs.map(([k, v]) => `<div><dt>${k}</dt
 
 const pct = (v) => `${Math.round((Number(v) || 0) * 100)}%`;
 
+const editNum = (label, name, manualName, inp, autoVal, disabled = false) => `<label class="field"><span>${label}</span>
+  <div class="inline">
+    <input type="number" data-field="${name}" value="${inp[manualName] && Number(inp[name]) > 0 ? inp[name] : autoVal}" step="1" min="4" max="80" ${inp[manualName] ? '' : 'disabled'} ${disabled ? 'disabled' : ''}>
+    <label class="mini"><input type="checkbox" data-check="${manualName}" ${inp[manualName] ? 'checked' : ''} ${disabled ? 'disabled' : ''}> override</label>
+  </div></label>`;
+
 /* ------------------------------------------------------------------- design */
 function designTab(d) {
   const { geo, shell, boq, schedule, civil, quantities, tt, fluid, inp } = d;
@@ -85,7 +92,7 @@ function designTab(d) {
       ['Courses', `${geo.nCourses} × ${inp.plateWidth} mm plate width`],
       ['Shell thickness', `${shell.courses.map((c) => c.t).join(' / ')} mm (bottom → top)`],
       ['Max shell thickness', `${shell.maxT} mm`],
-      ['Bottom / annular', `${d.bottom.tBottom} mm / ${d.bottom.tAnn} mm × ${d.bottom.wAnn} mm`],
+      ['Bottom / annular', d.bottom.annular ? `${d.bottom.tBottom} mm / ${d.bottom.tAnn} mm × ${d.bottom.wAnn} mm` : `${d.bottom.tBottom} mm + sketch plates (no annular ring)`],
       ['Roof', esc(d.roof.shape)],
       ['Roof selection vs product', d.roofSel ? `${esc(d.roofSel.recommendedName)}${d.roofSel.ok ? '' : ' — review'}` : '—'],
       ['Height / diameter', `${n2(geo.ratioActual)}`],
@@ -328,11 +335,29 @@ function shellTab(d) {
   return `
   ${viewHead('Shell course design', `API 650 §5.6.3.2 one-foot method · ${esc(mat.name)} · Sd ${mat.Sd} MPa · St ${mat.St} MPa`)}
   <div class="kpis">
-    ${kpi('Courses', geo.nCourses, `${inp.plateWidth} mm plate width`)}
+    ${kpi('Courses', geo.nCourses, geo.courseOverride ? 'manual schedule' : `${inp.plateWidth} mm plate width`)}
     ${kpi('Max plate thickness', `${shell.maxT} mm`, `CA ${inp.ca} mm included`)}
     ${kpi('Shell steel', `${n1(shell.shellWeight / 1000)} t`, `${n0(shell.shellArea)} m² developed`)}
     ${kpi('Shell plates', shell.courses.reduce((a, c) => a + c.nPlates, 0), `${inp.plateLength} mm plate length`)}
   </div>
+  ${card('Manual course schedule', `
+    <label class="field check"><input type="checkbox" data-check="courseOverride" ${inp.courseOverride ? 'checked' : ''}> Override the number of courses, each course width and each course thickness</label>
+    <div class="two">
+      <label class="field"><span>Number of courses</span><input type="number" data-course-count="1" min="1" max="40" step="1" value="${geo.nCourses}" ${inp.courseOverride ? '' : 'disabled'}></label>
+      <label class="field"><span>Shell height (sum of widths)</span><input type="text" value="${n2(geo.H)} m" disabled></label>
+    </div>
+    <div class="tbl-wrap"><table class="course-edit"><thead><tr><th>Course</th><th>Width (mm)</th><th>Thickness (mm)</th><th>Required (mm)</th><th>Status</th></tr></thead><tbody>
+      ${shell.courses.map((c, i) => `<tr>
+        <td>C${c.no}</td>
+        <td><input type="number" data-course-width="${i}" value="${Math.round(c.height * 1000)}" min="300" max="4000" step="50" ${inp.courseOverride ? '' : 'disabled'}></td>
+        <td><select data-course-thk="${i}" ${inp.courseOverride ? '' : 'disabled'}>${PLATE_THICKNESS.map((t) => `<option value="${t}" ${t === c.t ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+        <td>${n2(c.tReq)}<br><span class="muted small">Table 5.6a min ${n2(c.tMin)}</span></td>
+        <td>${c.manual ? (c.manualOK ? badge(true, 'manual OK') : badge(false, 'below required')) : '<span class="muted">auto</span>'}</td>
+      </tr>`).join('')}
+    </tbody></table></div>
+    <p class="muted small">Widths set the shell height (currently ${n2(geo.H)} m); the volume check flags any shortfall against the required ${n0(inp.volume)} m³. Each thickness is still checked against the one-foot method and the Table 5.6a minimum.</p>
+    ${inp.courseOverride ? '<button class="link" data-action="reset-courses">Clear the manual schedule</button>' : ''}
+  `, inp.courseOverride ? `${geo.nCourses} courses, manual` : 'automatic from volume and plate width')}
   ${card('Course schedule', tbl(
     ['Course', 'Bottom elev. (m)', 'Height (m)', 'H (m)', 't design (mm)', 't test (mm)', 't req. (mm)', 't min (mm)', 't provided (mm)', 'Governed by', 'Plates', 'Weight (kg)'],
     shell.courses.map((c) => [c.no, n2(c.elevBottom), n2(c.height), n2(c.Hx), n2(c.tDesign), n2(c.tTest), n2(c.tReq), n2(c.tMin),
@@ -362,13 +387,13 @@ function shellTab(d) {
 
 /* --------------------------------------------------------------- roof/bottom */
 function roofTab(d) {
-  const { roof, bottom, seals, tt } = d;
+  const { roof, bottom, seals, tt, inp } = d;
   return `
   ${viewHead('Roof, bottom & annular plates', `${esc(roof.shape)} · ${esc(tt.short)}`)}
   <div class="kpis">
     ${kpi('Roof plates', `${n1(roof.plateWeight / 1000)} t`, roof.doubleDeck ? `${roof.deckT} + ${roof.lowerDeckT} mm decks` : `${roof.deckT} mm thick`)}
     ${kpi('Roof structure', `${n1(roof.structureWeight / 1000)} t`, `${roof.columns || 0} columns · ${roof.rafters || 0} rafters`)}
-    ${kpi('Bottom + annular', `${n1(bottom.weight / 1000)} t`, `${bottom.tBottom} / ${bottom.tAnn} mm`)}
+    ${kpi('Bottom + annular', `${n1(bottom.weight / 1000)} t`, bottom.annular ? `${bottom.tBottom} / ${bottom.tAnn} mm` : `${bottom.tBottom} mm, no annular ring`)}
     ${kpi('Roof area', `${n0(roof.plateArea)} m²`, `${n0(roof.deckArea)} m² deck`)}
   </div>
   <div class="grid2">
@@ -390,18 +415,36 @@ function roofTab(d) {
       ['Roof structure', esc(roof.description)],
     ]))}
     ${card('Bottom & annular', dl([
-      ['Bottom thickness', `${bottom.tBottom} mm`],
-      ['Annular thickness', `${bottom.tAnn} mm`],
-      ['Annular width', `${bottom.wAnn} mm`],
+      ['Bottom thickness', `${bottom.tBottom} mm${bottom.tBottomManual ? ' (manual)' : ''}`],
+      ['Annular ring', bottom.annular ? 'Yes' : 'No — sketch plates at the shell junction'],
+      ['Annular thickness', bottom.annular ? `${bottom.tAnn} mm${bottom.tAnnManual ? ' (manual)' : ''}` : '—'],
+      ['Annular width', bottom.annular ? `${bottom.wAnn} mm` : '—'],
       ['Inner bottom area', `${n0(bottom.innerArea)} m²`],
       ['Annular area', `${n0(bottom.annArea)} m²`],
       ['Slope to sump', `${n2(bottom.slopePct)}% (1:${Math.round(1 / bottom.slope)})`],
       ['Centre rise', `${n2(bottom.centerRise)} m`],
-      ['Annular segments', bottom.annularSegments],
+      ['Annular segments', bottom.annular ? bottom.annularSegments : 'n/a'],
       ['Bottom weight', `${n0(bottom.weight)} kg`],
-      ['Sketch plates', `${d.layouts.bottomSchedule.sketchPlates} off, 50 mm projection`],
+      ['Sketch plates', bottom.annular ? `${d.layouts.bottomSchedule.sketchPlates} off, 50 mm projection` : `${bottom.sketchPlates} off at the shell junction`],
     ]))}
   </div>
+  ${card('Annular ring', `
+    <label class="field check"><input type="checkbox" data-check="annularPlate" ${bottom.annular ? 'checked' : ''}> Provide an annular plate ring (uncheck to use sketch plates only)</label>
+    <p style="margin:8px 0 4px"><strong>${esc(bottom.annularRec.title)}</strong> ${bottom.annularRec.recommended === bottom.annular ? badge(true, 'selection matches recommendation') : badge(false, 'selection differs from recommendation')}</p>
+    ${ul(bottom.annularRec.reasons)}
+    <p class="muted small">Suggested ring ${bottom.annularRec.wAnn} mm wide × ${bottom.annularRec.tAnn} mm. ${esc(bottom.annularRec.basis)}</p>
+    <button class="link" data-action="apply-annular">Use the recommendation (${bottom.annularRec.recommended ? 'annular ring' : 'sketch plates only'})</button>
+  `, bottom.annular ? `ring ${bottom.wAnn} × ${bottom.tAnn} mm` : 'sketch plates only')}
+  ${card('Plate thickness overrides', `
+    <div class="two">
+      ${editNum('Bottom plate <em>mm</em>', 'tBottom', 'tBottomManual', inp, bottom.tBottomAuto)}
+      ${editNum('Annular plate <em>mm</em>', 'tAnn', 'tAnnManual', inp, bottom.tAnnAuto, !bottom.annular)}
+    </div>
+    <div class="two">
+      ${editNum('Roof plate <em>mm</em>', 'tRoof', 'tRoofManual', inp, roof.tRoofAuto || roof.deckT, roof.type !== 'fixed')}
+    </div>
+    <p class="muted small">Manual values are used as entered from standard mill plate and are still checked against the minimum (bottom 6 mm + CA, roof 4.8 mm + CA, annular per Table 5.4). Floating-roof deck plate is set by API 650 App. C and the vendor, so the roof override applies to fixed roofs only.</p>
+  `, 'still checked against minimums')}
   ${d.roofSel ? card('Roof selection vs product', `
     <p><strong>${esc(d.roofSel.recommendedName)}</strong> &nbsp;${d.roofSel.ok ? badge(true, 'Selected roof is suitable') : badge(false, 'Review selection')}</p>
     <p class="muted">${esc(d.roofSel.why)}</p>
@@ -450,8 +493,10 @@ function layoutsTab(d) {
     ${card('Bottom schedule', tbl(
       ['Item', 'Size', 'Qty', 'Thickness', 'Weight (kg)'],
       [['Centre plates', '6000 × 1800 mm', layouts.bottomSchedule.centreCount, `${d.bottom.tBottom} mm`, n0(layouts.bottomSchedule.centreWeight)],
-        ['Annular segments', `${n0(layouts.bottomSchedule.annular.arcLength)} × ${layouts.bottomSchedule.annular.width} mm`, layouts.bottomSchedule.annular.segments, `${d.bottom.tAnn} mm`, n0(layouts.bottomSchedule.annular.weight)],
-        ['Sketch plates', 'Custom at corners', layouts.bottomSchedule.sketchPlates, `${d.bottom.tAnn} mm`, 'included']],
+        d.bottom.annular
+          ? ['Annular segments', `${n0(layouts.bottomSchedule.annular.arcLength)} × ${layouts.bottomSchedule.annular.width} mm`, layouts.bottomSchedule.annular.segments, `${d.bottom.tAnn} mm`, n0(layouts.bottomSchedule.annular.weight)]
+          : ['Annular ring', 'Not provided — sketch plates only', '—', '—', '—'],
+        ['Sketch plates', d.bottom.annular ? 'Custom at corners' : 'At the shell junction', layouts.bottomSchedule.sketchPlates, d.bottom.annular ? `${d.bottom.tAnn} mm` : `${d.bottom.tBottom} mm`, 'included']],
       'num',
     ) + `<p class="muted small">${esc(layouts.bottomSchedule.note)}</p>`)}
     ${card('Roof schedule', layouts.roofSchedule.mode === 'deck'

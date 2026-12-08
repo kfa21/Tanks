@@ -285,7 +285,7 @@ export function buildBoq(ctx) {
   // A - steelwork
   add('A-01', 'Tank steelwork', `Shell plates, ${geo.nCourses} courses (supply + fabricate + erect)`, 'kg', shell.shellWeight, plateRate);
   add('A-02', 'Tank steelwork', 'Bottom plates (excluding annular ring)', 'kg', bottom.weightBottom, plateRate);
-  add('A-03', 'Tank steelwork', 'Annular plates / sketch plates', 'kg', bottom.weightAnn, plateRate);
+  add('A-03', 'Tank steelwork', bottom.annular ? 'Annular plates / sketch plates' : 'Sketch plates at shell junction (no annular ring)', 'kg', bottom.weightAnn, plateRate);
   if (!aluRoof) add('A-04', 'Tank steelwork', `${roof.shape} plates`, 'kg', roof.plateWeight, plateRate);
   add('A-05', 'Tank steelwork', 'Roof structure (rafters, columns, ring beams, wind girder)', 'kg', roof.structureWeight, rates.steelStruct);
   add('A-06', 'Tank steelwork', 'Roof perimeter handrail, toe plate & platform (stairway priced under APP-41)', 'kg', quantities.handrailKg, rates.steelStruct);

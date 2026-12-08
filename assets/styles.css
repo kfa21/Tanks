@@ -203,6 +203,26 @@ body.side-hidden .sidebar { display: none; }
   color: #7dd3fc; font-size: 11px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
 }
 
+/* override editors inside white content cards */
+.card .field > span { color: #475569; }
+.card .field input[type="number"],
+.card .field input[type="text"],
+.card .field select { background: #fff; border: 1px solid var(--line-2); color: var(--ink); }
+.card .field input:disabled { background: #f1f5f9; color: #94a3b8; }
+.card .field.check { color: var(--ink-2); }
+
+.course-edit td { padding: 4px 6px; vertical-align: middle; }
+.course-edit input[type="number"],
+.course-edit select {
+  width: 100%; max-width: 110px; padding: 5px 7px; font-size: 12px;
+  border: 1px solid var(--line-2); border-radius: 6px; background: #fff; color: var(--ink);
+  font-variant-numeric: tabular-nums; outline: none;
+}
+.course-edit input[type="number"]:focus,
+.course-edit select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(245, 158, 11, .18); }
+.course-edit input[type="number"]:disabled,
+.course-edit select:disabled { background: #f1f5f9; color: #94a3b8; cursor: not-allowed; }
+
 .side-foot { margin-top: auto; padding: 12px 16px 18px; border-top: 1px solid #1b2940; }
 .side-foot p { margin: 0; font-size: 10px; line-height: 1.5; color: #64748b; }
 

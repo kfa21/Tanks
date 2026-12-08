@@ -35,13 +35,17 @@ export function buildLayouts(d) {
     nx, ny, plateL: 6000, plateW: 1800, centreCount,
     centreWeight: r2(centreCount * 6 * 1.8 * bottom.tBottom * STEEL_DENSITY, 0),
     annular: {
-      segments: bottom.annularSegments, width: bottom.wAnn, t: bottom.tAnn,
-      arcLength: r2((Math.PI * (D + bottom.wAnn / 1000)) / bottom.annularSegments, 0),
+      on: bottom.annular, segments: bottom.annularSegments, width: bottom.wAnn, t: bottom.annular ? bottom.tAnn : 0,
+      arcLength: bottom.annularSegments > 0
+        ? r2((Math.PI * (D + bottom.wAnn / 1000)) / bottom.annularSegments, 0)
+        : 0,
       weight: r2(bottom.weightAnn, 0),
     },
-    sketchPlates: 8,
+    sketchPlates: bottom.sketchPlates || 8,
     slope: bottom.slopePct,
-    note: 'Centre plates lap-welded with 3-pass fillet; annular ring butt-welded with sketch plates at 45 deg corners, 50 mm projection outside shell.',
+    note: bottom.annular
+      ? 'Centre plates lap-welded with 3-pass fillet; annular ring butt-welded with sketch plates at 45 deg corners, 50 mm projection outside shell.'
+      : `No annular ring: ${bottom.sketchPlates} sketch plates at the shell junction, butt-welded to the bottom lap plates and dressed flush under the shell.`,
   };
 
   // Roof plate schedule

@@ -41,7 +41,11 @@ export function buildWelding(geo, tt, inp, shell, bottom, roof, mat) {
   const ny = Math.max(2, Math.ceil(D / 1.8));
   const bottomWeld = ((nx - 1) * ny * 1.8 + (ny - 1) * nx * 6) * 0.82;
   addJoint('B-1', `Bottom lap welds (${nx} x ${ny} plate grid, 3-pass lap)`, 'fillet', bottomWeld, bottom.tBottom, 'SMAW / FCAW', 'VACUUM');
-  addJoint('B-2', 'Annular ring circumferential butt welds (inner + outer)', 'butt', 2 * Math.PI * (D + bottom.wAnn / 1000), bottom.tAnn, 'SMAW / SAW', 'RT spot');
+  if (bottom.annular) {
+    addJoint('B-2', 'Annular ring circumferential butt welds (inner + outer)', 'butt', 2 * Math.PI * (D + bottom.wAnn / 1000), bottom.tAnn, 'SMAW / SAW', 'RT spot');
+  } else {
+    addJoint('B-2', `Sketch plates at shell junction (no annular ring, ${bottom.sketchPlates} plates)`, 'fillet', Math.PI * D * 2, bottom.tBottom, 'SMAW', 'PT/MT');
+  }
 
   // roof
   let roofWeld = 0;

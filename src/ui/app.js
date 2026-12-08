@@ -274,6 +274,21 @@ function toast(msg, kind = '') {
   toast._t = setTimeout(() => { el.className = 'toast'; }, 2600);
 }
 
+// When an override is switched on, seed it with the current automatic design so the
+// engineer edits a sensible number instead of zero.
+function seedOverrides(name) {
+  const d = state.design;
+  if (!d) return;
+  if (name === 'courseOverride' && state.input.courseOverride) {
+    state.input.courseCount = d.geo.nCourses;
+    state.input.courseWidths = d.shell.courses.map((c) => Math.round(c.height * 1000));
+    state.input.courseThk = d.shell.courses.map((c) => c.t);
+  }
+  if (name === 'tBottomManual' && state.input.tBottomManual) state.input.tBottom = d.bottom.tBottomAuto;
+  if (name === 'tAnnManual' && state.input.tAnnManual) state.input.tAnn = d.bottom.tAnnAuto;
+  if (name === 'tRoofManual' && state.input.tRoofManual) state.input.tRoof = d.roof.tRoofAuto || d.roof.deckT;
+}
+
 function setField(name, el) {
   const contentEl = document.querySelector('.content');
   const scrollTop = contentEl ? contentEl.scrollTop : 0;
@@ -370,12 +385,40 @@ function init() {
 
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset && t.dataset.courseCount !== undefined) {
+      const n = Math.max(1, Math.min(40, Math.round(Number(t.value) || 1)));
+      const prevW = state.input.courseWidths || [];
+      const prevT = state.input.courseThk || [];
+      state.input.courseOverride = true;
+      state.input.courseCount = n;
+      state.input.courseWidths = Array.from({ length: n }, (_, i) => Number(prevW[i]) || Number(state.input.plateWidth) || 2000);
+      state.input.courseThk = Array.from({ length: n }, (_, i) => Number(prevT[i]) || 0);
+      recompute();
+      return;
+    }
+    if (t.dataset && t.dataset.courseWidth !== undefined) {
+      const i = Number(t.dataset.courseWidth);
+      const widths = [...(state.input.courseWidths || [])];
+      widths[i] = Math.max(300, Math.min(4000, Number(t.value) || Number(state.input.plateWidth) || 2000));
+      state.input.courseWidths = widths;
+      recompute();
+      return;
+    }
+    if (t.dataset && t.dataset.courseThk !== undefined) {
+      const i = Number(t.dataset.courseThk);
+      const thk = [...(state.input.courseThk || [])];
+      thk[i] = Number(t.value) || 0;
+      state.input.courseThk = thk;
+      recompute();
+      return;
+    }
     if (t.dataset && t.dataset.field) {
       setField(t.dataset.field, t);
       return;
     }
     if (t.dataset && t.dataset.check) {
       state.input[t.dataset.check] = t.checked;
+      seedOverrides(t.dataset.check);
       if (t.dataset.check === 'gManual' || t.dataset.check === 'caManual' || t.dataset.check === 'freeboardManual') {
         if (!t.checked) {
           const f = state.design.fluid;
@@ -423,6 +466,17 @@ function init() {
         state.input.overrideLevel = 0;
         recompute();
         toast('Overrides cleared');
+      } else if (a === 'reset-courses') {
+        state.input.courseOverride = false;
+        state.input.courseCount = 0;
+        state.input.courseWidths = [];
+        state.input.courseThk = [];
+        recompute();
+        toast('Manual course schedule cleared');
+      } else if (a === 'apply-annular') {
+        state.input.annularPlate = state.design.bottom.annularRec.recommended;
+        recompute();
+        toast(state.design.bottom.annular ? 'Annular ring applied' : 'Sketch plates applied — no annular ring');
       } else if (a === 'print') {
         openPrint(reportHTML(state.design));
       } else if (a === 'print-drawings') {

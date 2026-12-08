@@ -36,9 +36,23 @@ export function computeGeometry(inp, tt, fluid) {
   let D = Number(inp.overrideD) > 0 ? Number(inp.overrideD) : pickDiameter(dComputed, tt.minD, tt.maxD);
   D = r2(D, 2);
 
+  // Manual course schedule: the engineer fixes the number of courses and the width
+  // of each course, and the shell height becomes the sum of those widths. The
+  // capacity check then reports any shortfall against the required volume.
+  const widthsIn = Array.isArray(inp.courseWidths) ? inp.courseWidths : [];
+  const courseOverride = !!inp.courseOverride;
+  const nManual = courseOverride
+    ? Math.min(40, Math.max(1, Math.round(Number(inp.courseCount) || widthsIn.length || 1)))
+    : 0;
   let heights = [];
   let H = 0;
-  if (Number(inp.overrideH) > 0) {
+  if (courseOverride) {
+    heights = Array.from({ length: nManual }, (_, i) => {
+      const w = Number(widthsIn[i]);
+      return (Number.isFinite(w) && w > 0 ? Math.min(4000, Math.max(300, w)) : pwMm) / 1000;
+    });
+    H = r2(heights.reduce((a, b) => a + b, 0), 3);
+  } else if (Number(inp.overrideH) > 0) {
     H = Number(inp.overrideH);
     const n = Math.max(1, Math.ceil(H / pw - 1e-6));
     heights = new Array(n).fill(pw);
@@ -63,6 +77,8 @@ export function computeGeometry(inp, tt, fluid) {
     D, H, area, capacity, working, liquidLevel, heights, plateWidth: pwMm, plateWidthM: pw,
     ratioActual: r2(H / D, 3), dComputed: r2(dComputed, 2),
     nCourses: heights.length,
+    courseOverride,
+    courseWidthNote: courseOverride ? 'manual schedule' : `${pwMm} mm plate width`,
     freeboard: r2(H - liquidLevel, 3),
     volume: V,
     circumference: r2(Math.PI * D, 3),
@@ -76,6 +92,7 @@ export function buildShell(geo, inp, mat) {
   const G = Number(inp.G);
   const plateLength = Number(inp.plateLength) || 6000;
   const minTab = minShellThickness(geo.D);
+  const thkIn = Array.isArray(inp.courseThk) ? inp.courseThk : [];
   let elev = 0;
   const courses = [];
 
@@ -86,7 +103,11 @@ export function buildShell(geo, inp, mat) {
     const tTest = (4.9 * geo.D * hd) / mat.St;               // hydrostatic test
     const tReq = tDesign + ca;
     const tMin = minTab + ca;
-    const tProv = nextThickness(Math.max(tReq, tMin, 4));
+    const tAuto = nextThickness(Math.max(tReq, tMin, 4));
+    const tManual = geo.courseOverride ? Number(thkIn[i]) : 0;
+    const manual = Number.isFinite(tManual) && tManual > 0;
+    const tProv = manual ? tManual : tAuto;
+    const tCheck = Math.max(tReq, tMin);
     const tMid = geo.D + tProv / 1000;
     const nPlates = Math.max(1, Math.ceil((Math.PI * tMid * 1000) / plateLength));   // circumference (mm) / plate length (mm)
     const plateDevLength = r2((Math.PI * tMid) / nPlates, 1);
@@ -104,7 +125,10 @@ export function buildShell(geo, inp, mat) {
       tReq: r2(tReq, 2),
       tMin: r2(tMin, 2),
       t: tProv,
-      governedBy: tReq >= tMin ? 'hoop stress' : 'minimum (Table 5.6a)',
+      tAuto,
+      manual,
+      manualOK: !manual || tProv >= tCheck - 1e-6,
+      governedBy: manual ? 'manual override' : tReq >= tMin ? 'hoop stress' : 'minimum (Table 5.6a)',
       nPlates,
       plateDevLength,
       plateWidth: r2(h * 1.02, 0),
@@ -118,34 +142,87 @@ export function buildShell(geo, inp, mat) {
   const shellWeight = courses.reduce((a, c) => a + c.weight, 0);
   const maxT = Math.max(...courses.map((c) => c.t));
   const shellArea = Math.PI * geo.D * geo.H;
-  return { courses, shellWeight: r2(shellWeight, 0), maxT, shellArea: r2(shellArea, 1), plateLength };
+  const manualCourses = courses.filter((c) => c.manual);
+  return {
+    courses, shellWeight: r2(shellWeight, 0), maxT, shellArea: r2(shellArea, 1), plateLength,
+    courseOverride: !!geo.courseOverride,
+    manualCourses: manualCourses.length,
+    manualOK: manualCourses.every((c) => c.manualOK),
+    heightTotal: r2(courses.reduce((a, c) => a + c.height, 0), 3),
+  };
 }
 
-export function buildBottom(geo, inp, mat, shell) {
-  const ca = Number(inp.ca);
-  const tMin = 6 + ca;
-  const tBottom = nextThickness(Math.max(tMin, 6));
-  const tFirst = shell.courses[0].t;
-  // API 650 Table 5.4 annular plate width (practical stepped values, verify to code edition)
+// API 650 Table 5.4 annular plate width (practical stepped values, verify to code edition).
+export function annularSuggestion(tFirst, ca, D) {
   let wAnn = 600;
   if (tFirst > 12) wAnn = 750;
   if (tFirst > 20) wAnn = 900;
   if (tFirst > 30) wAnn = 1050;
-  if (geo.D > 45) wAnn = Math.max(wAnn, 1000);
-  const tAnn = nextThickness(Math.max(tFirst, 6 + ca));
+  if (D > 45) wAnn = Math.max(wAnn, 1000);
+  return { wAnn, tAnn: nextThickness(Math.max(tFirst, 6 + ca)) };
+}
+
+// Whether the tank needs a full annular ring or can use sketch plates at the
+// shell-to-bottom junction. Small-diameter, thin-shell tanks are routinely built
+// without a ring; the ring is what the code practice expects once the bottom
+// course, diameter or hydrostatic corner load grows.
+export function recommendAnnular(geo, inp, shell) {
+  const ca = Number(inp.ca) || 0;
+  const tFirst = shell.courses[0] ? shell.courses[0].t : 0;
+  const tNet = r2(Math.max(tFirst - ca, 0), 1);
+  const G = Number(inp.G) || 1;
+  const hd = geo.H / Math.max(geo.D, 0.1);
+  const reasons = [];
+  if (tNet > 6) reasons.push(`Bottom course is ${tFirst} mm (${tNet} mm net of CA) - above the 6 mm shell thickness at which API 650 5.5 practice calls for an annular ring.`);
+  if (geo.D >= 10) reasons.push(`Diameter ${geo.D} m: the ring stiffens the shell-to-bottom junction and gives a level seat for the bottom course.`);
+  if (G > 1.05) reasons.push(`Product specific gravity ${G} raises the hydrostatic load at the corner weld above the water case.`);
+  if (hd > 1.2) reasons.push(`H/D ${r2(hd, 2)} is slender, so the bottom course carries the highest hoop stress.`);
+  const recommended = reasons.length > 0;
+  const sug = annularSuggestion(tFirst, ca, geo.D);
+  return {
+    recommended,
+    title: recommended ? 'Annular ring recommended' : 'Sketch plates sufficient - no annular ring',
+    reasons: recommended ? reasons : [
+      `Small diameter (${geo.D} m) with a ${tNet} mm net bottom course and G = ${G}: a flat bottom with sketch plates at the shell junction is normal practice.`,
+      'The shell lands on the bottom plate and the corner weld is reinforced with sketch plates; add a ring only where the foundation or the client specification requires it.',
+    ],
+    basis: 'API 650 5.5 / Table 5.4 practice. Confirm against the governing code edition and the project specification.',
+    wAnn: sug.wAnn,
+    tAnn: sug.tAnn,
+  };
+}
+
+export function buildBottom(geo, inp, mat, shell) {
+  const ca = Number(inp.ca);
+  const tBottomAuto = nextThickness(Math.max(6 + ca, 6));
+  const tBottom = inp.tBottomManual && Number(inp.tBottom) > 0 ? Number(inp.tBottom) : tBottomAuto;
+  const tFirst = shell.courses[0].t;
+  const sug = annularSuggestion(tFirst, ca, geo.D);
+  const annularRec = recommendAnnular(geo, inp, shell);
+  const annularOn = inp.annularPlate !== false;
+  const wAnn = annularOn ? sug.wAnn : 0;
+  const tAnn = annularOn ? (inp.tAnnManual && Number(inp.tAnn) > 0 ? Number(inp.tAnn) : sug.tAnn) : 0;
   const rIn = geo.D / 2 - wAnn / 1000;
   const rOut = geo.D / 2 + 0.05;                    // 50 mm projection outside shell
   const innerArea = Math.PI * Math.max(rIn, 0.1) ** 2;
-  const annArea = Math.PI * (rOut ** 2 - Math.max(rIn, 0.1) ** 2);
+  const annArea = annularOn ? Math.PI * (rOut ** 2 - Math.max(rIn, 0.1) ** 2) : 0;
   const weightBottom = innerArea * tBottom * STEEL_DENSITY * 1.08;
-  const weightAnn = annArea * tAnn * STEEL_DENSITY * 1.10;
+  const weightAnn = annularOn ? annArea * tAnn * STEEL_DENSITY * 1.10 : 0;
   const slope = 1 / (Number(inp.bottomSlope) > 0 ? Number(inp.bottomSlope) : 120);
   return {
-    tBottom, tAnn, wAnn, annArea: r2(annArea, 1), innerArea: r2(innerArea, 1),
+    tBottom, tBottomAuto, tBottomManual: !!(inp.tBottomManual && Number(inp.tBottom) > 0),
+    tBottomMinOK: tBottom >= 6 + ca - 1e-9,
+    tAnn, tAnnAuto: sug.tAnn, tAnnManual: !!(annularOn && inp.tAnnManual && Number(inp.tAnn) > 0),
+    tAnnMinOK: !annularOn || tAnn >= Math.max(sug.tAnn, 6 + ca) - 1e-9,
+    annular: annularOn, annularRec, wAnn,
+    annArea: r2(annArea, 1), innerArea: r2(innerArea, 1),
     weight: r2(weightBottom + weightAnn, 0), weightBottom: r2(weightBottom, 0), weightAnn: r2(weightAnn, 0),
     slope, slopePct: r2(slope * 100, 2),
     centerRise: r2((geo.D / 2) * slope, 3),
-    annularSegments: Math.max(6, Math.ceil((Math.PI * (geo.D + wAnn / 1000)) / (Number(inp.plateLength) || 6000))),
+    annularSegments: annularOn
+      ? Math.max(6, Math.ceil((Math.PI * (geo.D + wAnn / 1000)) / (Number(inp.plateLength) || 6000)))
+      : 0,
+    sketchPlates: annularOn ? 8 : Math.max(6, Math.ceil((Math.PI * geo.D) / 1.8)),
   };
 }
 
@@ -225,7 +302,9 @@ export function buildRoof(tt, geo, inp, mat, shell) {
       area = (Math.PI * D * D) / 4;
     }
     const supported = shape === 'flat' || (shape === 'cone' && D > 12);
-    const tRoof = nextThickness(Math.max(4.8 + ca, 5));
+    const tRoofAuto = nextThickness(Math.max(4.8 + ca, 5));
+    const tRoof = inp.tRoofManual && Number(inp.tRoof) > 0 ? Number(inp.tRoof) : tRoofAuto;
+    const roofManual = !!(inp.tRoofManual && Number(inp.tRoof) > 0);
     const structKg = shape === 'dome' ? 20 : supported ? 27 : 17;
     const nCol = supported ? (D <= 15 ? 1 : D <= 25 ? 5 : D <= 35 ? 9 : 13) : 0;
     const rafters = supported ? Math.max(8, Math.ceil((Math.PI * D) / 1.5)) : 0;
@@ -238,6 +317,7 @@ export function buildRoof(tt, geo, inp, mat, shell) {
       weight: r2(plateWeight + structureWeight, 0), rise: r2(rise, 3), slope: r2(slopeDeg, 2),
       slopeRatio, supported, columns: nCol, rafters, legs: 0,
       drains: 2, drainSize: '4" (100 NB)', vents: D > 20 ? 3 : 2, kgPerM2: r2(tRoof * STEEL_DENSITY + structKg, 1),
+      tRoofAuto, roofManual, tRoofMinOK: tRoof >= 4.8 + ca - 1e-9,
       description: `${shape === 'dome' ? 'Spherical dome' : shape === 'cone' ? 'Cone' : 'Flat'} roof with ${supported ? `${nCol} centre column(s), ${rafters} rafters and ring beams` : 'self-supporting plates'}, ${tRoof} mm roof plates, 2 x 100 NB roof drains.`,
     };
   }
@@ -350,10 +430,34 @@ export function buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, f
     shell.courses.every((c) => c.t >= minT + Number(inp.ca)), 'Nominal plate thickness selected from mill stock.');
   add('Hydrostatic test stress check', 't_prov - CA >= t_test', shell.courses.every((c) => c.hydroTestOK) ? 'all courses OK' : 'increase plate thickness',
     shell.courses.every((c) => c.hydroTestOK), 'API 650 7.3.6 hydrostatic test at design liquid level.');
-  add('Annular plate', `>= ${bottom.wAnn} mm wide, t >= ${bottom.tAnn} mm`, `${bottom.wAnn} mm x ${bottom.tAnn} mm`,
-    bottom.tAnn >= shell.courses[0].t, 'API 650 5.5.2 / Table 5.4.');
+  if (bottom.annular) {
+    add('Annular plate', `>= ${bottom.wAnn} mm wide, t >= ${bottom.tAnn} mm`, `${bottom.wAnn} mm x ${bottom.tAnn} mm`,
+      bottom.tAnn >= shell.courses[0].t, 'API 650 5.5.2 / Table 5.4.');
+  } else {
+    add('Annular plate', bottom.annularRec.recommended ? 'annular ring required by API 650 5.5 practice' : 'not required for this tank',
+      'sketch plates at the shell junction (no annular ring)', !bottom.annularRec.recommended,
+      bottom.annularRec.recommended ? bottom.annularRec.reasons[0] : 'Small-diameter, thin-shell tank: sketch plates are acceptable, but confirm with the client specification.');
+  }
   add('Roof plate thickness', '>= 4.8 mm + CA', `${roof.deckT} mm`, roof.deckT >= 4.8 + Number(inp.ca) - 1e-9,
     'API 650 5.10.5 (supported roofs) / Appendix G (dome).');
+  const manualCourses = shell.courses.filter((c) => c.manual);
+  if (manualCourses.length) {
+    const below = manualCourses.filter((c) => !c.manualOK).map((c) => c.no);
+    add('Manual shell thickness', 't >= max(t req, t min) for every course', `${manualCourses.length} course(s) overridden`,
+      shell.manualOK, below.length ? `Course(s) ${below.join(', ')} below the required thickness.` : 'Manual thicknesses satisfy the one-foot method and Table 5.6a minimum.');
+  }
+  if (bottom.tBottomManual) {
+    add('Bottom plate override', '>= 6 mm + CA', `${bottom.tBottom} mm`, bottom.tBottomMinOK,
+      bottom.tBottomMinOK ? 'Manual bottom thickness is at or above the minimum.' : 'Bottom plate is below 6 mm + CA.');
+  }
+  if (bottom.annular && bottom.tAnnManual) {
+    add('Annular plate override', `>= ${bottom.tAnnAuto} mm`, `${bottom.tAnn} mm`, bottom.tAnnMinOK,
+      bottom.tAnnMinOK ? 'Manual annular thickness meets the Table 5.4 sizing.' : 'Annular plate is thinner than Table 5.4 practice.');
+  }
+  if (roof.roofManual) {
+    add('Roof plate override', '>= 4.8 mm + CA', `${roof.deckT} mm`, roof.tRoofMinOK !== false,
+      roof.tRoofMinOK !== false ? 'Manual roof thickness is at or above the minimum.' : 'Roof plate is below 4.8 mm + CA.');
+  }
   add('Wind overturning', 'dead weight moment >= wind moment', `M_wind ${loads.wind.M} kNm vs M_resist ${r2(loads.deadKN * geo.D / 2 * 0.9, 0)} kNm`,
     loads.wind.uplift <= 0, 'Anchors or increased shell thickness where uplift occurs.');
   add('Seismic base shear (screening)', 'App. E detailed analysis for final design', `V = ${loads.seismic.V} kN, Ai ${loads.seismic.Ai}`,

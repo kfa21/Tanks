@@ -29,9 +29,16 @@ design report.
 - **Automatic geometry**: volume and H/D ratio set the diameter (rounded to standard tank sizes) and the
   number of shell courses for the selected plate width — with **manual override of diameter, shell
   height, liquid level, course height, plate length and material**.
+- **Manual shell course schedule**: override the number of courses and set the **width and thickness of
+  every course** individually. Widths define the shell height, and each manual thickness is still checked
+  against the one-foot method and the Table 5.6a minimum.
 - **API 650 §5.6.3.2 one-foot method** shell course thickness, hydrostatic-test check, Table 5.6a
   minimum thickness, standard mill plate selection, corrosion allowance.
-- Bottom, annular ring (width from Table 5.4 practice), roof plate and roof structure design.
+- Bottom, annular ring (width from Table 5.4 practice), roof plate and roof structure design, with
+  **manual thickness override** for the bottom, annular and roof plates.
+- **Annular ring on/off**: switch the ring off to use sketch plates at the shell junction (normal for
+  small-diameter tanks), and the app states its own recommendation from diameter, bottom-course
+  thickness, product density and H/D, with a one-click *Use the recommendation*.
 - Wind overturning / shell stability screening and **API 650 Appendix E seismic screening** with anchor
   bolt sizing.
 - **Ringwall foundation (API 650 App. B)** with concrete, rebar, formwork, sand and bituminous layers,
@@ -145,8 +152,9 @@ as JSON/CSV. Nothing is sent anywhere.
    recommended tank type), the configuration and the required working volume in m³.
 2. **H/D ratio** — drag to explore; the diameter snaps to standard sizes and the shell height follows the
    course height. Enter a diameter and/or height in **Geometry overrides** to fix the geometry instead.
-3. Review **Design** (compliance checks), **Shell design** (course-by-course calculation), **Roof &
-   bottom**, **Plate layouts**, **Drawings** and the **3D model**.
+3. Review **Design** (compliance checks), **Shell design** (course-by-course calculation, manual course
+   schedule, per-course thickness), **Roof & bottom** (plate thickness overrides, annular ring on/off and
+   its recommendation), **Plate layouts**, **Drawings** and the **3D model**.
 4. Review **Fire / CP / leak**, **Weld plan**, **ITP & QC**, **Methodology** and **Schedule**.
 5. Edit rates in the **BOQ** (press Enter after each edit) and check **Optimised BOQ** for a cheaper
    geometry; click *Apply* to load it.

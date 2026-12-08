@@ -50,7 +50,7 @@ export function buildDocs(d) {
           ['Nominal capacity', `${r2(geo.capacity, 0)} m3`, 'π/4 D2 H'],
           ['Working capacity', `${r2(geo.working, 0)} m3`, `HHLL at ${geo.liquidLevel} m`],
           ['Shell plate thickness', `${shell.courses.map((c) => c.t).join(' / ')} mm (bottom to top)`, 'API 650 5.6.3.2 one-foot method'],
-          ['Bottom / annular', `${bottom.tBottom} mm / ${bottom.tAnn} mm x ${bottom.wAnn} mm`, 'API 650 5.4 / 5.5'],
+          ['Bottom / annular', bottom.annular ? `${bottom.tBottom} mm / ${bottom.tAnn} mm x ${bottom.wAnn} mm` : `${bottom.tBottom} mm bottom, sketch plates only (no annular ring)`, 'API 650 5.4 / 5.5'],
           ['Roof', roof.shape, tt.desc],
           ['Total steel', `${quantities.totalSteel} t`, `${quantities.steelPerM3} kg per m3 of working capacity`],
           ['Foundation', `Ringwall ${civil.ringW} m wide x ${civil.ringH} m deep`, 'API 650 Appendix B'],
@@ -175,10 +175,15 @@ export function buildDocs(d) {
     },
     {
       no: 'MS-04', title: 'Bottom plate fabrication and welding',
-      paras: ['Bottom plates are laid from the centre outwards, with annular plates set last to allow shell fit-up.'],
+      paras: [bottom.annular
+        ? 'Bottom plates are laid from the centre outwards, with annular plates set last to allow shell fit-up.'
+        : 'Bottom plates are laid from the centre outwards to the shell line; sketch plates at the shell junction replace the annular ring for this diameter.'],
       bullets: [
         'Lay centre plates on the prepared bed, clamp laps, and weld short-arc sequence from the centre to the periphery to control distortion.',
-        'Lap width >= 5 times plate thickness (min 25 mm); butt-weld annular ring with sketch plates at corners.',
+        bottom.annular
+          ? 'Lap width >= 5 times plate thickness (min 25 mm); butt-weld annular ring with sketch plates at corners.'
+          : `Lap width >= 5 times plate thickness (min 25 mm); fit ${bottom.sketchPlates} sketch plates at the shell junction and butt-weld them to the lap plates.`,
+        `Bottom plate: ${bottom.tBottom} mm${bottom.annular ? `, annular ring ${bottom.wAnn} mm wide x ${bottom.tAnn} mm` : ', no annular ring'}.`,
         'Vacuum box test all lap welds before shell erection; repair and re-test any leak.',
         'Mark shell radius and course centrelines; check the bottom for high spots (max 3 mm gap under a 1 m straight edge).',
       ],

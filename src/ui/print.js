@@ -89,11 +89,11 @@ export function reportHTML(d) {
   )}<p class="note">API 650 §5.6.3.2 one-foot method. D and H in metres, stress in MPa, thickness in mm, corrosion allowance added.</p>`;
 
   const roofBottom = `<h2>Roof & bottom</h2>${ptbl(['Parameter', 'Roof', 'Bottom / annular'], [
-    ['Type', esc(d.roof.shape), 'Flat / cone up to sump'],
-    ['Thickness', `${d.roof.deckT} mm`, `${d.bottom.tBottom} mm / ${d.bottom.tAnn} mm`],
-    ['Area', `${n0(d.roof.plateArea)} m²`, `${n0(d.bottom.innerArea)} m² + ${n0(d.bottom.annArea)} m²`],
+    ['Type', esc(d.roof.shape), d.bottom.annular ? 'Flat / cone up to sump + annular ring' : 'Flat / cone up to sump, sketch plates (no annular ring)'],
+    ['Thickness', `${d.roof.deckT} mm${d.roof.roofManual ? ' (manual)' : ''}`, d.bottom.annular ? `${d.bottom.tBottom} mm / ${d.bottom.tAnn} mm${d.bottom.tAnnManual ? ' (manual)' : ''}` : `${d.bottom.tBottom} mm${d.bottom.tBottomManual ? ' (manual)' : ''}`],
+    ['Area', `${n0(d.roof.plateArea)} m²`, d.bottom.annular ? `${n0(d.bottom.innerArea)} m² + ${n0(d.bottom.annArea)} m²` : `${n0(d.bottom.innerArea)} m²`],
     ['Weight', `${n0(d.roof.weight)} kg`, `${n0(d.bottom.weight)} kg`],
-    ['Details', esc(d.roof.description), `Annular ${d.bottom.wAnn} mm wide, slope ${n2(d.bottom.slopePct)}%`],
+    ['Details', esc(d.roof.description), d.bottom.annular ? `Annular ${d.bottom.wAnn} mm wide, slope ${n2(d.bottom.slopePct)}%` : `${d.bottom.sketchPlates} sketch plates, slope ${n2(d.bottom.slopePct)}%`],
   ])}`;
 
   const civilTxt = `<h2>Civil, foundation & bund</h2>${ptbl(['Item', 'Quantity'], [

@@ -124,9 +124,39 @@ if (!totalsOK) { console.log('  FAIL build-up subtotal does not match option pri
 if (!lineSumOK) { console.log('  FAIL build-up lines do not sum to subtotal'); failed++; }
 if (!(supplyOnlyDropped && indiaFreightRaised && basisOK)) { console.log('  FAIL assumption knobs not applied'); failed++; }
 
+// Manual shell course schedule, plate thickness overrides and the annular option
+const man = computeDesign({
+  ...defaultInput(), fluidId: 'diesel', volume: 2000, tankType: 'fixed-cone',
+  courseOverride: true, courseCount: 3, courseWidths: [2400, 2000, 1600], courseThk: [12, 10, 8],
+  tBottomManual: true, tBottom: 8, tAnnManual: true, tAnn: 10, tRoofManual: true, tRoof: 6,
+  annularPlate: true,
+});
+const widths = man.shell.courses.map((c) => Math.round(c.height * 1000));
+const thks = man.shell.courses.map((c) => c.t);
+const manOK = widths.join(',') === '2400,2000,1600' && thks.join(',') === '12,10,8'
+  && man.geo.nCourses === 3 && Math.abs(man.geo.H - 6) < 0.01
+  && man.bottom.tBottom === 8 && man.bottom.tAnn === 10 && man.roof.deckT === 6;
+console.log(`\nmanual schedule: ${widths.join('/')} mm widths, ${thks.join('/')} mm thick, H=${man.geo.H} m, bottom ${man.bottom.tBottom} mm, annular ${man.bottom.tAnn} mm, roof ${man.roof.deckT} mm`);
+if (!manOK) { console.log('  FAIL manual course / thickness overrides not applied'); failed++; }
+if (!man.shell.courses.every((c) => c.manual && c.governedBy === 'manual override')) { console.log('  FAIL manual flag not set on courses'); failed++; }
 
+const thin = computeDesign({
+  ...defaultInput(), fluidId: 'diesel', volume: 2000, tankType: 'fixed-cone',
+  courseOverride: true, courseCount: 3, courseWidths: [2400, 2000, 1600], courseThk: [4, 4, 4],
+});
+if (thin.shell.manualOK) { console.log('  FAIL thin manual plates not flagged'); failed++; }
 
+const noAnn = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 2000, annularPlate: false });
+console.log(`annular off: ring=${noAnn.bottom.annular} w=${noAnn.bottom.wAnn} area=${noAnn.bottom.annArea} sketch=${noAnn.bottom.sketchPlates} bottomPlates=${noAnn.layouts.summary.bottomPlates}`);
+if (noAnn.bottom.annular || noAnn.bottom.wAnn !== 0 || noAnn.bottom.annArea !== 0 || noAnn.bottom.weightAnn !== 0) { console.log('  FAIL annular ring still present'); failed++; }
+if (noAnn.layouts.summary.bottomPlates !== noAnn.layouts.bottomSchedule.centreCount) { console.log('  FAIL bottom plate count still includes annular segments'); failed++; }
+if (!noAnn.weld.joints.some((j) => j.id === 'B-2' && /sketch/i.test(j.desc))) { console.log('  FAIL sketch plate weld line missing'); failed++; }
 
+const small = computeDesign({ ...defaultInput(), fluidId: 'water', volume: 50, tankType: 'fixed-cone' });
+console.log(`annular recommendation (small tank D=${small.geo.D} m): ${small.bottom.annularRec.recommended ? 'ring' : 'sketch plates'}`);
+if (small.bottom.annularRec.recommended) { console.log('  FAIL annular not released for small tank'); failed++; }
+const big = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 20000, tankType: 'efr' });
+if (!big.bottom.annularRec.recommended) { console.log('  FAIL annular not recommended for large tank'); failed++; }
 
 // Erection recommendation and override
 const tall = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 3000, tankType: 'fixed-cone', overrideD: 12, overrideH: 26 });

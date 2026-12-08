@@ -22,6 +22,8 @@ export const SCALAR_KEYS = [
   'propSupplyShare', 'propAppurtShare', 'propEngShare', 'propMobShare', 'propUplift',
   'propFabKsa', 'propFabUae', 'propFabInd', 'propFrKsa', 'propFrUae', 'propFrInd',
   'propDuty', 'propAssembly', 'propThreshold', 'propScaleCap',
+  'courseOverride', 'courseCount', 'courseWidths', 'courseThk',
+  'annularPlate', 'tBottomManual', 'tBottom', 'tAnnManual', 'tAnn', 'tRoofManual', 'tRoof',
   'erectionMethod',
 ];
 
@@ -38,7 +40,9 @@ export function defaultInput() {
     propFabKsa: 0.92, propFabUae: 0.90, propFabInd: 0.72,
     propFrKsa: 4200, propFrUae: 5800, propFrInd: 9500,
     propDuty: 0.05, propAssembly: 0.06, propThreshold: 0.05, propScaleCap: 0.05,
-    erectionMethod: 'auto',
+    courseOverride: false, courseCount: 0, courseWidths: [], courseThk: [],
+    annularPlate: true, tBottomManual: false, tBottom: 0, tAnnManual: false, tAnn: 0,
+    tRoofManual: false, tRoof: 0, erectionMethod: 'auto',
     rateFactor: 1, taxPct: 0.10, rtPct: 10, startDate: new Date().toISOString().slice(0, 10), rates: {},
   };
 }
@@ -91,6 +95,21 @@ export function normalizeInput(raw = {}) {
   inp.propAssembly = Math.min(0.5, Math.max(0, n(inp.propAssembly, 0.06)));
   inp.propThreshold = Math.min(0.5, Math.max(0, n(inp.propThreshold, 0.05)));
   inp.propScaleCap = Math.min(0.5, Math.max(0, n(inp.propScaleCap, 0.05)));
+  inp.courseOverride = !!inp.courseOverride;
+  inp.courseCount = Math.min(40, Math.max(0, Math.round(n(inp.courseCount, 0))));
+  inp.courseWidths = (Array.isArray(inp.courseWidths) ? inp.courseWidths : [])
+    .map((w) => Number(w)).filter((w) => Number.isFinite(w) && w > 0)
+    .map((w) => Math.min(4000, Math.max(300, w))).slice(0, 40);
+  // Keep the index positions: 0 means "auto for this course".
+  inp.courseThk = (Array.isArray(inp.courseThk) ? inp.courseThk : [])
+    .map((t) => { const x = Number(t); return Number.isFinite(x) && x > 0 ? Math.min(80, x) : 0; }).slice(0, 40);
+  inp.annularPlate = inp.annularPlate !== false;
+  inp.tBottomManual = !!inp.tBottomManual;
+  inp.tBottom = Math.min(80, Math.max(0, n(inp.tBottom, 0)));
+  inp.tAnnManual = !!inp.tAnnManual;
+  inp.tAnn = Math.min(80, Math.max(0, n(inp.tAnn, 0)));
+  inp.tRoofManual = !!inp.tRoofManual;
+  inp.tRoof = Math.min(40, Math.max(0, n(inp.tRoof, 0)));
   inp.erectionMethod = ['conventional', 'jacking'].includes(inp.erectionMethod) ? inp.erectionMethod : 'auto';
   inp.fluidId = fluid.id;
   inp.tankType = tt.id;
@@ -171,7 +190,7 @@ export function optimizeDesign(raw) {
   for (const ratio of ratios) {
     for (const plateWidth of widths) {
       const trial = {
-        ...base, ratio, plateWidth, overrideD: 0, overrideH: 0, overrideLevel: 0,
+        ...base, ratio, plateWidth, overrideD: 0, overrideH: 0, overrideLevel: 0, courseOverride: false,
         caManual: base.caManual, gManual: base.gManual, freeboardManual: base.freeboardManual,
       };
       try {
