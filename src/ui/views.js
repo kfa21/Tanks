@@ -45,7 +45,11 @@ export function fmtMoney(v, boq) {
   return sym + x.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
 
-const badge = (ok, yes = 'PASS', no = 'CHECK') => `<span class="badge ${ok ? 'ok' : 'warn'}">${ok ? yes : no}</span>`;
+// A custom pass label is reused for the fail state, so wording can never silently degrade to 'CHECK'.
+const badge = (ok, label, failLabel) => {
+  const text = ok ? label || 'PASS' : failLabel || label || 'CHECK';
+  return `<span class="badge ${ok ? 'ok' : 'warn'}">${text}</span>`;
+};
 
 function tbl(head, rows, cls = '') {
   return `<div class="tbl-wrap"><table class="${cls}"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -311,7 +315,7 @@ function proposalTab(d) {
     'used by the location study above')}
 
   ${card('On-site rolling machine', `<div class="grid2">${dl([
-    ['Required for this tank', src.rolling.needed ? badge(true, 'Yes') : badge(true, 'No — shop rolling')],
+    ['Required for this tank', src.rolling.needed ? badge(true, 'Yes') : '<span class="muted">No — shop rolling</span>'],
     ['Machine', esc(src.rolling.spec)],
     ['Footprint / mass', esc(src.rolling.footprint)],
     ['Crew', esc(src.rolling.crew)],
@@ -352,7 +356,7 @@ function shellTab(d) {
         <td><input type="number" data-course-width="${i}" value="${Math.round(c.height * 1000)}" min="300" max="4000" step="50" ${inp.courseOverride ? '' : 'disabled'}></td>
         <td><select data-course-thk="${i}" ${inp.courseOverride ? '' : 'disabled'}>${PLATE_THICKNESS.map((t) => `<option value="${t}" ${t === c.t ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
         <td>${n2(c.tReq)}<br><span class="muted small">Table 5.6a min ${n2(c.tMin)}</span></td>
-        <td>${c.manual ? (c.manualOK ? badge(true, 'manual OK') : badge(false, 'below required')) : '<span class="muted">auto</span>'}</td>
+        <td>${c.manual ? badge(c.manualOK, 'manual OK', 'below required') : '<span class="muted">auto</span>'}</td>
       </tr>`).join('')}
     </tbody></table></div>
     <p class="muted small">Widths set the shell height (currently ${n2(geo.H)} m); the volume check flags any shortfall against the required ${n0(inp.volume)} m³. Each thickness is still checked against the one-foot method and the Table 5.6a minimum.</p>
@@ -430,7 +434,7 @@ function roofTab(d) {
   </div>
   ${card('Annular ring', `
     <label class="field check"><input type="checkbox" data-check="annularPlate" ${bottom.annular ? 'checked' : ''}> Provide an annular plate ring (uncheck to use sketch plates only)</label>
-    <p style="margin:8px 0 4px"><strong>${esc(bottom.annularRec.title)}</strong> ${bottom.annularRec.recommended === bottom.annular ? badge(true, 'selection matches recommendation') : badge(false, 'selection differs from recommendation')}</p>
+    <p style="margin:8px 0 4px"><strong>${esc(bottom.annularRec.title)}</strong> ${badge(bottom.annularRec.recommended === bottom.annular, 'selection matches recommendation', 'selection differs from recommendation')}</p>
     ${ul(bottom.annularRec.reasons)}
     <p class="muted small">Suggested ring ${bottom.annularRec.wAnn} mm wide × ${bottom.annularRec.tAnn} mm. ${esc(bottom.annularRec.basis)}</p>
     <button class="link" data-action="apply-annular">Use the recommendation (${bottom.annularRec.recommended ? 'annular ring' : 'sketch plates only'})</button>
@@ -446,7 +450,7 @@ function roofTab(d) {
     <p class="muted small">Manual values are used as entered from standard mill plate and are still checked against the minimum (bottom 6 mm + CA, roof 4.8 mm + CA, annular per Table 5.4). Floating-roof deck plate is set by API 650 App. C and the vendor, so the roof override applies to fixed roofs only.</p>
   `, 'still checked against minimums')}
   ${d.roofSel ? card('Roof selection vs product', `
-    <p><strong>${esc(d.roofSel.recommendedName)}</strong> &nbsp;${d.roofSel.ok ? badge(true, 'Selected roof is suitable') : badge(false, 'Review selection')}</p>
+    <p><strong>${esc(d.roofSel.recommendedName)}</strong> &nbsp;${badge(d.roofSel.ok, 'Selected roof is suitable', 'Review selection')}</p>
     <p class="muted">${esc(d.roofSel.why)}</p>
     ${tbl(['Roof type', 'Status', 'Basis'], d.roofSel.rows.map((r) => [
       esc(r.name),
@@ -751,7 +755,7 @@ function methodTab(d) {
   return `
   ${viewHead('Construction methodology / method statement', `Erection by ${esc(rec.name)}`)}
   ${card('Erection method — recommendation', `
-    <p><strong>${esc(rec.name)}</strong> ${rec.overridden ? badge(false, 'manual override') : badge(true, 'recommended')}</p>
+    <p><strong>${esc(rec.name)}</strong> ${badge(!rec.overridden, 'recommended', 'manual override')}</p>
     <p class="muted">${esc(rec.when)}</p>
     ${ul(rec.why)}
     ${tbl(['Method', 'Best for', 'Cost', 'Programme', 'Risk'], rec.options

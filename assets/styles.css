@@ -209,6 +209,9 @@ body.side-hidden .sidebar { display: none; }
 .card .field input[type="text"],
 .card .field select { background: #fff; border: 1px solid var(--line-2); color: var(--ink); }
 .card .field input:disabled { background: #f1f5f9; color: #94a3b8; }
+.card .field > span { justify-content: flex-start; gap: 5px; }
+.card .inline { gap: 8px; }
+.card .inline input[type="number"] { flex: 0 0 120px; width: 120px; }
 .card .field.check { color: var(--ink-2); }
 
 .course-edit td { padding: 4px 6px; vertical-align: middle; }
