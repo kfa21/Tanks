@@ -17,11 +17,36 @@ const STRIP_ACCENTS = (s) => String(s || '')
   .replace(/³/g, '3')
   .replace(/²/g, '2');
 
+// Drawing exports and some word processors put every glyph on its own text
+// position: "5 0 0 0 0 I/DIAM". Join single-character runs, keeping a space where
+// the character class changes.
+function despace(line) {
+  const parts = line.split(' ').filter(Boolean);
+  if (parts.length < 6) return line;
+  const singles = parts.filter((p) => p.length === 1).length;
+  if (singles / parts.length < 0.7) return line;
+  let out = '';
+  let prev = '';
+  for (const p of parts) {
+    const cls = /\d/.test(p) ? 'd' : /[a-z]/i.test(p) ? 'a' : 'x';
+    if (!out) out = p;
+    else if (prev === cls && p.length === 1) out += p;
+    else out += ' ' + p;
+    prev = cls;
+  }
+  return out;
+}
+
+const balancedParens = (s) => (s.match(/\(/g) || []).length === (s.match(/\)/g) || []).length;
+const bareLabelLine = (line) => /^[A-Za-z][A-Za-z0-9 ./()#&'*-]{2,26}:?$/.test(line)
+  && !/\d/.test(line) && balancedParens(line);
+
 export function prepareLines(text) {
   const raw = STRIP_ACCENTS(text).split(/\r?\n/);
   const out = [];
   for (let line of raw) {
-    line = line.replace(/\t/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    line = despace(line.replace(/\t/g, ' ').replace(/\s{2,}/g, ' ').trim());
+    line = line.replace(/\s{2,}/g, ' ').trim();
     if (!line) continue;
     if (line.length > 240) {
       // long prose lines: split on sentence boundaries so one value does not hide another
@@ -38,8 +63,8 @@ export function prepareLines(text) {
   for (let i = 0; i < out.length; i++) {
     const line = out[i];
     const next = out[i + 1] || '';
-    const bareLabel = /^[A-Za-z][A-Za-z0-9 ./()#&'-]{2,26}:?$/.test(line) && !/\d/.test(line);
-    if (bareLabel && next && next.length <= 70 && !/[:=]/.test(next)) {
+    const bareLabel = bareLabelLine(line);
+    if (bareLabel && !bareLabelLine(next) && next && next.length <= 70 && !/[:=]/.test(next)) {
       merged.push(`${line.replace(/:$/, '')}: ${next}`);
       i++;
     } else merged.push(line);
@@ -70,6 +95,9 @@ const tidyText = (v) => String(v)
   .replace(/[.;,]$/, '')
   .trim();
 
+// Blank form fields and column headings are labels, not values.
+const isHeading = (v) => /[*?]\s*$/.test(String(v));
+
 const inRange = (v, lo, hi) => v !== null && v >= lo && v <= hi;
 
 function lengthM(line, pattern) {
@@ -82,6 +110,7 @@ function lengthM(line, pattern) {
   if (unit === 'mm') v = n / 1000;
   else if (unit === 'cm') v = n / 100;
   else if (unit === 'm') v = n;
+  else if (unit === 'ft' || unit === 'feet' || unit === 'foot' || unit === "'") v = n * 0.3048;
   else v = n > 120 ? n / 1000 : n;
   return v;
 }
@@ -92,16 +121,26 @@ const PROJECT_RE = /\b(project|contract|scheme|works|bid package)\b/i;
 const CLIENT_RE = /\b(client|owner|employer|operator|purchaser|end user|issued for)\b/i;
 const LOCATION_RE = /\b(location|site|plant|facility|terminal|depot|tank farm|refinery)\b/i;
 
+const DOC_TITLE = /\b(information|sheet|datasheet|data sheet|form|specification|index|notes?|legend)\b/i;
+
 function textField(re, line, opts = {}) {
   if (!re.test(line)) return null;
   let v = afterColon(line);
   if (!v) {
+    // Without a separator only accept the value when the label starts the line,
+    // so prose that merely mentions a site or an owner is not mistaken for one.
+    const lead = line.match(/^\s*[A-Za-z][A-Za-z0-9 ./()#&'*-]{0,40}/);
+    if (!lead || !re.test(lead[0])) return null;
     v = line.replace(re, ' ').replace(/^\s*(name|title|address|no\.?|number)\s*[:=-]?/i, ' ');
+    if (DOC_TITLE.test(v)) return null;
   }
   v = tidyText(v);
   if (v.length < 2 || v.length > 80) return null;
   if (/^\d[\d .,%()-]*$/.test(v)) return null;
+  if (/^(representative|engineer|manager|inspector|supervisor|company|others?|n\/a)$/i.test(v)) return null;
   if (!/[a-z]{2}/i.test(v)) return null;
+  if (isHeading(v)) return null;
+  if (!afterColon(line) && /^[A-Z0-9 .()/&#-]{4,}$/.test(v)) return null;
   return { value: v, display: v, strength: opts.strength || 0.82 };
 }
 
@@ -162,6 +201,24 @@ function fluidAliases() {
     { id: 'effluent', name: 'Effluent / Waste Water', alias: 'waste water' },
     { id: 'biodiesel', name: 'Biodiesel (FAME)', alias: 'biodiesel' },
     { id: 'biodiesel', name: 'Biodiesel (FAME)', alias: 'fame' },
+    { id: 'gasoline', name: 'Gasoline / Motor Spirit', alias: 'petrol' },
+    { id: 'gasoline', name: 'Gasoline / Motor Spirit', alias: 'gasoline' },
+    { id: 'gasoline', name: 'Gasoline / Motor Spirit', alias: 'ms' },
+    { id: 'diesel', name: 'Diesel / HSD', alias: 'gas oil' },
+    { id: 'diesel', name: 'Diesel / HSD', alias: 'gasoil' },
+    { id: 'fueloil', name: 'Furnace / Fuel Oil', alias: 'fuel oil' },
+    { id: 'fueloil', name: 'Furnace / Fuel Oil', alias: 'hfo' },
+    { id: 'fueloil', name: 'Furnace / Fuel Oil', alias: 'lfo' },
+    { id: 'fueloil', name: 'Furnace / Fuel Oil', alias: 'lsfo' },
+    { id: 'fueloil', name: 'Furnace / Fuel Oil', alias: 'vlsfo' },
+    { id: 'jet', name: 'Jet A-1 / ATF', alias: 'jet a1' },
+    { id: 'jet', name: 'Jet A-1 / ATF', alias: 'avtur' },
+    { id: 'crude', name: 'Crude Oil', alias: 'crude' },
+    { id: 'condensate', name: 'Gas Condensate', alias: 'condensate' },
+    { id: 'water', name: 'Water / Fire Water', alias: 'raw water' },
+    { id: 'water', name: 'Water / Fire Water', alias: 'dm water' },
+    { id: 'water', name: 'Water / Fire Water', alias: 'cooling water' },
+    { id: 'effluent', name: 'Effluent / Waste Water', alias: 'produced water' },
   );
   fluidAliases._cache = list;
   return list;
@@ -169,6 +226,9 @@ function fluidAliases() {
 
 function parseFluid(line) {
   if (!/[a-z]/i.test(line)) return null;
+  // A product name is a short cell or a labelled line, not every sentence that
+  // happens to mention water or glycol.
+  if (line.length > 60 && !/\b(product|service|contents|stored|storing|liquid|medium|fluid|commodity)\b/i.test(line)) return null;
   const t = ' ' + line.toLowerCase().replace(/[^a-z0-9+ ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
   let best = null;
   for (const c of fluidAliases()) {
@@ -197,7 +257,10 @@ function tankTypeFrom(text) {
 }
 
 function parseTankType(line) {
-  if (!/\b(roof|tank|floating|deck|cone|dome|pontoon|configuration|type of (?:tank|construction))\b/i.test(line)) return null;
+  if (!/\b(roof|tank\s*(?:type|configuration)|type\s*of\s*(?:tank|construction)|floating\s*(?:roof|deck)|fixed\s*roof|configuration)\b/i.test(line)) return null;
+  if (isHeading(line.replace(/[:=].*$/, '').trim())) return null;
+  // Hatches, drains, ladders and seals belong to a roof, not to its type.
+  if (/\b(hatch|inspection|no\. of|number of|ladders?|stairs?|drains?|seals?|vents?|gauge|walkway|girder|required|table|schedule|nozzles?|manholes?)\b/i.test(line)) return null;
   const id = tankTypeFrom(line);
   if (!id) return null;
   const tt = TANK_TYPES.find((t) => t.id === id);
@@ -222,32 +285,59 @@ function parseRoofSlope(line) {
   return null;
 }
 
-function parseVolume(line) {
-  if (!/\b(capacity|volume|contents|storage)\b/i.test(line)) return null;
-  const m = line.match(/(?:capacity|volume|contents|storage)[^0-9]{0,24}([\d][\d .,]*)\s*(m3|cubic\s*met(?:er|re)s?|m\^3|lit(?:er|re)s?|l|kl|m³)?/i);
-  if (!m) return null;
-  const n = toNum(m[1]);
-  if (!inRange(n, 1, 1e9)) return null;
-  const unit = (m[2] || '').toLowerCase().replace(/\s+/g, '');
+const VOLUME_UNIT = '(m3|cubic\\s*met(?:er|re)s?|m\\^3|cu\\.?\\s*m|lit(?:er|re)s?|l|kl|bbls?|barrels?|us\\s*gal(?:lons?)?|gal(?:lons?)?|m³)';
+const volumeUnit = (raw) => (raw || '').toLowerCase().replace(/\s+/g, '');
+
+function volumeFrom(n, unit) {
   let v = n;
   if (/^(lit|liter|litre|liters|litres|l)$/.test(unit)) v = n / 1000;
   else if (unit === 'kl') v = n;
+  else if (/^bbl/.test(unit) || /^barrel/.test(unit)) v = n * 0.1589873;
+  else if (/gal/.test(unit)) v = n * 0.003785412;
   else if (!unit && n > 100000) v = n / 1000;
   if (!inRange(v, 5, 200000)) return null;
   return { value: Math.round(v * 10) / 10, display: `${Math.round(v).toLocaleString('en-IN')} m³`, strength: 0.88 };
 }
 
+function parseVolume(line) {
+  const keyword = /\b(capacity|volume|contents|storage|gross fill|safe fill|\bsfl\b|tank size|net working)\b/i.test(line);
+  const strong = /\b(capacity|volume|gross fill|gross volume|nominal capacity)\b/i.test(line);
+  if (keyword) {
+    const m = line.match(new RegExp(`(?:capacity|volume|contents|storage|gross fill|safe fill|sfl|tank size|net working)[^0-9]{0,24}([\\d][\\d .,]*)\\s*${VOLUME_UNIT}?`, 'i'));
+    if (m) {
+      const n = toNum(m[1]);
+      const out = inRange(n, 1, 1e9) ? volumeFrom(n, volumeUnit(m[2])) : null;
+      if (out) return { ...out, strength: strong ? 0.88 : 0.8 };
+    }
+  }
+  // Table cells often put the number and its volume unit on a line of their own.
+  const cell = line.length <= 40 ? line : afterColon(line);
+  if (cell && cell.length <= 40) {
+    const m = cell.match(new RegExp(`^([\\d][\\d .,]*)\\s*${VOLUME_UNIT}\\b`, 'i'));
+    if (m && /^((lit|liter|litre|liters|litres|l|kl|m3|m³|bbl|barrel|gal|usgal|cu)|cubic|cu\\.?m)/i.test(m[2])) {
+      const out = volumeFrom(toNum(m[1]), volumeUnit(m[2]));
+      if (out) return { ...out, strength: 0.7 };
+    }
+  }
+  return null;
+}
+
+const DIA_RE = /(?:diameter|dia\.?|inside\s*dia(?:meter)?|\bi\.?d\.?|i\/\s*diam|Ø|\bD\b)[^0-9]{0,8}([\d][\d .,]*)\s*(mm|cm|m|ft|feet|foot|')?/i;
+
 function parseDiameter(line) {
-  const m = line.match(/(?:diameter|dia\.?|inside\s*dia(?:meter)?|\bi\.?d\.?|Ø|\bD\b)\s*[:=]?\s*([\d][\d .,]*)\s*(mm|cm|m)?/i);
-  if (!m) return null;
-  const v = lengthM(line, /(?:diameter|dia\.?|inside\s*dia(?:meter)?|\bi\.?d\.?|Ø|\bD\b)\s*[:=]?\s*([\d][\d .,]*)\s*(mm|cm|m)?/i);
+  const reversed = line.match(/^([\d][\d .,]*)\s*(mm|cm|m|ft|feet)?\s*i\/\s*diam\b/i);
+  const v = reversed ? lengthM(reversed[0], /^([\d][\d .,]*)\s*(mm|cm|m|ft|feet)?/i) : lengthM(line, DIA_RE);
+  if (!DIA_RE.test(line) && !reversed) return null;
   if (!inRange(v, 2, 120)) return null;
   return { value: Math.round(v * 1000) / 1000, display: `${v.toFixed(v < 10 ? 2 : 1)} m`, strength: 0.9 };
 }
 
+const HEIGHT_RE = /(?:height|shell length|cylindrical(?: height)?|to top curb|\bH\b)[^0-9]{0,8}([\d][\d .,]*)\s*(mm|cm|m|ft|feet|foot|')?/i;
+
 function parseHeight(line) {
-  if (!/\b(height|shell length|cylindrical|courses? height)\b/i.test(line) && !/\bH\s*=/i.test(line)) return null;
-  const v = lengthM(line, /(?:height|shell length|cylindrical(?: height)?|\bH\b)\s*[:=]?\s*([\d][\d .,]*)\s*(mm|cm|m)?/i);
+  const reversed = line.match(/^([\d][\d .,]*)\s*(mm|cm|m|ft|feet)?\s*(?:to top curb|high|tall)\b/i);
+  if (!/\b(height|shell length|cylindrical|courses? height|to top curb)\b/i.test(line) && !/\bH\s*=/i.test(line) && !reversed) return null;
+  const v = reversed ? lengthM(reversed[0], /^([\d][\d .,]*)\s*(mm|cm|m|ft|feet)?/i) : lengthM(line, HEIGHT_RE);
   if (!inRange(v, 1.5, 50)) return null;
   return { value: Math.round(v * 1000) / 1000, display: `${v.toFixed(v < 10 ? 2 : 1)} m`, strength: 0.88 };
 }
@@ -265,6 +355,7 @@ const MATERIAL_ALIASES = [
 
 function parseMaterial(line) {
   if (!/\b(material|plate|moc|shell|bottom|roof|steel|astm)\b/i.test(line)) return null;
+  if (isHeading(line)) return null;
   for (const [id, patterns] of MATERIAL_ALIASES) {
     if (patterns.some((re) => re.test(line))) {
       const m = MATERIALS.find((x) => x.id === id);
@@ -278,12 +369,16 @@ function parseMaterial(line) {
 }
 
 function parseCorrosion(line) {
-  if (!/\bcorrosion\b|\bC\.?A\.?\b/i.test(line)) return null;
-  const m = line.match(/(?:corrosion\s*allowance|allowance\s*for\s*corrosion|C\.?A\.?)[^0-9]{0,10}([\d.,]+)\s*(mm)?/i);
+  const named = /\bcorrosion\b/i.test(line);
+  const short = /\bC\.?A\.?\s*[:=]\s*[\d.]/i.test(line) || /\bC\.A\.\s*[\d.]/i.test(line);
+  if (!named && !short) return null;
+  const m = line.match(/(?:corrosion\s*allowance|allowance\s*for\s*corrosion|C\.?A\.?)\s*[:=]?[^0-9]{0,10}([\d.,]+)\s*(mm|in(?:ch(?:es)?)?|")?/i);
   if (!m) return null;
-  const v = toNum(m[1]);
+  let v = toNum(m[1]);
+  if (v === null) return null;
+  if ((m[2] || '').toLowerCase().startsWith('in') || m[2] === '"') v *= 25.4;
   if (!inRange(v, 0, 12)) return null;
-  return { value: v, display: `${v} mm`, strength: 0.88 };
+  return { value: Math.round(v * 100) / 100, display: `${Math.round(v * 100) / 100} mm`, strength: 0.88 };
 }
 
 function parseWind(line) {
@@ -296,11 +391,20 @@ function parseWind(line) {
   if (unit === 'm/s') v *= 3.6;
   else if (unit === 'mph') v *= 1.60934;
   if (!inRange(v, 40, 400)) return null;
-  return { value: Math.round(v), display: `${Math.round(v)} km/h`, strength: 0.86 };
+  // Without a unit the speed cannot be converted safely (US sheets are mph).
+  return {
+    value: Math.round(v),
+    display: `${Math.round(v)} km/h${unit ? '' : ' (unit not stated)'}`,
+    strength: unit ? 0.86 : 0.35,
+  };
 }
 
 function parseInsulation(line) {
-  if (!/\binsulat\w*|\bcladding\b|\brockwool\b|\bmineral wool\b|\bpuf\b|\bpolyurethane\b/i.test(line)) return null;
+  if (!/\binsulat\w*|\bcladding\b|\brockwool\b|\bmineral wool\b|\bpuf\b/i.test(line)) return null;
+  if (isHeading(line)) return null;
+  if (/\binsulat\w*\s*[:=]\s*(no|none|not required|n\/a)\b/i.test(line)) {
+    return { value: false, display: 'Not insulated', strength: 0.8 };
+  }
   const negative = /\b(no|not|without|un)\s*(thermal\s*)?insulat/i.test(line) || /\buninsulated\b/i.test(line);
   return {
     value: !negative,
@@ -335,26 +439,39 @@ function parsePressure(line) {
 
 function parseTemp(line) {
   if (!/\btemp(?:erature)?\b|\bMDMT\b/i.test(line)) return null;
+  if (/#\s*$/.test(line) || /\bgauge\b/i.test(line)) return null;
   const m = line.match(/(?:temperature|temp\.?|MDMT)[^0-9-]{0,18}(-?[\d.,]+)\s*(?:°|deg\.?)?\s*(C|F)?/i);
   if (!m) return null;
   let v = toNum(m[1]);
   if (v === null) return null;
+  // "0 / 120" is a min/max metal temperature range; design for the maximum.
+  const range = line.match(/(-?[\d.,]+)\s*\/\s*(-?[\d.,]+)/);
+  if (range) {
+    const a = toNum(range[1]);
+    const b = toNum(range[2]);
+    if (a !== null && b !== null) v = Math.max(a, b);
+  }
   if ((m[2] || '').toUpperCase() === 'F') v = (v - 32) * (5 / 9);
   if (!inRange(v, -60, 400)) return null;
-  return { value: Math.round(v * 10) / 10, display: `${Math.round(v * 10) / 10} °C`, strength: 0.8 };
+  const strength = /\b(operating|oper\.|max\.?\s*oper)/i.test(line) ? 0.6 : 0.8;
+  return { value: Math.round(v * 10) / 10, display: `${Math.round(v * 10) / 10} °C`, strength };
 }
 
 function parseFoundation(line) {
-  if (!/\b(foundation|ring\s*wall|ringwall|ring\s*beam|raft|pile|pad|substructure)\b/i.test(line)) return null;
+  const m = line.match(/\b(foundation(?:\s+pad)?|ring\s*wall|ringwall|ring\s*beam|raft|pile|substructure)\b/i);
+  if (!m || m.index > 30) return null;
   const v = tidyText(afterColon(line) || line);
-  if (v.length < 4 || v.length > 80) return null;
+  if (v.length < 4 || v.length > 80 || isHeading(v)) return null;
+  if (!/[a-z]/.test(v) || /\bremarks?\b/i.test(line)) return null;
   return { value: v, display: v, strength: 0.7 };
 }
 
 function parseSeismic(line) {
-  if (!/\b(seismic|spectral|ss\s*=|s1\s*=|site class)\b/i.test(line)) return null;
+  const m = line.match(/\b(seismic|spectral|ss\s*=|s1\s*=|site class)\b/i);
+  if (!m || m.index > 30) return null;
   const v = tidyText(afterColon(line) || line);
-  if (v.length < 3 || v.length > 70) return null;
+  if (v.length < 3 || v.length > 70 || isHeading(v)) return null;
+  if (!/[a-z]/.test(v)) return null;
   return { value: v, display: v, strength: 0.68 };
 }
 

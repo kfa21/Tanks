@@ -74,6 +74,50 @@ check('apply reports every applied field', applied.length >= 10, `${applied.leng
 const qa = askDocument(datasheet, 'what is the corrosion allowance');
 check('Q&A finds the corrosion line', /Corrosion Allowance: 2 mm/i.test(qa.answer), qa.answer);
 
+/* --------------------------------------------------- real datasheet formats */
+
+// API 650 purchaser data sheet in US units (barrels, feet, inches, mph).
+const apiForm = `
+Tank Size: TK-80,000 BBLS
+TANK DIAMETER*: 120 ft
+SHELL HEIGHT*: 44 ft
+CAPACITY: MAXIMUM*: 88,631 bbls
+PRODUCTS STORED: Sour Crude Oil
+DESIGN METAL TEMP.*: 0 / 120
+WIND VELOCITY*: 100 mph
+CORROSION ALLOWANCE: 0.25 in
+NO. OF FIXED ROOF INSPECTION HATCHES REQUIRED: 2
+`;
+const us = Object.fromEntries(analyseDocument(apiForm, MODEL).fields.map((f) => [f.id, f.value]));
+check('US units: diameter 120 ft -> 36.576 m', us.diameter === 36.576, String(us.diameter));
+check('US units: height 44 ft -> 13.411 m', us.height === 13.411, String(us.height));
+check('US units: capacity 88,631 bbl -> 14,091 m3', us.volume === 14091.2, String(us.volume));
+check('US units: temperature range takes the maximum', us.temp === 120, String(us.temp));
+check('US units: wind 100 mph -> 161 km/h', us.wind === 161, String(us.wind));
+check('US units: corrosion 0.25 in -> 6.35 mm', us.corrosion === 6.35, String(us.corrosion));
+check('roof hatch line is not a tank configuration', us.roof === undefined, String(us.roof));
+
+// ISO tank container specification: label column, value column, litres.
+const iso = `
+Nominal Capacity (± 0,75%
+Tolerance)
+26 000 Litres
+Shell Corrosion Allowance 0.40 mm
+Maximum Allowable Working Pressure 4.0 bar
+`;
+const isoFields = Object.fromEntries(analyseDocument(iso, MODEL).fields.map((f) => [f.id, f.value]));
+check('litres capacity in a table cell', isoFields.volume === 26, String(isoFields.volume));
+check('sub-millimetre corrosion allowance', isoFields.corrosion === 0.4, String(isoFields.corrosion));
+
+// Drawing exports place every glyph separately.
+const spaced = `
+5 0 0 0 0 I/DIAM
+1 6 0 0 0 TO TOP CURB
+`;
+const sp = Object.fromEntries(analyseDocument(spaced, MODEL).fields.map((f) => [f.id, f.value]));
+check('character-spaced diameter', sp.diameter === 50, String(sp.diameter));
+check('character-spaced height', sp.height === 16, String(sp.height));
+
 /* ---------------------------------------------------------------------- PDF */
 
 function makePdf(content, compress) {
@@ -107,6 +151,42 @@ for (const compressed of [false, true]) {
   const r = analyseDocument(out.text, MODEL);
   const v = Object.fromEntries(r.fields.map((f) => [f.id, f.value]));
   check(`pdf ${compressed ? 'FlateDecode' : 'plain'} field extraction`, v.tag === 'TK-3102' && v.fluid === 'crude' && v.diameter === 36 && v.height === 14 && v.corrosion === 3, JSON.stringify({ tag: v.tag, fluid: v.fluid, D: v.diameter, H: v.height, ca: v.corrosion }));
+}
+
+// A subset font whose real text is only recoverable through its ToUnicode CMap.
+function makeCmapPdf(text, twoByte) {
+  const codes = [...text].map((ch, i) => (twoByte ? `<${(i + 1).toString(16).padStart(4, '0')}>` : `\\${(i + 1).toString(8).padStart(3, '0')}`));
+  const body = twoByte
+    ? `BT /F1 12 Tf 50 760 Td [${codes.join('')}] TJ ET`
+    : `BT /F1 12 Tf 50 760 Td (${codes.join('')}) Tj ET`;
+  const chars = [...text].map((ch, i) => (twoByte
+    ? `<${(i + 1).toString(16).padStart(4, '0')}> <${ch.charCodeAt(0).toString(16).padStart(4, '0')}>`
+    : `<${(i + 1).toString(16).padStart(2, '0')}> <${ch.charCodeAt(0).toString(16).padStart(4, '0')}>`));
+  const cmap = `/CIDInit /ProcSet findresource begin\nbegincmap\n1 begincodespacerange\n${twoByte ? '<0000> <FFFF>' : '<00> <FF>'}\nendcodespacerange\n${chars.length} beginbfchar\n${chars.join('\n')}\nendbfchar\nendcmap\nend`;
+  const stream = Buffer.from(body, 'latin1');
+  const cmapStream = Buffer.from(cmap, 'latin1');
+  const head = Buffer.from(
+    `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n` +
+    `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n` +
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R ` +
+    `/Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n` +
+    `4 0 obj\n<< /Length ${stream.length} >>\nstream\n`,
+    'latin1',
+  );
+  const mid = Buffer.from(
+    `\nendstream\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>\nendobj\n` +
+    `6 0 obj\n<< /Length ${cmapStream.length} >>\nstream\n${cmap}\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`,
+    'latin1',
+  );
+  return Buffer.concat([head, stream, mid]);
+}
+
+for (const twoByte of [false, true]) {
+  const out = await pdfToText(makeCmapPdf('Tank Tag No: TK-4100', twoByte));
+  check(`ToUnicode CMap (${twoByte ? '2-byte' : '1-byte'}) decodes text`, /Tank Tag No: TK-4100/.test(out.text), out.text.slice(0, 60));
+  const r = analyseDocument(out.text, MODEL);
+  const tag = r.fields.find((f) => f.id === 'tag');
+  check(`ToUnicode CMap (${twoByte ? '2-byte' : '1-byte'}) field extraction`, tag && tag.value === 'TK-4100', tag ? tag.value : 'none');
 }
 
 const notPdf = await pdfToText(Buffer.from('hello'));

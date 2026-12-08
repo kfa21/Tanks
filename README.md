@@ -171,7 +171,7 @@ litres → m³, bar → kPa).
 
 | Part | Where |
 | --- | --- |
-| PDF text layer | `src/ai/pdf.js` — inflates FlateDecode streams with `DecompressionStream`, walks `BT/ET`, `Tm/Td`, `Tj/TJ` operators. Scanned image PDFs have no text layer, so the UI asks for paste instead of guessing. |
+| PDF text layer | `src/ai/pdf.js` — inflates FlateDecode streams with `DecompressionStream`, walks `BT/ET`, `Tm/Td`, `Tj/TJ` operators and decodes subset fonts through their ToUnicode CMaps (1- and 2-byte codes). Glyph-spaced drawing text is rejoined. Scanned image PDFs have no text layer, so the UI asks for paste instead of guessing. |
 | Classifier | `src/ai/features.js` + `src/ai/model.js` — 24 classes over hashed word/prefix/unit/bigram features |
 | Weights | `src/ai/model.json` (3,600 weights, 48 kB) and the bundled copy `src/ai/weights.js` |
 | Training | `src/ai/corpus.js` — 362 datasheet-style lines; `scripts/train-ai.js` fits a softmax logistic regression and reports 5-fold cross-validation accuracy (currently 89.5 %) |
@@ -181,7 +181,7 @@ Retrain after changing the corpus, then commit the regenerated weights:
 
 ```bash
 bun run train:ai      # writes src/ai/model.json + src/ai/weights.js
-bun run test:ai       # PDF (plain + FlateDecode), extraction, apply, Q&A checks
+bun run test:ai       # PDF (plain, FlateDecode, ToUnicode), extraction, apply, Q&A checks
 ```
 
 The runtime tries `./src/ai/model.json` first, then

@@ -21,7 +21,46 @@ const WIN_ANSI = {
   0xa0: ' ', 0xad: '-',
 };
 
-function decodeBytes(bytes) {
+// A few producers write subset-font codes without any ToUnicode map; their
+// codes are the real character codes shifted by a constant (commonly 29).
+// Only use the shift when it turns an unlikely string into a word-like one.
+function textScore(s) {
+  if (!s.length) return 0;
+  let good = 0;
+  for (const ch of s) {
+    const c = ch.charCodeAt(0);
+    if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 32 || c === 46 || c === 44 || c === 45 || c === 47 || c === 58) good++;
+  }
+  return good / s.length;
+}
+
+function shiftText(bytes, offset) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) {
+    const n = bytes.charCodeAt(i) + offset;
+    if (n >= 32 && n <= 126) s += String.fromCharCode(n);
+    else if (bytes.charCodeAt(i) === 9 || bytes.charCodeAt(i) === 10) s += ' ';
+  }
+  return s;
+}
+
+function decodeBytes(bytes, cmap) {
+  if (cmap) {
+    let s = '';
+    const step = cmap.twoByte ? 2 : 1;
+    for (let i = 0; i < bytes.length; i += step) {
+      let code = bytes.charCodeAt(i);
+      if (step === 2) {
+        if (i + 1 >= bytes.length) break;
+        code = (code << 8) | bytes.charCodeAt(i + 1);
+      }
+      const ch = cmap.map.get(code);
+      if (ch !== undefined) s += ch;
+      else if (code === 32) s += ' ';
+      else if (code > 32 && code < 127) s += String.fromCharCode(code);
+    }
+    return s;
+  }
   if (bytes.length >= 2 && bytes.length % 2 === 0) {
     let zeros = 0;
     for (let i = 0; i < bytes.length; i += 2) if (bytes.charCodeAt(i) === 0) zeros++;
@@ -36,6 +75,11 @@ function decodeBytes(bytes) {
     const c = bytes.charCodeAt(i);
     s += WIN_ANSI[c] || (c < 32 && c !== 9 && c !== 10 ? '' : String.fromCharCode(c));
   }
+  const rawScore = textScore(s);
+  if (rawScore < 0.85) {
+    const shifted = shiftText(bytes, 29);
+    if (textScore(shifted) > rawScore + 0.1) return shifted;
+  }
   return s;
 }
 
@@ -44,6 +88,145 @@ function hexToBytes(hex) {
   const clean = hex.replace(/[^0-9a-fA-F]/g, '');
   for (let i = 0; i + 1 < clean.length; i += 2) s += String.fromCharCode(parseInt(clean.slice(i, i + 2), 16));
   return s;
+}
+
+// ToUnicode CMap destinations are UTF-16BE hex strings.
+function cmapString(hex) {
+  const clean = hex.replace(/[^0-9a-fA-F]/g, '');
+  if (clean.length === 2) return String.fromCharCode(parseInt(clean, 16));
+  let s = '';
+  for (let i = 0; i + 3 < clean.length; i += 4) s += String.fromCharCode(parseInt(clean.slice(i, i + 4), 16));
+  return s;
+}
+
+function parseCMap(src) {
+  const map = new Map();
+  let twoByte = false;
+  const space = src.match(/begincodespacerange([\s\S]*?)endcodespacerange/);
+  if (space && /<[0-9a-fA-F]{4,}>/.test(space[1])) twoByte = true;
+
+  let m;
+  const bfchar = /beginbfchar([\s\S]*?)endbfchar/g;
+  while ((m = bfchar.exec(src))) {
+    const pairs = m[1].match(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g) || [];
+    for (const p of pairs) {
+      const mm = p.match(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/);
+      if (!mm) continue;
+      if (mm[1].length >= 4) twoByte = true;
+      map.set(parseInt(mm[1], 16), cmapString(mm[2]));
+    }
+  }
+
+  const bfrange = /beginbfrange([\s\S]*?)endbfrange/g;
+  while ((m = bfrange.exec(src))) {
+    const re = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(?:<([0-9a-fA-F]+)>|\[([\s\S]*?)\])/g;
+    let r;
+    while ((r = re.exec(m[1]))) {
+      const lo = parseInt(r[1], 16);
+      const hi = parseInt(r[2], 16);
+      if (r[1].length >= 4) twoByte = true;
+      if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi < lo || hi - lo > 65535) continue;
+      if (r[3]) {
+        const base = cmapString(r[3]);
+        const last = base.charCodeAt(base.length - 1);
+        const head = base.slice(0, -1);
+        for (let c = lo; c <= hi; c++) map.set(c, head + String.fromCharCode(last + (c - lo)));
+      } else {
+        const items = r[4].match(/<([0-9a-fA-F]+)>/g) || [];
+        items.forEach((h, k) => map.set(lo + k, cmapString(h.slice(1, -1))));
+      }
+    }
+  }
+  return map.size ? { map, twoByte } : null;
+}
+
+// Lightweight object index: enough to find font dictionaries and their
+// ToUnicode streams without implementing the full cross-reference table.
+function indexObjects(raw) {
+  const objects = new Map();
+  const re = /(\d+)\s+(\d+)\s+obj\b/g;
+  let m;
+  while ((m = re.exec(raw))) {
+    const bodyStart = re.lastIndex;
+    const endobj = raw.indexOf('endobj', bodyStart);
+    if (endobj < 0) break;
+    const streamAt = raw.indexOf('stream', bodyStart);
+    const hasStream = streamAt >= 0 && streamAt < endobj;
+    const dictEnd = hasStream ? streamAt : endobj;
+    objects.set(Number(m[1]), {
+      dict: raw.slice(bodyStart, Math.min(dictEnd, bodyStart + 20000)),
+      streamAt: hasStream ? streamAt : -1,
+    });
+    re.lastIndex = endobj + 6;
+  }
+  return objects;
+}
+
+async function readObjectText(raw, bytes, obj) {
+  if (obj.streamAt < 0) return '';
+  let start = obj.streamAt + 6;
+  if (raw[start] === '\r') start++;
+  if (raw[start] === '\n') start++;
+  const end = raw.indexOf('endstream', start);
+  if (end < 0) return '';
+  let stop = end;
+  if (raw[stop - 1] === '\n') stop--;
+  if (raw[stop - 1] === '\r') stop--;
+  const data = bytes.subarray(start, Math.max(start, stop));
+  if (/\/FlateDecode/.test(obj.dict)) {
+    const un = data.length > 2 ? await inflate(data) : null;
+    return un ? latin1(un) : '';
+  }
+  if (/\/(DCTDecode|JPXDecode|CCITTFaxDecode|JBIG2Decode)/.test(obj.dict)) return '';
+  return latin1(data);
+}
+
+// Resource name (/F1) -> glyph map, built from every page's /Font resource
+// dictionary. Names are usually consistent across the pages of one document.
+async function buildFontMaps(raw, bytes) {
+  const objects = indexObjects(raw);
+  const fontFor = new Map();
+  for (const [num, obj] of objects) {
+    if (!/\/Type\s*\/Font\b/.test(obj.dict)) continue;
+    const ref = obj.dict.match(/\/ToUnicode\s+(\d+)\s+\d+\s+R/);
+    if (!ref) continue;
+    const target = objects.get(Number(ref[1]));
+    if (!target) continue;
+    const src = await readObjectText(raw, bytes, target);
+    const cmap = src ? parseCMap(src) : null;
+    if (cmap) fontFor.set(num, cmap);
+  }
+
+  const byName = new Map();
+  const addEntries = (dict) => {
+    const entries = String(dict).match(/\/([A-Za-z0-9]+)\s+(\d+)\s+\d+\s+R/g) || [];
+    for (const entry of entries) {
+      const e = entry.match(/\/([A-Za-z0-9]+)\s+(\d+)\s+\d+\s+R/);
+      const cmap = fontFor.get(Number(e[2]));
+      if (cmap && !byName.has(e[1])) byName.set(e[1], cmap);
+    }
+  };
+  const fontDictText = (text, objects) => {
+    const ref = text.match(/\/Font\s+(\d+)\s+0\s+R/);
+    if (ref) return (objects.get(Number(ref[1])) || {}).dict || '';
+    const inline = text.match(/\/Font\s*<<([\s\S]{0,6000}?)>>/);
+    return inline ? inline[1] : '';
+  };
+
+  // Page resource dictionaries are the reliable place to learn which name a
+  // content stream uses for each font. Resources may be inline or indirect.
+  for (const obj of objects.values()) {
+    if (!/\/Type\s*\/Page\b/.test(obj.dict)) continue;
+    let res = obj.dict;
+    const ref = res.match(/\/Resources\s+(\d+)\s+0\s+R/);
+    if (ref) res = (objects.get(Number(ref[1])) || {}).dict || '';
+    addEntries(fontDictText(res, objects));
+  }
+  // Forms and annotation appearances can carry their own font dictionaries.
+  const re = /\/Font\s*<<([\s\S]{0,6000}?)>>/g;
+  let m;
+  while ((m = re.exec(raw))) addEntries(m[1]);
+  return byName;
 }
 
 function readLiteral(str, start) {
@@ -65,7 +248,7 @@ function readLiteral(str, start) {
       else if (e >= '0' && e <= '7') {
         const oct = str.slice(i + 1, i + 4).match(/^[0-7]{1,3}/)[0];
         out += String.fromCharCode(parseInt(oct, 8));
-        i += oct.length;
+        i += 1 + oct.length;
         continue;
       } else if (e === '\r') {
         i += 2;
@@ -180,11 +363,12 @@ function tokenizeContent(str) {
   return tokens;
 }
 
-function contentText(str) {
+function contentText(str, fontMaps) {
   const tokens = tokenizeContent(str);
   const lines = [];
   let cur = '';
   let inText = false;
+  let cmap = null;
   let fontSize = 12;
   let y = null;
   let x = 0;
@@ -205,7 +389,11 @@ function contentText(str) {
     const last = operands.length - 1;
     if (op === 'BT') { inText = true; x = 0; y = null; }
     else if (op === 'ET') { if (inText) flush(); inText = false; }
-    else if (op === 'Tf') { if (typeof operands[last] === 'number') fontSize = operands[last]; }
+    else if (op === 'Tf') {
+      if (typeof operands[last] === 'number') fontSize = operands[last];
+      const name = operands[last - 1];
+      cmap = fontMaps && typeof name === 'string' ? fontMaps.get(name) || null : null;
+    }
     else if (op === 'Td' || op === 'TD') {
       const ty = Number(operands[last]) || 0;
       const tx = Number(operands[last - 1]) || 0;
@@ -219,17 +407,17 @@ function contentText(str) {
       if (Number.isFinite(ty)) y = ty;
       if (Number.isFinite(tx)) x = tx;
     } else if (op === 'T*') newline();
-    else if (op === 'Tj') { if (inText && typeof operands[last] === 'string') cur += decodeBytes(operands[last]); }
+    else if (op === 'Tj') { if (inText && typeof operands[last] === 'string') cur += decodeBytes(operands[last], cmap); }
     else if (op === "'") {
       newline();
-      if (typeof operands[last] === 'string') cur += decodeBytes(operands[last]);
+      if (typeof operands[last] === 'string') cur += decodeBytes(operands[last], cmap);
     } else if (op === '"') {
-      if (typeof operands[last] === 'string') cur += decodeBytes(operands[last]);
+      if (typeof operands[last] === 'string') cur += decodeBytes(operands[last], cmap);
     } else if (op === 'TJ') {
       const arr = operands[last];
       if (inText && Array.isArray(arr)) {
         for (const item of arr) {
-          if (typeof item === 'string') cur += decodeBytes(item);
+          if (typeof item === 'string') cur += decodeBytes(item, cmap);
           else if (typeof item === 'number' && item < -120 && cur && !cur.endsWith(' ')) cur += ' ';
         }
       }
@@ -269,6 +457,7 @@ export async function pdfToText(buffer) {
     return { text: '', pages: 0, streams: 0, compressed: 0, note: 'This file is not a PDF.' };
   }
   const raw = latin1(bytes);
+  const fontMaps = await buildFontMaps(raw, bytes);
   const chunks = [];
   let streams = 0;
   let compressed = 0;
@@ -301,7 +490,7 @@ export async function pdfToText(buffer) {
       text = latin1(data);
     }
     if (text && isProbablyText(text)) {
-      const lines = contentText(text);
+      const lines = contentText(text, fontMaps);
       if (lines.length) chunks.push(lines);
     }
   }
