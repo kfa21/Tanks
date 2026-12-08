@@ -1,6 +1,6 @@
 // Project documentation sets: design basis, ITP, QC/testing plan,
 // construction methodology / method statement, deliverable register.
-import { r2 } from './core.js';
+import { r2, recommendErection } from './core.js';
 
 export function buildDocs(d) {
   const { geo, tt, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, quantities, weld, boq, fluid, inp, anchor, loads } = d;
@@ -143,7 +143,7 @@ export function buildDocs(d) {
     { no: 'QC-20', test: 'Final dimensional & nameplate verification', std: 'API 650 5.1.6, API 653', stage: 'Handover', acc: 'Nameplate data matches as-built; drawings marked up', freq: '100%' },
   ];
 
-  const erection = geo.H > 12 && geo.D < 26 ? 'jack-up (hydraulic jacking) method' : 'mobile crane / crawler crane erection with bracing';
+  const erectionRec = d.erection || recommendErection(geo, inp);
 
   const methodology = [
     {
@@ -152,7 +152,7 @@ export function buildDocs(d) {
       bullets: [
         'Sequence: foundation acceptance -> bottom -> shell course erection -> roof -> appurtenances -> NDT -> internal coating -> hydrotest -> external coating -> fire/CP/instrumentation -> commissioning.',
         'All work proceeds under approved drawings, WPS and ITP hold points; no hold point is released without the client/TPI signature.',
-        'Erection method: ' + erection + '.',
+        'Erection method: ' + erectionRec.name + '.',
       ],
     },
     {
@@ -190,7 +190,7 @@ export function buildDocs(d) {
         `Course heights: ${shell.courses.map((c) => c.height + ' m').join(' / ')}; plate thickness ${shell.courses.map((c) => c.t + ' mm').join(' / ')} bottom to top.`,
         'Set out and mark plate numbers, rolling direction and seam locations; edge preparation by machine bevel to WPS.',
         'Erect course 1 on the bottom, align to radius and plumb, tack weld, then complete vertical seams before lifting the next course.',
-        'Use ' + (erection.startsWith('jack-up') ? 'hydraulic jacks with jacking brackets and guide rails' : 'crane with spreader beam, temporary braces and wind guys') + '; check plumbness at 8 points after each course.',
+        'Use ' + erectionRec.equipment + '; check plumbness at 8 points after each course.',
         'Complete horizontal seams after two adjacent courses are aligned; balance welding around the circumference.',
       ],
     },
@@ -292,5 +292,5 @@ export function buildDocs(d) {
     { no: 'D-19', title: 'O&M manual, spare parts & as-built dossier outline', status: 'Issued' },
   ];
 
-  return { basis, itp, qc, methodology, deliverables, erectionMethod: erection };
+  return { basis, itp, qc, methodology, deliverables, erection: erectionRec };
 }

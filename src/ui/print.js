@@ -226,12 +226,12 @@ export function proposalHTML(d) {
     Array.from({ length: Math.max(p.inclusions.length, p.exclusions.length) }, (_, i) => [esc(p.inclusions[i] || ''), esc(p.exclusions[i] || '')]))}`;
 
   const method = `<h2>6. Construction method</h2>
-    <p><b>Shell erection:</b> ${esc(p.construction.method.name)} — ${esc(p.construction.method.when)}</p>
-    <ul>${p.construction.methodWhy.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+    <p><b>Shell erection:</b> ${esc(p.construction.recommendation.name)} — ${esc(p.construction.recommendation.when)}</p>
+    <ul>${p.construction.recommendation.why.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
     <p><b>Roof:</b> ${esc(p.construction.roof.name)} — ${esc(p.construction.roof.when)}</p>
     <ul>${p.construction.roofWhy.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
     ${ptbl(['Method', 'Applicability', 'Cost', 'Programme', 'Risk'],
-      p.construction.catalog.map((m) => [esc(m.name), esc(m.when), esc(m.cost), esc(m.schedule), esc(m.risk)]))}
+      p.construction.catalog.map((m) => [esc(m.name), esc(m.bestFor || m.when), esc(m.cost), esc(m.schedule), esc(m.risk)]))}
     <h3>Lifting plan</h3>${ptbl(['Parameter', 'Value'], [
       ['Heaviest lift', `${n1(p.construction.lifts.heaviest)} t`],
       ['Roof package', `${n1(p.construction.lifts.roofPackage)} t`],

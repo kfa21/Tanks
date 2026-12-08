@@ -2,7 +2,8 @@
 import { findFluid } from '../data/fluids.js';
 import { findTankType, findMaterial } from '../data/standards.js';
 import {
-  computeGeometry, buildShell, buildBottom, buildRoof, buildLoads, buildAnchor, buildChecks, r2,
+  computeGeometry, buildShell, buildBottom, buildRoof, buildLoads, buildAnchor, buildChecks,
+  recommendErection, r2,
 } from './core.js';
 import { buildCivil, buildBund, buildFire, buildCP, buildLeak, buildSeals, buildRates } from './systems.js';
 import { buildAppurtenances, buildQuantities, buildBoq, buildVenting, buildRoofSelection, buildBoughtOut } from './quantities.js';
@@ -21,6 +22,7 @@ export const SCALAR_KEYS = [
   'propSupplyShare', 'propAppurtShare', 'propEngShare', 'propMobShare', 'propUplift',
   'propFabKsa', 'propFabUae', 'propFabInd', 'propFrKsa', 'propFrUae', 'propFrInd',
   'propDuty', 'propAssembly', 'propThreshold', 'propScaleCap',
+  'erectionMethod',
 ];
 
 export function defaultInput() {
@@ -36,6 +38,7 @@ export function defaultInput() {
     propFabKsa: 0.92, propFabUae: 0.90, propFabInd: 0.72,
     propFrKsa: 4200, propFrUae: 5800, propFrInd: 9500,
     propDuty: 0.05, propAssembly: 0.06, propThreshold: 0.05, propScaleCap: 0.05,
+    erectionMethod: 'auto',
     rateFactor: 1, taxPct: 0.10, rtPct: 10, startDate: new Date().toISOString().slice(0, 10), rates: {},
   };
 }
@@ -88,6 +91,7 @@ export function normalizeInput(raw = {}) {
   inp.propAssembly = Math.min(0.5, Math.max(0, n(inp.propAssembly, 0.06)));
   inp.propThreshold = Math.min(0.5, Math.max(0, n(inp.propThreshold, 0.05)));
   inp.propScaleCap = Math.min(0.5, Math.max(0, n(inp.propScaleCap, 0.05)));
+  inp.erectionMethod = ['conventional', 'jacking'].includes(inp.erectionMethod) ? inp.erectionMethod : 'auto';
   inp.fluidId = fluid.id;
   inp.tankType = tt.id;
   inp.materialId = mat.id;
@@ -105,6 +109,7 @@ export function computeCore(raw) {
   const shell = buildShell(geo, inp, mat);
   const bottom = buildBottom(geo, inp, mat, shell);
   const roof = buildRoof(tt, geo, inp, mat, shell);
+  const erection = recommendErection(geo, inp);
   const loads = buildLoads(geo, inp, mat, shell, roof, bottom, fluid);
   const anchor = buildAnchor(geo, loads, shell, roof, bottom, inp);
   const civil = buildCivil(geo, inp, shell, roof, bottom, loads, anchor);
@@ -117,7 +122,7 @@ export function computeCore(raw) {
   const appurts = buildAppurtenances(geo, tt, inp, fluid, venting);
   const roofSel = buildRoofSelection(tt, fluid, roof, geo);
   const rates = buildRates(inp);
-  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, loads, anchor, civil, bund, fire, cp, leak, seals, appurts, venting, roofSel, rates };
+  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, erection, loads, anchor, civil, bund, fire, cp, leak, seals, appurts, venting, roofSel, rates };
   const quantities = buildQuantities(base);
   const weld = buildWelding(geo, tt, inp, shell, bottom, roof, mat);
   const boq = buildBoq({ ...base, quantities, weld, rates });

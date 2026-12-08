@@ -56,8 +56,10 @@ design report.
   scope (RT/UT/PT/MT/vacuum box).
 - **ITP** (27 activities with hold/witness points) and **QC / testing plan** (20 tests with acceptance
   criteria).
-- **Construction methodology / method statement** (12 sections) with erection method selected from
-  geometry.
+- **Construction methodology / method statement** (12 sections) with an explicit **erection-method
+  recommendation — plate-by-plate (bottom-to-top) or jacking (top-to-bottom)** — with the criteria, cost
+  and programme impact, a manual method override, and **construction video links for the selected tank
+  type and erection method** (external YouTube search; no video is hosted in the app).
 - **CPM programme**: 21 activities with durations derived from quantities, forward/backward pass, float,
   critical path, calendar dates, Gantt and resource peaks.
 - **Plate layouts**: shell (per course, staggered 1/3 joints), bottom, annular, roof — with plate

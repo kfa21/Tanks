@@ -370,3 +370,105 @@ export function buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, f
   if (fluid.ca >= 3) add('Corrosion allowance', 'aggressive service', `CA = ${inp.ca} mm + lining`, true, 'Verify with corrosion study / coupon monitoring.');
   return checks;
 }
+
+// Shell erection methods. This catalogue is the single source of truth for the
+// method names, applicability, cost and programme text: the proposal, the method
+// statement and the Methodology tab all read these rows through
+// recommendErection(), so the documents cannot drift apart.
+export const ERECTION_METHODS = [
+  {
+    id: 'prefab', name: 'Shop fabrication & transport (complete unit)',
+    bestFor: 'D below 3 m — the complete tank fits the road transport envelope',
+    cost: 'Lowest', schedule: '4–6 weeks',
+    risk: 'Road permit and site lifting; size limited by the transport envelope.',
+    when: 'The complete tank is built, tested and painted in the workshop and shipped as one unit.',
+    equipment: 'a mobile crane with spreader beam to lift the shop-built unit onto the foundation',
+  },
+  {
+    id: 'prefab-sections', name: 'Shop fabrication in sections, site assembly',
+    bestFor: 'D 3–8 m with H up to 10 m',
+    cost: 'Low', schedule: '6–9 weeks',
+    risk: 'Additional site welds; ovality control during assembly.',
+    when: 'The shell is rolled and trial-assembled in the shop and shipped as 2–4 sections.',
+    equipment: 'a mobile crane with spreader beam and temporary bracing between the shop-built sections',
+  },
+  {
+    id: 'conventional', name: 'Plate-by-plate (bottom-to-top) erection',
+    bestFor: 'D above 8 m, H up to about 20 m, H/D 1.3 or less, open site with crane access',
+    cost: 'Baseline', schedule: 'Baseline',
+    risk: 'Work at height and scaffolding; the crane is tied up for the whole shell; wind limits on plate lifts.',
+    when: 'Each course is erected on the one below with a mobile or crawler crane, and the roof is erected last.',
+    equipment: 'a crane with spreader beam, temporary braces and wind guys',
+  },
+  {
+    id: 'jacking', name: 'Jacking (top-to-bottom) erection',
+    bestFor: 'H above 20 m, or H/D above 1.3 with D below 18 m, or a congested site where cranes cannot reach',
+    cost: '+6–10%', schedule: '+1–2 weeks',
+    risk: 'Jacking system design, load monitoring and synchronisation; wind window for the lift; jacking brackets and guide rails.',
+    when: 'The roof and top courses are built at grade, jacked up, and each lower course is added underneath.',
+    equipment: 'hydraulic jacks with jacking brackets and guide rails',
+  },
+];
+
+// The recommendation is deliberately simple and traceable: transport envelope,
+// shell height, slenderness and diameter (crane reach at height). The engineer can
+// override it in the Methodology tab.
+export function recommendErection(geo, inp) {
+  const D = geo.D;
+  const H = geo.H;
+  const hd = r2(H / Math.max(D, 0.1), 2);
+
+  let recommended = 'conventional';
+  let why = [];
+  if (D < 3) {
+    recommended = 'prefab';
+    why = [
+      `Diameter ${D} m is inside the road transport envelope, so the complete tank can be shop-built.`,
+      'Shop testing and painting give the best quality control and the shortest site programme.',
+    ];
+  } else if (D <= 8 && H <= 10) {
+    recommended = 'prefab-sections';
+    why = [
+      `Diameter ${D} m and height ${H} m allow the shell to be shipped in 2-4 rolled sections.`,
+      'Fewer site welds than plate-by-plate erection, and no site rolling machine is needed.',
+    ];
+  } else if (H > 20) {
+    recommended = 'jacking';
+    why = [
+      `Height ${H} m: plate-by-plate erection puts every course above 20 m, with heavy scaffolding and a crane committed for the whole shell.`,
+      'Jacking builds the roof and top courses at grade, so most welding, NDT and coating is done at low level.',
+    ];
+  } else if (D < 18 && hd > 1.3) {
+    recommended = 'jacking';
+    why = [
+      `H/D ${hd} at ${D} m diameter: the shell is slender for its diameter, so plate-by-plate work at height is slow and wind-sensitive.`,
+      'Jacking keeps the work at grade and needs only a small crane or side-boom for plates.',
+    ];
+  } else {
+    recommended = 'conventional';
+    why = [
+      `Diameter ${D} m and height ${H} m (H/D ${hd}) suit plate-by-plate erection with a crane; the roof is light enough for the same crane.`,
+      'This is the lowest-cost, best-understood method in this size range on a site with crane access.',
+    ];
+  }
+
+  const override = inp.erectionMethod;
+  const chosen = override === 'conventional' || override === 'jacking' ? override : recommended;
+  const { id: methodId, ...fields } = ERECTION_METHODS.find((m) => m.id === chosen) || ERECTION_METHODS[0];
+  return {
+    ...fields,
+    recommended,
+    methodId,
+    jacking: chosen === 'jacking',
+    overridden: chosen !== recommended,
+    why: chosen === recommended ? why : [
+      `Manual selection: ${fields.name}.`,
+      ...why,
+      chosen === 'jacking'
+        ? 'Confirm jack load, jacking bracket design and the wind limit before mobilising.'
+        : 'Confirm crane capacity, working radius and wind limits before mobilising.',
+    ],
+    options: ERECTION_METHODS,
+    basis: 'Selection considers shell height, H/D, diameter (transport and crane reach) and site access; cost impact is relative to plate-by-plate erection.',
+  };
+}

@@ -1,32 +1,15 @@
 // Commercial proposal: scope, responsibility matrix, construction method,
 // fabrication-location study (BHD / Bahrain basis) and attachment register.
-import { r2 } from './core.js';
+import { r2, recommendErection, ERECTION_METHODS } from './core.js';
 import { COUNTRIES, BHD_TO_USD } from '../data/standards.js';
 
 const VALIDITY_DAYS = 90;
 const pctTxt = (v) => `${r2(v * 100, 1)}%`;
 
-const METHOD_CATALOG = [
-  {
-    id: 'prefab', name: 'Shop fabrication & transport (complete unit)',
-    when: 'D < 3 m — the tank is built, tested and painted in the workshop and shipped complete.',
-    cost: 'Lowest', schedule: '4–6 weeks', risk: 'Road permit and lifting at site; size limited by transport envelope.',
-  },
-  {
-    id: 'prefab-sections', name: 'Shop fabrication in sections, site assembly',
-    when: 'D 3–8 m with H ≤ 10 m — shell rolled and trial-assembled in the shop, shipped as 2–4 sections.',
-    cost: 'Low', schedule: '6–9 weeks', risk: 'Weld joints doubled at site; ovality control on assembly.',
-  },
-  {
-    id: 'conventional', name: 'Conventional bottom-to-top erection',
-    when: 'D > 8 m, H ≤ 20 m, open site with crane access — bottom, then courses one by one, roof last.',
-    cost: 'Baseline', schedule: 'Baseline', risk: 'Work at height, scaffolding, wind restrictions on plate lifts.',
-  },
-  {
-    id: 'jacking', name: 'Jacking (top-to-bottom) erection',
-    when: 'H > 20 m, or H/D > 1.3 with D < 18 m, or a congested site where cranes cannot reach.',
-    cost: '+6–10%', schedule: '+1–2 weeks', risk: 'Jacking system design and load monitoring; wind window for the lift.',
-  },
+// Roof erection methods. The shell erection rows live in the engine catalogue
+// (ERECTION_METHODS) and are appended here, so the proposal, the printed method
+// statement and the Methodology tab all quote one set of names and figures.
+const ROOF_METHODS = [
   {
     id: 'roof-after-shell', name: 'Roof erected after the shell',
     when: 'Fixed cone/dome roofs up to about 20 m diameter with crane access.',
@@ -61,13 +44,6 @@ const CRANE_CLASSES = [
   { max: 80, label: '220 t crawler crane', cost: 5200000 },
   { max: 1e9, label: '300 t crawler (or tandem lift)', cost: 7000000 },
 ];
-
-function pickMethod(D, H) {
-  if (D < 3) return 'prefab';
-  if (D <= 8 && H <= 10) return 'prefab-sections';
-  if (H > 20 || (D < 18 && H / D > 1.3)) return 'jacking';
-  return 'conventional';
-}
 
 function pickRoof(D, floating) {
   if (floating) return 'roof-inside';
@@ -242,16 +218,10 @@ export function buildProposal(ctx) {
   ];
 
   // ---------------------------------------------------------- construction
-  const methodId = pickMethod(D, H);
+  const erectionRec = ctx.erection || recommendErection(geo, inp);
   const roofId = pickRoof(D, floating);
-  const methodRow = METHOD_CATALOG.find((m) => m.id === methodId);
-  const roofRow = METHOD_CATALOG.find((m) => m.id === roofId);
-  const methodWhy = {
-    prefab: [`Diameter ${r2(D, 2)} m is below the 3 m transport envelope, so the complete unit can be shop-built and shipped.`, 'Shop testing and painting give the best quality control and the shortest site programme.'],
-    'prefab-sections': [`Diameter ${r2(D, 2)} m and height ${r2(H, 2)} m allow the shell to be rolled, trial-assembled and shipped in 2–4 sections.`, 'Fewer site welds than plate-by-plate erection, and no site rolling machine is needed.'],
-    conventional: [`Diameter ${r2(D, 2)} m and height ${r2(H, 2)} m suit plate-by-plate erection with a mobile crane; the roof is light enough for the same crane.`, 'This is the lowest-risk and best-understood method for tanks in this size range on an open site.'],
-    jacking: [`Height ${r2(H, 2)} m with H/D ${r2(H / D, 2)} makes conventional top-level work slow and crane-dependent; jacking keeps work at grade.`, 'The roof and top courses are built at grade and the tank is jacked course by course.'],
-  }[methodId] || [];
+  const roofRow = ROOF_METHODS.find((m) => m.id === roofId);
+  const catalog = [...ERECTION_METHODS, ...ROOF_METHODS];
   const roofWhy = {
     'roof-after-shell': ['Roof is assembled on the completed shell — no heavy lift and the crane is released early.'],
     'roof-ground-lift': [`At ${r2(D, 2)} m diameter the roof is safer and faster to assemble at grade and lift as one package.`, 'Requires a crane sized for the roof package (see lifting plan).'],
@@ -372,13 +342,11 @@ export function buildProposal(ctx) {
     exclusions,
     assumptions,
     construction: {
-      methodId,
-      method: methodRow,
-      methodWhy,
+      recommendation: erectionRec,
       roofId,
       roof: roofRow,
       roofWhy,
-      catalog: METHOD_CATALOG,
+      catalog,
       lifts,
     },
     sourcing: {

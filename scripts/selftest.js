@@ -37,7 +37,7 @@ for (const c of cases) {
   console.log(`anchors=${d.anchor.required ? d.anchor.n + 'x' + d.anchor.dia : 'none'}  uplift=${d.anchor.uplift} kN`);
   console.log(`plates: shell=${d.layouts.summary.shellPlates} bottom=${d.layouts.summary.bottomPlates} roof=${d.layouts.summary.roofPlates} heaviest=${d.layouts.summary.heaviestPlate} kg`);
   console.log(`governed by: ${d.shell.courses[0].governedBy}`);
-  console.log(`proposal: method=${d.proposal.construction.methodId} roof=${d.proposal.construction.roofId} sourcing=${d.proposal.sourcing.bestId}->${d.proposal.sourcing.recommendedId} (${d.proposal.sourcing.savingPct}%) attach=${d.proposal.attachments.length} turnkey=${Math.round(d.proposal.options[2].amount * d.boq.fx).toLocaleString()}`);
+  console.log(`proposal: method=${d.proposal.construction.recommendation.methodId} roof=${d.proposal.construction.roofId} sourcing=${d.proposal.sourcing.bestId}->${d.proposal.sourcing.recommendedId} (${d.proposal.sourcing.savingPct}%) attach=${d.proposal.attachments.length} turnkey=${Math.round(d.proposal.options[2].amount * d.boq.fx).toLocaleString()}`);
   if (bad.length) { console.log('  FAIL non-finite:', bad); failed++; }
   if (!monotonic) { console.log('  FAIL thickness not monotonic'); failed++; }
   if (!capOK) { console.log('  FAIL capacity mismatch'); failed++; }
@@ -123,6 +123,26 @@ console.log(`build-up: subtotal+uplift ${totalsOK ? 'OK' : 'FAIL'}  lines sum ${
 if (!totalsOK) { console.log('  FAIL build-up subtotal does not match option price'); failed++; }
 if (!lineSumOK) { console.log('  FAIL build-up lines do not sum to subtotal'); failed++; }
 if (!(supplyOnlyDropped && indiaFreightRaised && basisOK)) { console.log('  FAIL assumption knobs not applied'); failed++; }
+
+
+
+
+
+// Erection recommendation and override
+const tall = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 3000, tankType: 'fixed-cone', overrideD: 12, overrideH: 26 });
+console.log(`erection (D=${tall.geo.D} m, H=${tall.geo.H} m): ${tall.erection.methodId}${tall.erection.overridden ? ' (override)' : ''}`);
+if (tall.erection.methodId !== 'jacking') { console.log('  FAIL jacking not recommended for a tall tank'); failed++; }
+const tallMan = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 3000, tankType: 'fixed-cone', overrideD: 12, overrideH: 26, erectionMethod: 'conventional' });
+if (tallMan.erection.methodId !== 'conventional' || !tallMan.erection.overridden) { console.log('  FAIL erection override not honoured'); failed++; }
+if (tallMan.proposal.construction.recommendation.methodId !== 'conventional' || tallMan.docs.erection.methodId !== 'conventional') { console.log('  FAIL erection override not carried into proposal/method statement'); failed++; }
+for (const id of ['conventional', 'jacking']) {
+  const row = tallMan.erection.options.find((o) => o.id === id);
+  const cat = tallMan.proposal.construction.catalog.find((m) => m.id === id);
+  if (!row || !cat || JSON.stringify(cat) !== JSON.stringify(row)) { console.log(`  FAIL ${id} proposal catalogue row differs from the engine recommendation row`); failed++; }
+}
+if ('method' in tallMan.proposal.construction || 'methodWhy' in tallMan.proposal.construction) { console.log('  FAIL proposal keeps its own copy of method text'); failed++; }
+if (tallMan.proposal.construction.recommendation.name !== tallMan.docs.erection.name) { console.log('  FAIL proposal and method statement quote different erection methods'); failed++; }
+if (!tallMan.docs.methodology.find((s) => s.title.includes('erection')).bullets.some((b) => b.includes(tallMan.erection.equipment))) { console.log('  FAIL method statement does not use the catalogue equipment text'); failed++; }
 
 console.log(failed ? `\n${failed} FAILURES` : '\nALL ENGINE CHECKS PASSED');
 process.exit(failed ? 1 : 0);

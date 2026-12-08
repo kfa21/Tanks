@@ -157,8 +157,8 @@ function proposalTab(d) {
   const matrixRows = p.matrix.map((r) => [esc(r.activity), mx(r.A), mx(r.B), mx(r.C)]);
 
   const methodRows = c.catalog.map((m) => [
-    esc(m.name), `<span class="muted">${esc(m.when)}</span>`, esc(m.cost), esc(m.schedule), `<span class="muted">${esc(m.risk)}</span>`,
-    m.id === c.methodId ? badge(true, 'Selected') : m.id === c.roofId ? badge(true, 'Roof') : '',
+    esc(m.name), `<span class="muted">${esc(m.bestFor || m.when)}</span>`, esc(m.cost), esc(m.schedule), `<span class="muted">${esc(m.risk)}</span>`,
+    m.id === c.recommendation.methodId ? badge(true, 'Selected') : m.id === c.roofId ? badge(true, 'Roof') : '',
   ]);
 
   const srcRows = src.options.map((s) => [
@@ -252,9 +252,9 @@ function proposalTab(d) {
   ${card('Recommended construction method', `
     <div class="grid2">
       <div>
-        <h4 class="fig-title">${esc(c.method.name)}</h4>
-        ${ul(c.methodWhy)}
-        <p class="muted small">${esc(c.method.when)}</p>
+        <h4 class="fig-title">${esc(c.recommendation.name)}</h4>
+        ${ul(c.recommendation.why)}
+        <p class="muted small">${esc(c.recommendation.when)}</p>
       </div>
       <div>
         <h4 class="fig-title">Roof erection — ${esc(c.roof.name)}</h4>
@@ -697,8 +697,37 @@ function itpTab(d) {
 
 /* ------------------------------------------------------------------ method */
 function methodTab(d) {
+  const rec = d.erection || d.docs.erection;
+  const tt = d.tt;
+  const overrides = rec.options.filter((o) => o.id === 'conventional' || o.id === 'jacking');
+  const auto = rec.options.find((o) => o.id === rec.recommended) || rec.options[0];
+  const vq = encodeURIComponent(`${tt.name} storage tank construction`);
+  const vq2 = encodeURIComponent(rec.jacking ? 'storage tank jacking erection method API 650' : 'API 650 storage tank plate by plate shell erection');
   return `
-  ${viewHead('Construction methodology / method statement', `Erection by ${esc(d.docs.erectionMethod)}`)}
+  ${viewHead('Construction methodology / method statement', `Erection by ${esc(rec.name)}`)}
+  ${card('Erection method — recommendation', `
+    <p><strong>${esc(rec.name)}</strong> ${rec.overridden ? badge(false, 'manual override') : badge(true, 'recommended')}</p>
+    <p class="muted">${esc(rec.when)}</p>
+    ${ul(rec.why)}
+    ${tbl(['Method', 'Best for', 'Cost', 'Programme', 'Risk'], rec.options
+      .map((o) => [esc(o.name) + (o.id === rec.recommended ? ' ' + badge(true, 'Recommended') : ''), esc(o.bestFor), esc(o.cost), esc(o.schedule), `<span class="muted small">${esc(o.risk)}</span>`]), 'compact')}
+    <div class="two">
+      <label class="field"><span>Erection method</span><select data-field="erectionMethod">
+        <option value="auto" ${d.inp.erectionMethod === 'auto' ? 'selected' : ''}>Automatic — ${esc(auto.name)}</option>
+        ${overrides.map((o) => `<option value="${o.id}" ${d.inp.erectionMethod === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}
+      </select></label>
+      <label class="field"><span>Cost / programme impact</span><input type="text" value="${esc(rec.cost)} · ${esc(rec.schedule)}" disabled></label>
+    </div>
+    <p class="muted small">${esc(rec.basis)}</p>
+  `, 'auto-selected from D, H and H/D')}
+  ${card('Construction video', `
+    <p class="muted">Video walk-throughs for the selected tank configuration and erection method. The buttons open a YouTube search in your browser: the app does not bundle or host video files, so playback needs an internet connection and the links are external.</p>
+    <div class="view-actions">
+      <a class="btn" href="https://www.youtube.com/results?search_query=${vq}" target="_blank" rel="noopener noreferrer">${esc(tt.short)} construction videos</a>
+      <a class="btn" href="https://www.youtube.com/results?search_query=${vq2}" target="_blank" rel="noopener noreferrer">${esc(rec.name)} videos</a>
+    </div>
+    <p class="muted small">To show one specific approved clip inside the app instead, supply its URL and it can be embedded in this card.</p>
+  `, 'external YouTube search — no video hosted in the app')}
   <div class="method">
     ${d.docs.methodology.map((s) => `<section class="ms">
       <h3><span>${esc(s.no)}</span>${esc(s.title)}</h3>
