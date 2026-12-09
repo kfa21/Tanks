@@ -278,6 +278,34 @@ export function buildLeak(geo, inp, tt, bottom) {
   };
 }
 
+// Price both CP and leak scopes so the choice shows its impact on the tab.
+// Only the BOQ lines that change with the scope are priced: CP test stations,
+// leak sensors and monitoring wells. Anodes, rectifier, ATG and the high-high
+// switch are the same in both scopes. The extra sump and the groundbed
+// junction box have no separate BOQ line.
+export function buildScopePrices(geo, inp, tt, bottom, rates) {
+  const price = (cpScheme, leakScheme) => {
+    const cp = buildCP(geo, { ...inp, cpScheme }, tt, bottom);
+    const leak = buildLeak(geo, { ...inp, leakScheme }, tt, bottom);
+    const stations = cp.testPoints + (cp.scheme === 'full' ? 0 : cp.referenceElectrodes);
+    const cpCost = stations * rates.cpTestPoint;
+    const leakCost = leak.sensors * rates.leakSensor + leak.wells * rates.monitoringWell;
+    return {
+      stations, testPoints: cp.testPoints, referenceElectrodes: cp.referenceElectrodes,
+      sensors: leak.sensors, wells: leak.wells, sumps: leak.sumps,
+      cpCost: r2(cpCost, 0), leakCost: r2(leakCost, 0), total: r2(cpCost + leakCost, 0),
+    };
+  };
+  const simplified = price('simplified', 'simplified');
+  const full = price('full', 'full');
+  return {
+    simplified, full,
+    delta: r2(full.total - simplified.total, 0),
+    deltaPct: simplified.total > 0 ? r2(((full.total - simplified.total) / simplified.total) * 100, 1) : 0,
+    rates: { cpTestPoint: rates.cpTestPoint, leakSensor: rates.leakSensor, monitoringWell: rates.monitoringWell },
+  };
+}
+
 export function buildSeals(geo, inp, tt, roof) {
   const circumference = Math.PI * geo.D;
   const floating = !tt.fixed || roof.type.startsWith('internal-floating');

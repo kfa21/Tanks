@@ -246,5 +246,18 @@ if (!fullOK) { console.log('  FAIL full CP/leak scope does not add stations, wel
 if (!mixedOK) { console.log('  FAIL CP and leak scopes are not independent'); failed++; }
 if (normalizeInput({ cpScheme: 'other' }).cpScheme !== 'simplified') { console.log('  FAIL unknown CP scope is not rejected'); failed++; }
 
+// The scope card must price the same lines the BOQ prices.
+const bq = (d, code) => d.boq.items.find((i) => i.code === code).amount;
+const sc = sysS.scopeCost;
+const lineTotal = (d) => bq(d, 'F-03') + bq(d, 'G-01') + bq(d, 'G-02');
+const scopePriceOK = Math.abs(sc.simplified.total - lineTotal(sysS)) < 2
+  && sc.simplified.total < sc.full.total
+  && Math.abs(sc.delta - (sc.full.total - sc.simplified.total)) < 2
+  && Math.abs(sc.packageDelta - sc.delta) > 1
+  && Math.abs((sysF.boq.total - sysS.boq.total) - sc.packageDelta) < 2;
+console.log(`scope cost: simplified ${sc.simplified.total} -> full ${sc.full.total}, delta ${sc.delta} (${sc.deltaPct}%) direct, ${sc.packageDelta} on the package price`);
+console.log(`scope cost: package moves ${sysF.boq.total - sysS.boq.total} between the two designs`);
+if (!scopePriceOK) { console.log('  FAIL scope cost does not match the BOQ or the package price'); failed++; }
+
 console.log(failed ? `\n${failed} FAILURES` : '\nALL ENGINE CHECKS PASSED');
 process.exit(failed ? 1 : 0);

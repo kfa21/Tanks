@@ -5,7 +5,7 @@ import {
   computeGeometry, buildShell, buildBottom, buildRoof, buildLoads, buildAnchor, buildChecks,
   recommendErection, r2,
 } from './core.js';
-import { buildCivil, buildBund, buildFire, buildCP, buildLeak, buildSeals, buildRates } from './systems.js';
+import { buildCivil, buildBund, buildFire, buildCP, buildLeak, buildSeals, buildRates, buildScopePrices } from './systems.js';
 import { buildAppurtenances, buildQuantities, buildBoq, buildVenting, buildRoofSelection, buildBoughtOut } from './quantities.js';
 import { buildWelding } from './welding.js';
 import { buildSchedule } from './schedule.js';
@@ -148,10 +148,16 @@ export function computeCore(raw) {
   const appurts = buildAppurtenances(geo, tt, inp, fluid, venting);
   const roofSel = buildRoofSelection(tt, fluid, roof, geo);
   const rates = buildRates(inp);
-  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, erection, loads, anchor, civil, bund, fire, cp, leak, seals, appurts, venting, roofSel, rates };
+  const scopeCost = buildScopePrices(geo, inp, tt, bottom, rates);
+  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, erection, loads, anchor, civil, bund, fire, cp, leak, seals, appurts, venting, roofSel, rates, scopeCost };
   const quantities = buildQuantities(base);
   const weld = buildWelding(geo, tt, inp, shell, bottom, roof, mat);
   const boq = buildBoq({ ...base, quantities, weld, rates });
+  // The package price adds 5% contingency and the VAT rate to the direct lines,
+  // so the scope choice moves the price by the same factors.
+  const contFactor = 1 + boq.contingency / Math.max(boq.subtotal, 1);
+  scopeCost.packageDelta = r2(scopeCost.delta * contFactor * (1 + boq.taxPct), 0);
+  scopeCost.packageTotal = { simplified: r2(scopeCost.simplified.total * contFactor * (1 + boq.taxPct), 0), full: r2(scopeCost.full.total * contFactor * (1 + boq.taxPct), 0) };
   const boughtOut = buildBoughtOut({ ...base, quantities, weld, boq });
   const checks = buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, fluid, roofSel);
 

@@ -801,6 +801,40 @@ function civilTab(d) {
 }
 
 /* ------------------------------------------------------------------- systems */
+// Price impact of the simplified and the full CP / leak scope.
+function scopeCostCard(d) {
+  const sc = d.scopeCost;
+  if (!sc) return '';
+  const M = (v) => fmtMoney(v, d.boq);
+  const row = (name, s) => [
+    name,
+    `${s.stations} × ${M(sc.rates.cpTestPoint)}`,
+    `${s.sensors} × ${M(sc.rates.leakSensor)}`,
+    `${s.wells} × ${M(sc.rates.monitoringWell)}`,
+    `<strong>${M(s.total)}</strong>`,
+  ];
+  const sign = sc.delta > 0 ? '+' : sc.delta < 0 ? '−' : '';
+  const pctSign = sc.deltaPct > 0 ? '+' : sc.deltaPct < 0 ? '−' : '';
+  const rows = [
+    row('Simplified', sc.simplified),
+    row('Full', sc.full),
+    ['Difference in systems cost', '', '', '',
+      `<strong>${sign}${M(Math.abs(sc.delta))} (${pctSign}${Math.abs(sc.deltaPct)}%)</strong>`],
+    ['Difference in package price <span class="muted small">(direct cost + contingency + VAT)</span>', '', '', '',
+      `<strong>${sc.packageDelta > 0 ? '+' : sc.packageDelta < 0 ? '−' : ''}${M(Math.abs(sc.packageDelta))}</strong>`],
+  ];
+  const current = d.cp.scheme === 'full' && d.leak.scheme === 'full'
+    ? 'full CP and full leak'
+    : d.cp.scheme === 'simplified' && d.leak.scheme === 'simplified'
+      ? 'simplified CP and simplified leak'
+      : `${d.cp.schemeName.toLowerCase()} and ${d.leak.schemeName.toLowerCase()}`;
+  return card('Cost of the two scopes', tbl(
+    ['Scope', 'CP test stations', 'Leak sensors', 'Wells', 'Systems cost'],
+    rows, 'compact num',
+  ) + `<p class="muted small">Prices are the BOQ rates for the lines that change with the scope. The anodes, rectifier, ATG and high-high switch are the same in both scopes. The extra sump and the groundbed junction box are drawn and listed in the design but have no separate BOQ line. The package price in the BOQ already includes the selected scope: <strong>${esc(current)}</strong>.</p>`,
+    `+${M(sc.delta)} direct · +${M(sc.packageDelta)} on the package price`);
+}
+
 function systemsTab(d) {
   const { fire, cp, leak, seals } = d;
   return `
@@ -866,6 +900,7 @@ function systemsTab(d) {
       ['Sensitivity', esc(leak.sensitivity)]],
     'num',
   ) + ul(leak.notes), leak.schemeName)}
+  ${scopeCostCard(d)}
   ${card('Maintenance & access', `
     <p class="muted small">${esc(cp.access)}</p>
     <p class="muted small">${esc(leak.access)}</p>
