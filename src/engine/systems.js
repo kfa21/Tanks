@@ -176,19 +176,27 @@ export function buildCP(geo, inp, tt, bottom) {
   const groundbedR = r2(3.5 / Math.max(Math.max(internalAnodes, externalAnodes), 1), 2);
   const rectifierV = r2(2 + 8 + rectifierA * groundbedR, 0);
   const anodeLife = 20;
-  const testPoints = Math.max(3, Math.ceil((Math.PI * D) / 40));
+  // One test box per quadrant, never more than four. Fewer boxes mean fewer
+  // wires to trace and a short maintenance round.
+  const testPoints = Math.min(4, Math.max(2, Math.ceil((Math.PI * D) / 60)));
   const coatedExternal = true;
   return {
     productArea: r2(productArea, 0), externalArea: r2(externalArea, 0),
     internalCD, externalCD, iInt: r2(iInt, 2), iExt: r2(iExt, 2),
     internalAnodes, externalAnodes, anodeOutput, rectifierA, rectifierV, groundbedR,
     anodeLife, testPoints, coatedExternal,
-    referenceElectrodes: internalAnodes > 4 ? 2 : 1,
+    referenceElectrodes: 1,
+    access: 'One CP panel at grade beside the stairway, one test box per quadrant on the ringwall, and one anode junction box at the shell manhole. All checks are done from grade.',
+    maintenance: [
+      { system: 'CP', item: 'Rectifier output (V, A) and alarm', interval: 'Monthly', access: 'CP panel at grade, by the stairway' },
+      { system: 'CP', item: 'Structure-to-soil potential', interval: '6 months', access: 'Test boxes on the ringwall, one per quadrant' },
+      { system: 'CP', item: 'Anode continuity and current split', interval: 'Annual', access: 'Junction box at the shell manhole' },
+      { system: 'CP', item: 'Full potential survey and current review', interval: '5 years', access: 'All test boxes, no tank entry' },
+    ],
     notes: [
-      `Internal CP on wetted bottom: ${r2(iInt, 2)} A at ${internalCD} mA/m2 -> ${internalAnodes} MMO/Ti anodes on ${Math.max(1, Math.ceil(internalAnodes / 4))} string(s).`,
-      `External soil side: ${r2(iExt, 2)} A at ${externalCD} mA/m2 with ${coatedExternal ? 'coated bottom' : 'bare bottom'} -> ${externalAnodes} anodes.`,
-      `Transformer-rectifier ${rectifierA} A / ${rectifierV} V, groundbed resistance ${groundbedR} ohm, ${anodeLife}-year anode design life.`,
-      `${testPoints} test points on the ringwall, ${internalAnodes > 4 ? 2 : 1} permanent Cu/CuSO4 reference electrode(s), 100 mV polarisation criterion.`,
+      `One circuit only: a ${rectifierA} A / ${rectifierV} V transformer-rectifier feeds ${internalAnodes} internal and ${externalAnodes} external anodes (${r2(iInt, 2)} A internal, ${r2(iExt, 2)} A external).`,
+      `${testPoints} test boxes at grade (one per quadrant) and one permanent Cu/CuSO4 reference electrode. The 100 mV polarisation criterion is read from the panel.`,
+      `Anode design life ${anodeLife} years. No underwater or confined-space work is needed to check the system.`,
     ],
   };
 }
@@ -197,20 +205,29 @@ export function buildLeak(geo, inp, tt, bottom) {
   const D = geo.D;
   const mode = inp.leakSystem || 'double-bottom';
   const interstitialArea = (Math.PI * D * D) / 4;
-  const sensors = mode === 'double-bottom' ? Math.max(2, Math.ceil(D / 15)) : 2;
-  const wells = 3;
+  // One method, one sump and two wells keep the operator's round short.
+  const sensors = mode === 'double-bottom' ? Math.max(2, Math.ceil(D / 25)) : 1;
+  const wells = 2;
   const wellDepth = 6;
   return {
     mode, interstitialArea: r2(interstitialArea, 0), sensors, wells, wellDepth,
     atg: 1, overfillSwitch: 1, sumps: 1,
     sensitivity: mode === 'double-bottom' ? '0.4 L/h detectable (interstitial monitoring)' : '1.0 L/h inventory reconciliation',
+    access: 'One collection sump at the shell manhole, two monitoring wells at 180° with locking caps at grade, and one gauge head on the roof. Routine checks need no tank entry.',
+    maintenance: [
+      { system: 'Leak', item: 'ATG reading against manual gauge', interval: 'Monthly', access: 'Gauge head at the roof or stairway' },
+      { system: 'Leak', item: 'High-high switch trip test', interval: '6 months', access: 'Switch at the gauge hatch' },
+      { system: 'Leak', item: 'Interstitial sump sensor test', interval: '3 months', access: 'One sump at the shell manhole' },
+      { system: 'Leak', item: 'Monitoring well sample', interval: '6 months', access: 'Two wells at 180°, caps at grade' },
+      { system: 'Leak', item: 'Inventory reconciliation and precision test', interval: 'Monthly / annual', access: 'Control room records' },
+    ],
     notes: [
       mode === 'double-bottom'
-        ? `Double bottom with ${r2(interstitialArea, 0)} m2 interstitial space, ${sensors} hydrocarbon/water sensors in collection sumps, sloped to low points.`
-        : 'Single bottom with release detection by inventory reconciliation, sump monitoring and groundwater observation.',
-      `${wells} monitoring wells at 120 deg around the ringwall, ${wellDepth} m deep, with bentonite seal and locking caps.`,
-      'ATG servo/radar gauge + independent high-high level switch (API 2350) + water interface probe.',
-      'Monthly inventory reconciliation (API 653 / API MPMS Ch. 3.1B) and annual precision test of the leak detection system.',
+        ? `One method: interstitial monitoring of the ${r2(interstitialArea, 0)} m2 double bottom, with ${sensors} sensors in one collection sump.`
+        : 'One method: inventory reconciliation plus sump monitoring. No sensors inside the tank.',
+      `${wells} monitoring wells at 180°, ${wellDepth} m deep, with bentonite seal and locking caps at grade.`,
+      'ATG gauge, one independent high-high switch (API 2350) and a water interface probe share the same gauge hatch.',
+      'Monthly reconciliation and one annual precision test; no routine work inside the tank.',
     ],
   };
 }
