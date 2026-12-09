@@ -438,8 +438,16 @@ export function buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, f
       'sketch plates at the shell junction (no annular ring)', !bottom.annularRec.recommended,
       bottom.annularRec.recommended ? bottom.annularRec.reasons[0] : 'Small-diameter, thin-shell tank: sketch plates are acceptable, but confirm with the client specification.');
   }
-  add('Roof plate thickness', '>= 4.8 mm + CA', `${roof.deckT} mm`, roof.deckT >= 4.8 + Number(inp.ca) - 1e-9,
-    'API 650 5.10.5 (supported roofs) / Appendix G (dome).');
+  if (roof.type === 'fixed') {
+    add('Roof plate thickness', '>= 4.8 mm + CA', `${roof.deckT} mm`, roof.deckT >= 4.8 + Number(inp.ca) - 1e-9,
+      'API 650 5.10.5 (supported roofs) / Appendix G (dome).');
+  } else {
+    // App. C.3.3.2 sets the deck plate minimum as a nominal thickness, and C.3.1.2
+    // leaves any corrosion allowance on the deck to purchaser agreement, so CA is
+    // not added to the 4.8 mm nominal minimum here.
+    add('Roof deck plate thickness', '>= 4.8 mm nominal (App. C.3.3.2)', `${roof.deckT} mm`, roof.deckT >= 4.8 - 1e-9,
+      'Floating-roof deck corrosion allowance applies only when the purchaser specifies it (API 650 C.3.1.2).');
+  }
   const manualCourses = shell.courses.filter((c) => c.manual);
   if (manualCourses.length) {
     const below = manualCourses.filter((c) => !c.manualOK).map((c) => c.no);
