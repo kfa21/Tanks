@@ -176,26 +176,48 @@ export function buildCP(geo, inp, tt, bottom) {
   const groundbedR = r2(3.5 / Math.max(Math.max(internalAnodes, externalAnodes), 1), 2);
   const rectifierV = r2(2 + 8 + rectifierA * groundbedR, 0);
   const anodeLife = 20;
-  // One test box per quadrant, never more than four. Fewer boxes mean fewer
-  // wires to trace and a short maintenance round.
-  const testPoints = Math.min(4, Math.max(2, Math.ceil((Math.PI * D) / 60)));
+  const full = String(inp.cpScheme || 'simplified') === 'full';
+  // Simplified: one test box per quadrant, never more than four, and one shared
+  // reference electrode. Full: a test station with its own permanent reference
+  // every 15 m of circumference, so the whole shell and bottom can be surveyed
+  // without moving an electrode.
+  const testPoints = full
+    ? Math.max(4, Math.ceil((Math.PI * D) / 15))
+    : Math.min(4, Math.max(2, Math.ceil((Math.PI * D) / 60)));
+  const referenceElectrodes = full ? testPoints : 1;
   const coatedExternal = true;
   return {
     productArea: r2(productArea, 0), externalArea: r2(externalArea, 0),
     internalCD, externalCD, iInt: r2(iInt, 2), iExt: r2(iExt, 2),
     internalAnodes, externalAnodes, anodeOutput, rectifierA, rectifierV, groundbedR,
-    anodeLife, testPoints, coatedExternal,
-    referenceElectrodes: 1,
-    access: 'One CP panel at grade beside the stairway, one test box per quadrant on the ringwall, and one anode junction box at the shell manhole. All checks are done from grade.',
-    maintenance: [
-      { system: 'CP', item: 'Rectifier output (V, A) and alarm', interval: 'Monthly', access: 'CP panel at grade, by the stairway' },
-      { system: 'CP', item: 'Structure-to-soil potential', interval: '6 months', access: 'Test boxes on the ringwall, one per quadrant' },
-      { system: 'CP', item: 'Anode continuity and current split', interval: 'Annual', access: 'Junction box at the shell manhole' },
-      { system: 'CP', item: 'Full potential survey and current review', interval: '5 years', access: 'All test boxes, no tank entry' },
-    ],
+    anodeLife, testPoints, coatedExternal, scheme: full ? 'full' : 'simplified',
+    schemeName: full ? 'Full survey scheme' : 'Simplified scheme',
+    referenceElectrodes,
+    access: full
+      ? `One CP panel at grade beside the stairway, ${testPoints} test stations on the ringwall with permanent reference electrodes, a groundbed junction box with a shunt, and an anode junction box at the shell manhole. Every test is done from grade.`
+      : 'One CP panel at grade beside the stairway, one test box per quadrant on the ringwall, and one anode junction box at the shell manhole. All checks are done from grade.',
+    maintenance: full
+      ? [
+        { system: 'CP', item: 'Rectifier output (V, A) and alarm', interval: 'Monthly', access: 'CP panel at grade, by the stairway' },
+        { system: 'CP', item: 'Structure-to-soil potential at every test station', interval: 'Quarterly', access: 'All test stations on the ringwall, from grade' },
+        { system: 'CP', item: 'Groundbed resistance, shunt reading and current split', interval: '6 months', access: 'Groundbed junction box at the bund' },
+        { system: 'CP', item: 'Cable, bond and earthing shunt continuity', interval: 'Annual', access: 'All test stations, no tank entry' },
+        { system: 'CP', item: 'Full potential survey, close-interval, and current review', interval: '5 years', access: 'All test stations, no tank entry' },
+      ]
+      : [
+        { system: 'CP', item: 'Rectifier output (V, A) and alarm', interval: 'Monthly', access: 'CP panel at grade, by the stairway' },
+        { system: 'CP', item: 'Structure-to-soil potential', interval: '6 months', access: 'Test boxes on the ringwall, one per quadrant' },
+        { system: 'CP', item: 'Anode continuity and current split', interval: 'Annual', access: 'Junction box at the shell manhole' },
+        { system: 'CP', item: 'Full potential survey and current review', interval: '5 years', access: 'All test boxes, no tank entry' },
+      ],
     notes: [
       `One circuit only: a ${rectifierA} A / ${rectifierV} V transformer-rectifier feeds ${internalAnodes} internal and ${externalAnodes} external anodes (${r2(iInt, 2)} A internal, ${r2(iExt, 2)} A external).`,
-      `${testPoints} test boxes at grade (one per quadrant) and one permanent Cu/CuSO4 reference electrode. The 100 mV polarisation criterion is read from the panel.`,
+      full
+        ? `${testPoints} test stations at grade, each with its own permanent Cu/CuSO4 reference electrode, plus a groundbed junction box and shunt. The full potential survey covers the whole circumference without moving an electrode.`
+        : `${testPoints} test boxes at grade (one per quadrant) and one permanent Cu/CuSO4 reference electrode. The 100 mV polarisation criterion is read from the panel.`,
+      full
+        ? 'The full scheme costs more and adds survey work; it gives a complete record of shell and bottom potential for a warranty or a corrosive site.'
+        : 'The simplified scheme keeps the maintenance round short and needs no moving electrode during the quarterly checks.',
       `Anode design life ${anodeLife} years. No underwater or confined-space work is needed to check the system.`,
     ],
   };
@@ -205,29 +227,53 @@ export function buildLeak(geo, inp, tt, bottom) {
   const D = geo.D;
   const mode = inp.leakSystem || 'double-bottom';
   const interstitialArea = (Math.PI * D * D) / 4;
-  // One method, one sump and two wells keep the operator's round short.
-  const sensors = mode === 'double-bottom' ? Math.max(2, Math.ceil(D / 25)) : 1;
-  const wells = 2;
+  const full = String(inp.leakScheme || 'simplified') === 'full';
+  // Simplified: one sump, two wells at 180° and sensors at 25 m spacing.
+  // Full: two sumps, four wells at 90° and sensors at 10 m spacing, so a leak
+  // shows up in the nearest quadrant without a walk round the whole tank.
+  const sensors = mode === 'double-bottom'
+    ? (full ? Math.max(4, Math.ceil(D / 10)) : Math.max(2, Math.ceil(D / 25)))
+    : (full ? 2 : 1);
+  const wells = full ? 4 : 2;
+  const sumps = full ? 2 : 1;
   const wellDepth = 6;
+  const wellLayout = full ? '90°' : '180°';
   return {
-    mode, interstitialArea: r2(interstitialArea, 0), sensors, wells, wellDepth,
-    atg: 1, overfillSwitch: 1, sumps: 1,
+    mode, interstitialArea: r2(interstitialArea, 0), sensors, wells, wellDepth, sumps,
+    scheme: full ? 'full' : 'simplified',
+    schemeName: full ? 'Full coverage scheme' : 'Simplified scheme',
+    atg: 1, overfillSwitch: 1,
     sensitivity: mode === 'double-bottom' ? '0.4 L/h detectable (interstitial monitoring)' : '1.0 L/h inventory reconciliation',
-    access: 'One collection sump at the shell manhole, two monitoring wells at 180° with locking caps at grade, and one gauge head on the roof. Routine checks need no tank entry.',
-    maintenance: [
-      { system: 'Leak', item: 'ATG reading against manual gauge', interval: 'Monthly', access: 'Gauge head at the roof or stairway' },
-      { system: 'Leak', item: 'High-high switch trip test', interval: '6 months', access: 'Switch at the gauge hatch' },
-      { system: 'Leak', item: 'Interstitial sump sensor test', interval: '3 months', access: 'One sump at the shell manhole' },
-      { system: 'Leak', item: 'Monitoring well sample', interval: '6 months', access: 'Two wells at 180°, caps at grade' },
-      { system: 'Leak', item: 'Inventory reconciliation and precision test', interval: 'Monthly / annual', access: 'Control room records' },
-    ],
+    access: full
+      ? `Two collection sumps at opposite shell manholes, four monitoring wells at 90° with locking caps at grade, and one gauge head on the roof. Routine checks need no tank entry.`
+      : 'One collection sump at the shell manhole, two monitoring wells at 180° with locking caps at grade, and one gauge head on the roof. Routine checks need no tank entry.',
+    maintenance: full
+      ? [
+        { system: 'Leak', item: 'ATG reading against manual gauge', interval: 'Monthly', access: 'Gauge head at the roof or stairway' },
+        { system: 'Leak', item: 'High-high switch trip test', interval: '6 months', access: 'Switch at the gauge hatch' },
+        { system: 'Leak', item: 'Interstitial sensor test in both sumps', interval: '3 months', access: 'Two sumps at opposite manholes' },
+        { system: 'Leak', item: 'Monitoring well sample and water level', interval: 'Quarterly', access: 'Four wells at 90°, caps at grade' },
+        { system: 'Leak', item: 'Well purge and bailer check', interval: 'Annual', access: 'Four wells at 90°, caps at grade' },
+        { system: 'Leak', item: 'Inventory reconciliation and precision test', interval: 'Monthly / annual', access: 'Control room records' },
+      ]
+      : [
+        { system: 'Leak', item: 'ATG reading against manual gauge', interval: 'Monthly', access: 'Gauge head at the roof or stairway' },
+        { system: 'Leak', item: 'High-high switch trip test', interval: '6 months', access: 'Switch at the gauge hatch' },
+        { system: 'Leak', item: 'Interstitial sump sensor test', interval: '3 months', access: 'One sump at the shell manhole' },
+        { system: 'Leak', item: 'Monitoring well sample', interval: '6 months', access: 'Two wells at 180°, caps at grade' },
+        { system: 'Leak', item: 'Inventory reconciliation and precision test', interval: 'Monthly / annual', access: 'Control room records' },
+      ],
     notes: [
       mode === 'double-bottom'
-        ? `One method: interstitial monitoring of the ${r2(interstitialArea, 0)} m2 double bottom, with ${sensors} sensors in one collection sump.`
-        : 'One method: inventory reconciliation plus sump monitoring. No sensors inside the tank.',
-      `${wells} monitoring wells at 180°, ${wellDepth} m deep, with bentonite seal and locking caps at grade.`,
+        ? `${full ? 'Full coverage' : 'Simplified'} method: interstitial monitoring of the ${r2(interstitialArea, 0)} m2 double bottom, with ${sensors} sensors in ${sumps} collection sump${sumps > 1 ? 's' : ''}.`
+        : `${full ? 'Full coverage' : 'Simplified'} method: inventory reconciliation plus sump monitoring. No sensors inside the tank.`,
+      full
+        ? `${wells} monitoring wells at ${wellLayout}, ${wellDepth} m deep, with bentonite seal and locking caps at grade. Each quadrant has its own well, so a sample pinpoints the leaking quadrant.`
+        : `${wells} monitoring wells at ${wellLayout}, ${wellDepth} m deep, with bentonite seal and locking caps at grade.`,
       'ATG gauge, one independent high-high switch (API 2350) and a water interface probe share the same gauge hatch.',
-      'Monthly reconciliation and one annual precision test; no routine work inside the tank.',
+      full
+        ? 'The full scheme adds two sumps, two wells and more sensors; the monthly round is longer, but a leak is located faster and the well record is denser.'
+        : 'Monthly reconciliation and one annual precision test; no routine work inside the tank.',
     ],
   };
 }

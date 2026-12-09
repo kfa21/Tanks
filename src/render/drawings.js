@@ -761,7 +761,7 @@ export function cpSVG(d) {
 
   const body = `
   <text x="40" y="46" class="dwgtitle">CATHODIC PROTECTION &amp; LEAK DETECTION - SCHEMATIC</text>
-  <text x="40" y="66" class="dwgsub">${cp.internalAnodes} internal + ${cp.externalAnodes} external anodes  |  rectifier ${cp.rectifierA} A / ${cp.rectifierV} V  |  ${leak.sensors} leak sensors</text>
+  <text x="40" y="66" class="dwgsub">${cp.internalAnodes} internal + ${cp.externalAnodes} external anodes  |  rectifier ${cp.rectifierA} A / ${cp.rectifierV} V  |  ${leak.sensors} leak sensors  |  CP ${cp.scheme} / leak ${leak.scheme}</text>
 
   <rect x="${cx - half}" y="${yb - H}" width="${half * 2}" height="${H}" fill="#f1f5f9" stroke="#0f172a" stroke-width="2"/>
   <line x1="${cx - half}" y1="${yb}" x2="${cx + half}" y2="${yb}" stroke="#0f172a" stroke-width="4"/>

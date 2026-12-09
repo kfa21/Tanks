@@ -155,7 +155,10 @@ as JSON/CSV. Nothing is sent anywhere.
 3. Review **Design** (compliance checks), **Shell design** (course-by-course calculation, manual course
    schedule, per-course thickness), **Roof & bottom** (plate thickness overrides, annular ring on/off and
    its recommendation), **Plate layouts**, **Drawings** and the **3D model**.
-4. Review **Fire / CP / leak**, **Weld plan**, **ITP & QC**, **Methodology** and **Schedule**.
+4. Review **Fire / CP / leak**, **Weld plan**, **ITP & QC**, **Methodology** and **Schedule**. In **Fire / CP / leak**,
+   choose the **Simplified** or **Full** scope for cathodic protection and for leak detection. Simplified is the
+   default and keeps the maintenance round short. Full adds test stations with reference electrodes, more
+   sensors, two sumps, four wells and more maintenance rows, and the BOQ and printed proposal follow the choice.
 5. **Payment plan** sets the seven payment milestones and the retention hold. It shows what the client
    pays before dispatch and how much of the material cost that covers. Edit the retention % to see the
    hold and the net contract. The same plan prints in the proposal.

@@ -331,7 +331,9 @@ export function buildBoq(ctx) {
   // F - CP
   add('F-01', 'Cathodic protection', 'MMO / Ti anode with cable & canister', 'each', cp.internalAnodes + cp.externalAnodes, rates.cpAnode);
   add('F-02', 'Cathodic protection', 'Transformer-rectifier with control panel', 'each', 1, rates.cpRectifier);
-  add('F-03', 'Cathodic protection', 'Test point / reference electrode station', 'each', cp.testPoints + cp.referenceElectrodes, rates.cpTestPoint);
+  // In the full scheme each test station carries its own reference electrode,
+  // so the station count already includes it.
+  add('F-03', 'Cathodic protection', 'Test point / reference electrode station', 'each', cp.testPoints + (cp.scheme === 'full' ? 0 : cp.referenceElectrodes), rates.cpTestPoint);
 
   // G - leak detection
   add('G-01', 'Leak detection', 'Interstitial / sump hydrocarbon sensor with controller', 'each', leak.sensors, rates.leakSensor);

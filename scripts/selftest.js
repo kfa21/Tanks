@@ -222,5 +222,29 @@ if (!(au.manhoursAfter < au.baselineMH) || !(au.daysSaved > 0) || !(au.cost > 0)
 if (auOff.adopted.length !== 0 || auOff.cost !== 0 || auOff.daysSaved !== 0) { console.log('  FAIL explicit empty automation set not honoured'); failed++; }
 if (!au.measures.every((m) => m.selected === false || m.applies)) { console.log('  FAIL a non-applicable measure is selected'); failed++; }
 
+// CP and leak detection are a choice: simplified (default) or full scope.
+const sysS = computeDesign({ ...defaultInput(), cpScheme: 'simplified', leakScheme: 'simplified' });
+const sysF = computeDesign({ ...defaultInput(), cpScheme: 'full', leakScheme: 'full' });
+const cpsQty = (d) => d.boq.items.find((i) => i.code === 'F-03').qty;
+const leakQty = (d) => d.boq.items.find((i) => i.code === 'G-02').qty;
+console.log(`\nsystem scope: simplified ${sysS.cp.testPoints} test points / ${sysS.leak.sumps} sump / ${sysS.leak.wells} wells / ${sysS.leak.sensors} sensors`);
+console.log(`system scope: full       ${sysF.cp.testPoints} test points / ${sysF.leak.sumps} sumps / ${sysF.leak.wells} wells / ${sysF.leak.sensors} sensors`);
+console.log(`system scope: BOQ test stations ${cpsQty(sysS)} -> ${cpsQty(sysF)}, wells ${leakQty(sysS)} -> ${leakQty(sysF)}, maintenance rows ${sysS.cp.maintenance.length + sysS.leak.maintenance.length} -> ${sysF.cp.maintenance.length + sysF.leak.maintenance.length}`);
+const simpOK = sysS.cp.scheme === 'simplified' && sysS.leak.scheme === 'simplified'
+  && sysS.cp.testPoints <= 4 && sysS.cp.referenceElectrodes === 1
+  && sysS.leak.wells === 2 && sysS.leak.sumps === 1;
+const fullOK = sysF.cp.scheme === 'full' && sysF.leak.scheme === 'full'
+  && sysF.cp.testPoints > sysS.cp.testPoints && sysF.cp.referenceElectrodes === sysF.cp.testPoints
+  && sysF.leak.wells === 4 && sysF.leak.sumps === 2 && sysF.leak.sensors > sysS.leak.sensors
+  && cpsQty(sysF) > cpsQty(sysS) && leakQty(sysF) > leakQty(sysS)
+  && sysF.cp.maintenance.length > sysS.cp.maintenance.length
+  && sysF.boq.total > sysS.boq.total;
+const mixed = computeDesign({ ...defaultInput(), cpScheme: 'full', leakScheme: 'simplified' });
+const mixedOK = mixed.cp.scheme === 'full' && mixed.leak.scheme === 'simplified';
+if (!simpOK) { console.log('  FAIL simplified CP/leak scope is not the small scheme'); failed++; }
+if (!fullOK) { console.log('  FAIL full CP/leak scope does not add stations, wells, sensors and cost'); failed++; }
+if (!mixedOK) { console.log('  FAIL CP and leak scopes are not independent'); failed++; }
+if (normalizeInput({ cpScheme: 'other' }).cpScheme !== 'simplified') { console.log('  FAIL unknown CP scope is not rejected'); failed++; }
+
 console.log(failed ? `\n${failed} FAILURES` : '\nALL ENGINE CHECKS PASSED');
 process.exit(failed ? 1 : 0);

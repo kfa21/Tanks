@@ -19,7 +19,7 @@ export const SCALAR_KEYS = [
   'ratio', 'overrideD', 'overrideH', 'overrideLevel', 'plateWidth', 'plateLength', 'materialId',
   'ca', 'caManual', 'G', 'gManual', 'freeboard', 'freeboardManual', 'ratioManual', 'roofSlope', 'windSpeed', 'ss', 's1',
   'siteClass', 'importance', 'soil', 'soilBearing', 'bottomSlope', 'bundHeight', 'foamType',
-  'cpCurrentDensity', 'leakSystem', 'insulate', 'currency', 'fx', 'rateFactor', 'taxPct', 'rtPct', 'startDate',
+  'cpCurrentDensity', 'cpScheme', 'leakSystem', 'leakScheme', 'insulate', 'currency', 'fx', 'rateFactor', 'taxPct', 'rtPct', 'startDate',
   'propSupplyShare', 'propAppurtShare', 'propEngShare', 'propMobShare', 'propUplift',
   'propFabKsa', 'propFabUae', 'propFabInd',
   'propDuty', 'propAssembly', 'propThreshold', 'propScaleCap',
@@ -36,7 +36,7 @@ export function defaultInput() {
     ca: 2, caManual: false, G: 0.84, gManual: false, freeboard: 0.3, freeboardManual: false, ratioManual: false,
     roofSlope: 16, windSpeed: 150, ss: 0.36, s1: 0.15, siteClass: 'C', importance: 1.0,
     soil: 'medium', soilBearing: 0, bottomSlope: 120, bundHeight: 1.2, foamType: 'AFFF 3%',
-    cpCurrentDensity: 100, leakSystem: 'double-bottom', insulate: false, currency: 'BHD', fx: 0.00444,
+    cpCurrentDensity: 100, cpScheme: 'simplified', leakSystem: 'double-bottom', leakScheme: 'simplified', insulate: false, currency: 'BHD', fx: 0.00444,
     propSupplyShare: 0.62, propAppurtShare: 0.90, propEngShare: 0.50, propMobShare: 0.60, propUplift: 0.05,
     propFabKsa: 0.92, propFabUae: 0.90, propFabInd: 0.72,
     propDuty: 0.05, propAssembly: 0.06, propThreshold: 0.05, propScaleCap: 0.05,
@@ -77,6 +77,10 @@ export function normalizeInput(raw = {}) {
   inp.bottomSlope = Math.max(50, n(inp.bottomSlope, 120));
   inp.bundHeight = Math.min(1.8, Math.max(0.6, n(inp.bundHeight, 1.2)));
   inp.cpCurrentDensity = Math.min(300, Math.max(10, n(inp.cpCurrentDensity, 100)));
+  // CP and leak detection are offered in two scopes. The simplified scope is
+  // the default; the full scope adds test stations, sensors and wells.
+  inp.cpScheme = inp.cpScheme === 'full' ? 'full' : 'simplified';
+  inp.leakScheme = inp.leakScheme === 'full' ? 'full' : 'simplified';
   inp.rateFactor = Math.max(0.2, n(inp.rateFactor, 1));
   inp.taxPct = Math.min(0.5, Math.max(0, n(inp.taxPct, 0.18)));
   inp.rtPct = Math.min(100, Math.max(0, n(inp.rtPct, 10)));

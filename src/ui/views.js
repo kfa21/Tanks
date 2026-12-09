@@ -804,12 +804,12 @@ function civilTab(d) {
 function systemsTab(d) {
   const { fire, cp, leak, seals } = d;
   return `
-  ${viewHead('Fire, cathodic protection & leak detection', 'NFPA 11 foam · API RP 651 CP · API 2350 overfill — simple schemes, every routine check from grade')}
+  ${viewHead('Fire, cathodic protection & leak detection', 'NFPA 11 foam · API RP 651 CP · API 2350 overfill — choose the simplified or the full CP and leak scheme')}
   <div class="kpis">
     ${kpi('Foam solution', `${n0(fire.foamSolution)} L/min`, `${fire.foamPct}% AFFF · ${fire.foamDuration} min`)}
     ${kpi('Fire water', `${n0(fire.waterDemand)} L/min`, `${n0(fire.waterStorage)} m³ storage`)}
-    ${kpi('CP current', `${n2(cp.iInt + cp.iExt)} A`, `${cp.internalAnodes + cp.externalAnodes} anodes`)}
-    ${kpi('Leak detection', leak.mode, `${leak.sensors} sensors · ${leak.wells} wells`)}
+    ${kpi('CP current', `${n2(cp.iInt + cp.iExt)} A`, `${cp.internalAnodes + cp.externalAnodes} anodes · ${cp.schemeName.toLowerCase()}`)}
+    ${kpi('Leak detection', leak.mode, `${leak.sensors} sensors · ${leak.wells} wells · ${leak.schemeName.toLowerCase()}`)}
   </div>
   ${card('Fire & foam system', tbl(
     ['Parameter', 'Value', 'Basis'],
@@ -827,9 +827,16 @@ function systemsTab(d) {
       ['Deluge nozzles', fire.delugeNozzles, 'shell cooling']],
     'num',
   ) + ul(fire.notes))}
-  ${card('Cathodic protection', tbl(
+  ${card('Cathodic protection', `
+    <label class="field"><span>CP scheme</span>
+      <select data-field="cpScheme">
+        <option value="simplified" ${cp.scheme === 'simplified' ? 'selected' : ''}>Simplified — one panel, up to four test boxes at grade</option>
+        <option value="full" ${cp.scheme === 'full' ? 'selected' : ''}>Full — a test station every 15 m, groundbed shunt, full survey record</option>
+      </select>
+    </label>` + tbl(
     ['Parameter', 'Value'],
-    [['Internal wetted area', `${n0(cp.productArea)} m²`],
+    [['Scope', cp.schemeName],
+      ['Internal wetted area', `${n0(cp.productArea)} m²`],
       ['External buried area', `${n0(cp.externalArea)} m²`],
       ['Current density', `${cp.internalCD} mA/m² internal · ${cp.externalCD} mA/m² external`],
       ['Current demand', `${n2(cp.iInt)} A internal · ${n2(cp.iExt)} A external`],
@@ -839,26 +846,34 @@ function systemsTab(d) {
       ['Test points', cp.testPoints],
       ['Reference electrodes', cp.referenceElectrodes]],
     'num',
-  ) + ul(cp.notes))}
-  ${card('Leak detection & overfill protection', tbl(
+  ) + ul(cp.notes), cp.schemeName)}
+  ${card('Leak detection & overfill protection', `
+    <label class="field"><span>Leak scheme scope</span>
+      <select data-field="leakScheme">
+        <option value="simplified" ${leak.scheme === 'simplified' ? 'selected' : ''}>Simplified — one sump, two wells, short monthly round</option>
+        <option value="full" ${leak.scheme === 'full' ? 'selected' : ''}>Full — two sumps, four wells at 90°, sensors every 10 m</option>
+      </select>
+    </label>` + tbl(
     ['Parameter', 'Value'],
     [['Scheme', esc(leak.mode)],
+      ['Scope', leak.schemeName],
       ['Interstitial area', `${n0(leak.interstitialArea)} m²`],
       ['Sensors', leak.sensors],
+      ['Collection sumps', leak.sumps],
       ['Monitoring wells', `${leak.wells} × ${leak.wellDepth} m`],
       ['ATG', leak.atg],
       ['Independent high-high', leak.overfillSwitch],
       ['Sensitivity', esc(leak.sensitivity)]],
     'num',
-  ) + ul(leak.notes))}
+  ) + ul(leak.notes), leak.schemeName)}
   ${card('Maintenance & access', `
     <p class="muted small">${esc(cp.access)}</p>
     <p class="muted small">${esc(leak.access)}</p>
     ${tbl(['System', 'Check', 'Interval', 'Access point'],
       [...cp.maintenance, ...leak.maintenance].map((m) => [esc(m.system), esc(m.item), esc(m.interval), esc(m.access)]),
       'compact num')}
-    <p class="muted small">The scheme uses one CP panel, ${cp.testPoints} test boxes, ${leak.sumps} collection sump and ${leak.wells} monitoring wells. No routine item needs tank entry or diving.</p>`,
-    'one short round, all from grade')}
+    <p class="muted small">The scheme uses one CP panel, ${cp.testPoints} test boxes, ${leak.sumps} collection sump${leak.sumps > 1 ? 's' : ''} and ${leak.wells} monitoring wells. No routine item needs tank entry or diving.</p>`,
+    `${cp.scheme === 'full' || leak.scheme === 'full' ? 'full scope selected' : 'simplified scope · one short round, all from grade'}`)}
   ${seals.required ? card('Rim seals', tbl(['Parameter', 'Value'], [['Primary', `${n1(seals.primary)} m`], ['Secondary', `${n1(seals.secondary)} m`], ['Gap', `${seals.gap * 1000} mm`], ['Material', esc(seals.material)]], 'num') + ul(seals.notes)) : ''}
   <div class="grid2 drawings-mini">
     <div><h4 class="fig-title">Foam system</h4>${DW.foamSVG(d)}</div>
