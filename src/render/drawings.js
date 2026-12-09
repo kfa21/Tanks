@@ -575,17 +575,22 @@ export function foundationSVG(d) {
   const plateT = Math.max(4, 0.024 * k2);
   const pccT = 0.1 * k2;
   const pccOut = 0.1 * k2;
-  // The shell sits on the annular plate. The plate is 750 mm wide: 700 mm
-  // inside the shell and 50 mm outside it (API 650 5.5.2). The plate rests on
-  // the ringwall top; the sand layers are under the bottom plate inside.
-  const plateIn = dx + 0.05 * k2;
-  const shellX = plateIn + 0.7 * k2;
-  const plateOut = shellX + 0.05 * k2;
-  const shellT = Math.max(6, 0.03 * k2);
-  const shellTop = dy - plateT - 58;
-  const boltX = shellX + 0.15 * k2;
+  // The shell sits on the plate at the shell line. With an annular ring the
+  // plate is the selected ring width: (wAnn - 50) mm inside the shell and
+  // 50 mm outside it (API 650 5.5.2). Without a ring, sketch plates are used
+  // at the shell junction and they lap the bottom plates.
   const inLeft = 80;
   const outRight = 790;
+  const annular = !!d.bottom.annular;
+  const wAnn = annular ? d.bottom.wAnn : 0;
+  const shellX = dx + Math.min(0.75 * k2, Math.max(0.35 * dW, 0.18 * k2));
+  const shellT = Math.max(6, 0.03 * k2);
+  const shellTop = dy - plateT - 58;
+  const plateOut = shellX + 0.05 * k2;
+  const plateIn = annular ? shellX - Math.max(0.1 * k2, (wAnn / 1000 - 0.05) * k2) : inLeft;
+  const sketchOut = annular ? plateOut : shellX + 0.1 * k2;
+  const sketchIn = annular ? plateIn : shellX - 0.15 * k2;
+  const boltX = shellX + 0.15 * k2;
 
   const body = `
   <text x="40" y="46" class="dwgtitle">FOUNDATION - RINGWALL SECTION</text>
@@ -597,8 +602,8 @@ export function foundationSVG(d) {
   <rect x="${cx + Rhalf}" y="${yb}" width="${Rw1}" height="${Rh1}" fill="#e7e5e4" stroke="#334155"/>
   <rect x="${cx - Rhalf}" y="${yb}" width="${Rhalf * 2}" height="${lay1}" fill="#e8dcc0" stroke="#475569" stroke-width="0.8"/>
   <line x1="${cx - Rhalf}" y1="${yb - 3}" x2="${cx + Rhalf}" y2="${yb - 3}" stroke="#0f172a" stroke-width="2.4"/>
-  <line x1="${cx - Rhalf - Rw1}" y1="${yb - 4}" x2="${cx - Rhalf + 0.05 * k1}" y2="${yb - 4}" stroke="#b45309" stroke-width="2.6"/>
-  <line x1="${cx + Rhalf - 0.05 * k1}" y1="${yb - 4}" x2="${cx + Rhalf + Rw1}" y2="${yb - 4}" stroke="#b45309" stroke-width="2.6"/>
+  <line x1="${cx - Rhalf - Rw1}" y1="${yb - 4}" x2="${cx - Rhalf + 0.05 * k1}" y2="${yb - 4}" stroke="${annular ? '#b45309' : '#475569'}" stroke-width="2.6"/>
+  <line x1="${cx + Rhalf - 0.05 * k1}" y1="${yb - 4}" x2="${cx + Rhalf + Rw1}" y2="${yb - 4}" stroke="${annular ? '#b45309' : '#475569'}" stroke-width="2.6"/>
   <line x1="${cx - Rhalf}" y1="${yb - 30}" x2="${cx - Rhalf}" y2="${yb}" stroke="#0f172a" stroke-width="2"/>
   <line x1="${cx + Rhalf}" y1="${yb - 30}" x2="${cx + Rhalf}" y2="${yb}" stroke="#0f172a" stroke-width="2"/>
   <text x="${cx}" y="${yb + lay1 + 15}" class="note" text-anchor="middle">sand 100 mm + bituminous sand 75 mm on compacted subgrade</text>
@@ -619,8 +624,10 @@ export function foundationSVG(d) {
   <rect x="${inLeft}" y="${dy}" width="${dx - inLeft}" height="${bitT}" fill="#44403c" opacity="0.75"/>
   <rect x="${inLeft}" y="${dy + bitT}" width="${dx - inLeft}" height="${sandT}" fill="#e8dcc0" stroke="#a16207" stroke-width="0.5"/>
 
-  <rect x="${inLeft}" y="${dy - plateT}" width="${plateIn - inLeft}" height="${plateT}" fill="#cbd5e1" stroke="#475569" stroke-width="0.8"/>
-  <rect x="${plateIn}" y="${dy - plateT}" width="${plateOut - plateIn}" height="${plateT}" fill="#b45309" stroke="#7c2d12" stroke-width="0.8"/>
+  <rect x="${inLeft}" y="${dy - plateT}" width="${sketchIn - inLeft}" height="${plateT}" fill="#cbd5e1" stroke="#475569" stroke-width="0.8"/>
+  ${annular
+    ? `<rect x="${plateIn}" y="${dy - plateT}" width="${plateOut - plateIn}" height="${plateT}" fill="#b45309" stroke="#7c2d12" stroke-width="0.8"/>`
+    : `<rect x="${sketchIn}" y="${dy - plateT}" width="${sketchOut - sketchIn}" height="${plateT}" fill="#94a3b8" stroke="#334155" stroke-width="0.8"/>`}
   <rect x="${shellX}" y="${shellTop}" width="${shellT}" height="${dy - plateT - shellTop}" fill="#94a3b8" stroke="#0f172a"/>
 
   <line x1="${boltX}" y1="${dy - plateT - 44}" x2="${boltX}" y2="${wallB - 22}" stroke="#0f172a" stroke-width="3"/>
@@ -631,8 +638,11 @@ export function foundationSVG(d) {
   ${[0.18, 0.44, 0.7, 0.92].map((f) => `<line x1="${dx + 4}" y1="${dy + dH * f}" x2="${wallR - 4}" y2="${dy + dH * f}" stroke="#b91c1c" stroke-width="1.3"/>`).join('')}
   ${[0.18, 0.55, 0.86].map((f) => `<line x1="${dx + dW * f}" y1="${dy + 5}" x2="${dx + dW * f}" y2="${wallB - 5}" stroke="#b91c1c" stroke-width="1.1"/>`).join('')}
 
-  <line x1="${plateIn + 30}" y1="${dy - plateT - 40}" x2="${plateIn + 30}" y2="${dy - plateT - 3}" stroke="#7c2d12" stroke-width="0.8"/>
-  <text x="${plateIn + 34}" y="${dy - plateT - 44}" class="note">ANNULAR PLATE 750 mm</text>
+  ${annular
+    ? `<line x1="${shellX - 16}" y1="${dy - plateT - 40}" x2="${shellX - 16}" y2="${dy - plateT - 3}" stroke="#7c2d12" stroke-width="0.8"/>
+  <text x="${shellX - 20}" y="${dy - plateT - 44}" class="note" text-anchor="end">ANNULAR PLATE ${f0(wAnn)} mm</text>`
+    : `<line x1="${sketchIn + 14}" y1="${dy - plateT - 40}" x2="${sketchIn + 14}" y2="${dy - plateT - 3}" stroke="#334155" stroke-width="0.8"/>
+  <text x="${sketchIn + 10}" y="${dy - plateT - 44}" class="note" text-anchor="end">SKETCH PLATES ${f0(d.bottom.sketchPlates)}</text>`}
   <line x1="${inLeft + 96}" y1="${dy - plateT - 6}" x2="${inLeft + 96}" y2="${dy - plateT}" stroke="#64748b" stroke-width="0.8"/>
   <text x="${inLeft + 6}" y="${dy - plateT - 10}" class="note">BOTTOM PLATE ${f0(d.bottom.tBottom)} mm</text>
   <text x="${shellX + shellT + 2}" y="${shellTop - 4}" class="note">SHELL</text>
@@ -640,7 +650,7 @@ export function foundationSVG(d) {
   <text x="${boltX + 28}" y="${dy - plateT - 32}" class="note">ANCHOR BOLT</text>
 
   ${dimH(dx, wallR, wallB + pccT + 34, 'w = ' + f2(ringW) + ' m')}
-  ${dimV(dy, wallB, dx - 46, 'd = ' + f2(ringH) + ' m')}
+  ${dimV(dy, wallB, plateIn - 24, 'd = ' + f2(ringH) + ' m')}
 
   <rect x="40" y="650" width="14" height="10" fill="#e7e5e4" stroke="#334155"/>
   <text x="62" y="659" class="note">RCC M30 ringwall ${f2(ringW)} x ${f2(ringH)} m</text>
@@ -651,8 +661,11 @@ export function foundationSVG(d) {
   <rect x="40" y="698" width="14" height="10" fill="#44403c" opacity="0.75"/>
   <text x="62" y="707" class="note">Bituminous sand 75 mm, inside the ring</text>
 
-  <rect x="430" y="650" width="14" height="10" fill="#b45309" stroke="#7c2d12"/>
-  <text x="452" y="659" class="note">Annular plate 750 mm (700 in / 50 out)</text>
+  ${annular
+    ? `<rect x="430" y="650" width="14" height="10" fill="#b45309" stroke="#7c2d12"/>
+  <text x="452" y="659" class="note">Annular plate ${f0(wAnn)} mm (${f0(wAnn - 50)} in / 50 out)</text>`
+    : `<rect x="430" y="650" width="14" height="10" fill="#94a3b8" stroke="#334155"/>
+  <text x="452" y="659" class="note">Sketch plates at shell, no annular ring</text>`}
   <rect x="430" y="666" width="14" height="10" fill="#cbd5e1" stroke="#475569"/>
   <text x="452" y="675" class="note">Tank bottom plate ${f0(d.bottom.tBottom)} mm</text>
   <line x1="430" y1="690" x2="444" y2="690" stroke="#0f172a" stroke-width="3"/>
@@ -660,7 +673,9 @@ export function foundationSVG(d) {
   <rect x="430" y="698" width="14" height="10" fill="url(#hatch)" stroke="#475569"/>
   <text x="452" y="707" class="note">Compacted fill / backfill</text>
 
-  <text x="40" y="726" class="note">API 650 App. B: ringwall top 150 mm above FGL. The annular plate rests on the ringwall, 700 mm inside the shell and 50 mm outside it.</text>
+  <text x="40" y="726" class="note">API 650 App. B: ringwall top 150 mm above FGL. ${annular
+    ? `The annular plate is ${f0(wAnn)} mm wide: ${f0(wAnn - 50)} mm inside the shell and 50 mm outside it.`
+    : `No annular ring: ${f0(d.bottom.sketchPlates)} sketch plates at the shell junction, lapped to the bottom plates and dressed flush.`}</text>
   <text x="40" y="740" class="note">Anchors are cast in the ringwall outside the shell with a template. Sand and bituminous sand sit under the bottom plate inside the ring.</text>`;
 
   return sheet(d, 'FOUNDATION - RINGWALL SECTION', `${f2(ringW)} m wide, ${f2(ringH)} m deep`, body);
