@@ -452,10 +452,15 @@ function init() {
 
   // Searchable city lists in the Transport plan: hide options that do not match
   // the typed text, and hide a region group when all of its cities are hidden.
+  // The selected city stays visible, so the list always shows the city that
+  // the route and cost above it are built from.
   function filterCities(select, query) {
     if (!select) return;
     const needle = String(query || '').trim().toLowerCase();
-    [...select.options].forEach((o) => { o.hidden = !!needle && !o.text.toLowerCase().includes(needle); });
+    [...select.options].forEach((o) => {
+      const match = !needle || o.text.toLowerCase().includes(needle);
+      o.hidden = !match && o.value !== select.value;
+    });
     [...select.querySelectorAll('optgroup')].forEach((g) => {
       g.hidden = [...g.children].every((o) => o.hidden);
     });
