@@ -43,7 +43,11 @@ export function buildCivil(geo, inp, shell, roof, bottom, loads, anchor) {
 
   // settlement monitoring
   const settlementPoints = D <= 20 ? 8 : D <= 40 ? 12 : 16;
-  const piles = bearing < 100 ? Math.ceil(tankLoad / (bearing * 0.6)) : 0;
+  // Indicative ground improvement only when the soil is marginal. One 600 mm
+  // bored pile, 15 m deep, is taken to carry 600 kN; the count is a screening
+  // figure for the BOQ, not a pile design.
+  const pileCapacity = 600;                                   // kN per pile
+  const piles = bearing < 100 ? Math.ceil(tankLoad / pileCapacity) : 0;
 
   const items = {
     ringW: r2(ringW, 2), ringH: r2(ringH, 2), topAboveGrade,
@@ -61,7 +65,7 @@ export function buildCivil(geo, inp, shell, roof, bottom, loads, anchor) {
       `M30 concrete, ${r2(rebarKg, 0)} kg TMT Fe500 reinforcement, ${r2(formArea, 0)} m2 formwork.`,
       `${r2(sandThk * 1000, 0)} mm compacted sand cushion, ${r2(bitumenThk * 1000, 0)} mm hot bituminous sand layer under bottom plates.`,
       `Bottom slope ${bottom.slopePct}% to centre sump; ${settlementPoints} settlement monitoring points on the ringwall.`,
-      piles ? `Ground improvement / ${piles} piles indicated: allowable bearing ${bearing} kPa is marginal.` : `Allowable bearing ${bearing} kPa, utilisation ${r2(util * 100, 0)}%.`,
+      piles ? `Ground improvement / ${piles} piles of 600 mm dia x 15 m at 600 kN working load indicated: allowable bearing ${bearing} kPa is marginal.` : `Allowable bearing ${bearing} kPa, utilisation ${r2(util * 100, 0)}%.`,
     ],
   };
   return items;
@@ -99,7 +103,9 @@ export function buildBund(geo, inp) {
 export function buildFire(geo, inp, tt, roof, fluid) {
   const D = geo.D;
   const floating = !tt.fixed || roof.type.startsWith('internal-floating');
-  const isEfr = tt.id === 'efr';
+  // Both single-deck and double-deck external floating roofs are protected on
+  // the rim seal, not over the whole deck.
+  const isEfr = !tt.fixed && String(tt.roofShape || '').startsWith('efr');
   const area = (Math.PI * D * D) / 4;
   const shellArea = Math.PI * D * geo.H;
   let foamSolution = 0;     // L/min
