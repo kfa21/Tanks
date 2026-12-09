@@ -240,6 +240,8 @@ body.side-hidden .sidebar { display: none; }
 .content::-webkit-scrollbar { width: 10px; }
 .content::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 5px; }
 
+/* The tab bar wraps instead of scrolling sideways, so the last sections are
+   always on screen at any window width. */
 .tabs {
   position: sticky;
   top: 0;
@@ -247,19 +249,18 @@ body.side-hidden .sidebar { display: none; }
   background: rgba(244, 246, 249, .96);
   backdrop-filter: blur(6px);
   display: flex;
-  gap: 2px;
-  padding: 10px 20px 0;
+  flex-wrap: wrap;
+  gap: 0 2px;
+  padding: 8px 16px 0;
   border-bottom: 1px solid var(--line-2);
-  overflow-x: auto;
   flex: 0 0 auto;
 }
-.tabs::-webkit-scrollbar { height: 0; }
 .tab {
   appearance: none;
   border: none;
   background: none;
-  padding: 9px 12px 10px;
-  font-size: 12.5px;
+  padding: 8px 10px 9px;
+  font-size: 12.2px;
   font-weight: 600;
   color: var(--muted);
   cursor: pointer;
@@ -312,6 +313,27 @@ body.side-hidden .sidebar { display: none; }
 .card-head h3 { margin: 0; font-size: 14px; letter-spacing: -.1px; }
 .card-sub { font-size: 11px; color: var(--muted); }
 .card-body { padding: 12px 16px 16px; }
+
+/* Proposal page: document flow on the left, editable rates on the right. */
+.prop-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.prop-main { min-width: 0; }
+.prop-side { position: sticky; top: calc(var(--tabs-h, 46px) + 10px); }
+.prop-side .card { margin-bottom: 0; }
+.assump-col { grid-template-columns: 1fr; gap: 0; }
+.panel-sub {
+  grid-column: 1 / -1;
+  margin: 12px 0 2px;
+  font-size: 10.5px;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 700;
+}
+.panel-sub:first-child { margin-top: 0; }
+@media (max-width: 1200px) {
+  .prop-layout { grid-template-columns: minmax(0, 1fr); }
+  .prop-side { position: static; order: -1; }
+}
 
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 .grid2 .card { margin-bottom: 0; }

@@ -221,8 +221,21 @@ function renderSidebar() {
 }
 
 function renderTabs() {
-  document.getElementById('tabs').innerHTML = TABS.map((t) => `<button class="tab ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}">${esc(t.label)}</button>`).join('');
+  const bar = document.getElementById('tabs');
+  bar.innerHTML = TABS.map((t) => `<button class="tab ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}">${esc(t.label)}</button>`).join('');
+  syncTabsHeight();
 }
+
+// The tab bar wraps to as many rows as the window needs. Publish its height so
+// the sticky proposal rate panel sits directly below it.
+function syncTabsHeight() {
+  const bar = document.getElementById('tabs');
+  if (!bar) return;
+  const set = () => document.documentElement.style.setProperty('--tabs-h', `${bar.offsetHeight}px`);
+  set();
+  requestAnimationFrame(set);
+}
+window.addEventListener('resize', syncTabsHeight);
 
 function renderMain() {
   if (state.tab === 'optimize' && !state.opt) {

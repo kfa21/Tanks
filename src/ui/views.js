@@ -160,6 +160,27 @@ function proposalTab(d) {
   };
   const money = (v) => (Math.abs(Number(v) || 0) < 0.5 ? '<span class="muted">—</span>' : M(v));
 
+  // All editable rates live in one panel on the right of the page, so the
+  // document flow on the left keeps its full width for the tables.
+  const ratePanel = card('Rate & cost assumptions', `
+    <div class="assump-grid assump-col">
+      <h4 class="panel-sub">Price build-up A / B / C</h4>
+      ${propIn('Supply share of steelwork <em>%</em>', 'propSupplyShare', basis.supplyShare, { scale: 0.01, step: 1, min: 20, max: 95 })}
+      ${propIn('Appurtenances in supply-only <em>%</em>', 'propAppurtShare', basis.appurtShare, { scale: 0.01, step: 5, min: 0, max: 100 })}
+      ${propIn('Engineering in supply-only <em>%</em>', 'propEngShare', basis.engShare, { scale: 0.01, step: 5, min: 0, max: 100 })}
+      ${propIn('Mobilisation in supply + erect <em>%</em>', 'propMobShare', basis.mobShare, { scale: 0.01, step: 5, min: 0, max: 100 })}
+      ${propIn('Commercial uplift A / B <em>%</em>', 'propUplift', basis.uplift, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+      <h4 class="panel-sub">Fabrication location study</h4>
+      ${propIn('Customs duty (non-GCC) <em>%</em>', 'propDuty', basis.duty, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+      ${propIn('Import re-assembly <em>% of local fab</em>', 'propAssembly', basis.importAssembly, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+      ${propIn('Minimum import saving <em>%</em>', 'propThreshold', basis.threshold, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+      ${propIn('Volume discount cap <em>%</em>', 'propScaleCap', basis.scaleCap, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
+      ${propIn('Fabrication index — KSA <em>% of local</em>', 'propFabKsa', basis.fab.ksa, { scale: 0.01, step: 1, min: 30, max: 150 })}
+      ${propIn('Fabrication index — UAE <em>% of local</em>', 'propFabUae', basis.fab.uae, { scale: 0.01, step: 1, min: 30, max: 150 })}
+      ${propIn('Fabrication index — India <em>% of local</em>', 'propFabInd', basis.fab.ind, { scale: 0.01, step: 1, min: 30, max: 150 })}
+    </div>
+    <p class="muted small">These factors drive the price build-up, the sourcing build-up and the location study on this page, and they print with the proposal.</p>`, 'editable · recalculates this page');
+
   const optionRows = p.options.map((o) => [
     `<strong>${o.id}</strong>`, esc(o.name), `<span class="muted">${esc(o.note)}</span>`,
     `<strong>${M(o.amount)}</strong>`, `<span class="muted">${USD(o.amount)}</span>`,
@@ -233,22 +254,17 @@ function proposalTab(d) {
     ${kpi('Validity', `${p.validityDays} days`, `BHD base · 1 BHD = ${p.usdRate} USD`)}
   </div>
 
+  <div class="prop-layout">
+  <div class="prop-main">
   ${card('Commercial options', tbl(
     ['', 'Scope', 'Basis', `Price (${esc(p.currency)})`, 'USD equivalent'],
     optionRows, 'num',
   ) + `<p class="muted small">Prices are budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the commercial invoice. Option C includes the foundation, bund, fire, CP and leak detection.</p>`)}
 
   ${card('Price build-up — options A / B / C', `
-    <div class="assump-grid">
-      ${propIn('Supply share of steelwork <em>%</em>', 'propSupplyShare', basis.supplyShare, { scale: 0.01, step: 1, min: 20, max: 95 })}
-      ${propIn('Appurtenances in supply-only <em>%</em>', 'propAppurtShare', basis.appurtShare, { scale: 0.01, step: 5, min: 0, max: 100 })}
-      ${propIn('Engineering in supply-only <em>%</em>', 'propEngShare', basis.engShare, { scale: 0.01, step: 5, min: 0, max: 100 })}
-      ${propIn('Mobilisation in supply + erect <em>%</em>', 'propMobShare', basis.mobShare, { scale: 0.01, step: 5, min: 0, max: 100 })}
-      ${propIn('Commercial uplift A / B <em>%</em>', 'propUplift', basis.uplift, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
-    </div>
     ${tbl(['Cost element', 'Basis', `A · Supply only (${esc(p.currency)})`, `B · Supply + erect (${esc(p.currency)})`, `C · Turnkey (${esc(p.currency)})`], buRows, 'compact num')}
-    <p class="muted small">Edit any factor above — the options, the sourcing study and the printed proposal recalculate immediately. These splits are estimating assumptions, not measured costs; replace them with your own shop loading and subcontract quotes before issuing.</p>`,
-    'editable splits · amounts ex-VAT')}
+    <p class="muted small">The splits are set in the rate panel on the right. Change a factor and these amounts, the sourcing study and the printed proposal recalculate at once. These are estimating assumptions, not measured costs; replace them with your own shop loading and subcontract quotes before issuing.</p>`,
+    'amounts ex-VAT')}
 
   ${card('Payment milestones', tbl(['Milestone', 'Share', 'Trigger'], paymentRows, 'num'), 'standard terms, negotiable against a bank guarantee')}
 
@@ -303,15 +319,6 @@ function proposalTab(d) {
     <p class="muted small">Selected route in the Transport tab: <strong>${esc((CITIES.find((c) => c.id === src.selectedFabCity) && cityLabel(CITIES.find((c) => c.id === src.selectedFabCity))) || src.selectedFabCity)}</strong> → ${esc(src.site ? src.site.name : p.city)} — <strong>${M(src.selectedRoute)}</strong>.</p>`, 'one route model · site city from the Transport tab')}
 
   ${card('Sourcing cost build-up & assumptions', `
-    <div class="assump-grid">
-      ${propIn('Customs duty (non-GCC) <em>%</em>', 'propDuty', basis.duty, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
-      ${propIn('Import re-assembly <em>% of local fab</em>', 'propAssembly', basis.importAssembly, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
-      ${propIn('Minimum import saving <em>%</em>', 'propThreshold', basis.threshold, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
-      ${propIn('Volume discount cap <em>%</em>', 'propScaleCap', basis.scaleCap, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
-      ${propIn('Fabrication index — KSA <em>% of local</em>', 'propFabKsa', basis.fab.ksa, { scale: 0.01, step: 1, min: 30, max: 150 })}
-      ${propIn('Fabrication index — UAE <em>% of local</em>', 'propFabUae', basis.fab.uae, { scale: 0.01, step: 1, min: 30, max: 150 })}
-      ${propIn('Fabrication index — India <em>% of local</em>', 'propFabInd', basis.fab.ind, { scale: 0.01, step: 1, min: 30, max: 150 })}
-    </div>
     ${tbl(['Cost element', ...src.options.map((s) => esc(s.short))], srcBuildRows, 'compact num')}
     <p class="muted small">Freight and handling are computed from the route distance and mode on ${n1(p.tank.tonnes)} t, with the same rates as the Transport tab. Duty is charged on the material value plus freight and insurance; an import is only recommended when it beats local by more than ${basis.threshold}%. Import fabricators are discounted ${basis.scale}% for package size (cap ${basis.scaleCap}%) and floored at ${basis.fabFloor}% of the local index.</p>`,
     'used by the location study above · freight from the route model')}
@@ -331,6 +338,11 @@ function proposalTab(d) {
     `${p.attachments.length} line items in ${p.attachmentGroups.length} groups`)}
 
   ${card('Assumptions & clarifications', ul(p.assumptions))}
+  </div>
+  <aside class="prop-side">
+    ${ratePanel}
+  </aside>
+  </div>
 
   <p class="footnote">Budgetary proposal generated from the parametric design. Firm quotation requires vendor plate prices, freight and duty confirmation, a geotechnical report and the client's specification. All prices in ${esc(p.currency)} unless stated.</p>`;
 }
