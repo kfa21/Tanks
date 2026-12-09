@@ -561,25 +561,31 @@ export function foundationSVG(d) {
   const Rh1 = ringH * k1;
   const gnd1 = yb + 0.15 * k1;
   const lay1 = 0.175 * k1;
-  const k2 = Math.min(200, 230 / ringH);
-  const dx = 200;
-  const dy = 380;
+  // Detail A scale. The tank interior is to the left of the shell.
+  const k2 = Math.min(210, 220 / ringH);
+  const dx = 300;
+  const dy = 400;
   const dW = ringW * k2;
   const dH = ringH * k2;
-  const dGround = dy + 0.15 * k2;
-  const sand = 0.1 * k2;
-  const bit = 0.075 * k2;
-  // The shell sits on the annular plate, which sits flat on the ringwall top.
-  // The plate is 750 mm wide: 700 mm inside the shell and 50 mm outside it
-  // (API 650 5.5.2). Thickness is exaggerated so it reads at this scale.
-  const end = 665;
-  const pcc = 0.1 * k2;
-  const plateT = Math.max(5, 0.024 * k2);
-  const proj = 0.05 * k2;
-  const shellX = dx + dW - 0.175 * k2;
-  const annOut = shellX + proj;
-  const annIn = Math.max(dx + 4, annOut - 0.75 * k2);
-  const boltX = shellX + 0.1 * k2;
+  const wallR = dx + dW;
+  const wallB = dy + dH;
+  const fgl = dy + 0.15 * k2;
+  const sandT = 0.1 * k2;
+  const bitT = 0.075 * k2;
+  const plateT = Math.max(4, 0.024 * k2);
+  const pccT = 0.1 * k2;
+  const pccOut = 0.1 * k2;
+  // The shell sits on the annular plate. The plate is 750 mm wide: 700 mm
+  // inside the shell and 50 mm outside it (API 650 5.5.2). The plate rests on
+  // the ringwall top; the sand layers are under the bottom plate inside.
+  const plateIn = dx + 0.05 * k2;
+  const shellX = plateIn + 0.7 * k2;
+  const plateOut = shellX + 0.05 * k2;
+  const shellT = Math.max(6, 0.03 * k2);
+  const shellTop = dy - plateT - 58;
+  const boltX = shellX + 0.15 * k2;
+  const inLeft = 80;
+  const outRight = 790;
 
   const body = `
   <text x="40" y="46" class="dwgtitle">FOUNDATION - RINGWALL SECTION</text>
@@ -600,47 +606,62 @@ export function foundationSVG(d) {
   <text x="${cx + Rhalf + Rw1 + 6}" y="${gnd1 + 4}" class="note">FGL</text>
   ${dimH(cx - Rhalf - Rw1, cx + Rhalf + Rw1, yb - 62, 'D = ' + f2(D) + ' m')}
 
-  <text x="40" y="336" class="note">DETAIL A - RINGWALL / SHELL JUNCTION (ENLARGED)</text>
-  <line x1="112" y1="${dGround}" x2="${end}" y2="${dGround}" stroke="#64748b" stroke-dasharray="10 4 2 4"/>
-  <text x="112" y="${dGround + 14}" class="note">FGL</text>
+  <text x="40" y="322" class="note">DETAIL A - RINGWALL / SHELL JUNCTION (ENLARGED)</text>
+  <line x1="${wallR}" y1="${fgl}" x2="${outRight + 12}" y2="${fgl}" stroke="#64748b" stroke-dasharray="12 4 2 4"/>
+  <text x="${outRight + 12}" y="${fgl - 6}" class="note" text-anchor="end">FGL</text>
 
+  <rect x="${inLeft}" y="${dy + bitT + sandT}" width="${dx - inLeft}" height="${wallB - dy - bitT - sandT}" fill="url(#hatch)" opacity="0.35"/>
+  <rect x="${wallR}" y="${fgl}" width="${outRight - wallR}" height="${wallB - fgl}" fill="url(#hatch)" opacity="0.35"/>
   <rect x="${dx}" y="${dy}" width="${dW}" height="${dH}" fill="#e7e5e4" stroke="#334155" stroke-width="1.4"/>
   <rect x="${dx}" y="${dy}" width="${dW}" height="${dH}" fill="url(#hatch)" opacity="0.45"/>
-  <rect x="${dx - 6}" y="${dy + dH}" width="${dW + 12}" height="${pcc}" fill="#cbd5e1" stroke="#475569"/>
-  <rect x="${dx + dW}" y="${dy}" width="${end - dx - dW}" height="${sand}" fill="#e8dcc0" stroke="#475569" stroke-width="0.8"/>
-  <rect x="${dx + dW}" y="${dy + sand}" width="${end - dx - dW}" height="${bit}" fill="#44403c" opacity="0.7"/>
-  <rect x="${annIn}" y="${dy - plateT}" width="${annOut - annIn}" height="${plateT}" fill="#b45309" stroke="#7c2d12" stroke-width="0.8"/>
-  <rect x="${dx - 26}" y="${dy - plateT}" width="${annIn - dx + 26}" height="${plateT}" fill="#cbd5e1" stroke="#475569" stroke-width="0.8"/>
-  <rect x="${shellX}" y="${dy - plateT - 62}" width="7" height="62" fill="#94a3b8" stroke="#0f172a"/>
+  <rect x="${dx - pccOut}" y="${wallB}" width="${dW + 2 * pccOut}" height="${pccT}" fill="#cbd5e1" stroke="#475569"/>
 
-  <line x1="${boltX}" y1="${dy - plateT - 48}" x2="${boltX}" y2="${dy + dH - 26}" stroke="#0f172a" stroke-width="3"/>
-  <rect x="${boltX - 9}" y="${dy - plateT - 54}" width="18" height="6" fill="#334155"/>
-  <rect x="${boltX - 6}" y="${dy - plateT - 48}" width="12" height="9" fill="#334155"/>
-  ${[0.16, 0.42, 0.68, 0.9].map((f) => `<line x1="${dx + 4}" y1="${dy + dH * f}" x2="${dx + dW - 4}" y2="${dy + dH * f}" stroke="#b91c1c" stroke-width="1.3"/>`).join('')}
-  ${[0.16, 0.5, 0.84].map((f) => `<line x1="${dx + dW * f}" y1="${dy + 5}" x2="${dx + dW * f}" y2="${dy + dH - 5}" stroke="#b91c1c" stroke-width="1.1"/>`).join('')}
+  <rect x="${inLeft}" y="${dy}" width="${dx - inLeft}" height="${bitT}" fill="#44403c" opacity="0.75"/>
+  <rect x="${inLeft}" y="${dy + bitT}" width="${dx - inLeft}" height="${sandT}" fill="#e8dcc0" stroke="#a16207" stroke-width="0.5"/>
 
-  <line x1="${boltX}" y1="${dy - plateT - 30}" x2="${boltX + 40}" y2="${dy - plateT - 40}" stroke="#64748b" stroke-width="1"/>
-  <text x="${boltX + 44}" y="${dy - plateT - 38}" class="note">ANCHOR BOLT</text>
-  <text x="${shellX - 8}" y="${dy - plateT - 10}" class="note" text-anchor="end">ANNULAR PLATE 750 mm</text>
-  <text x="${shellX + 14}" y="${dy - plateT - 46}" class="note">SHELL</text>
+  <rect x="${inLeft}" y="${dy - plateT}" width="${plateIn - inLeft}" height="${plateT}" fill="#cbd5e1" stroke="#475569" stroke-width="0.8"/>
+  <rect x="${plateIn}" y="${dy - plateT}" width="${plateOut - plateIn}" height="${plateT}" fill="#b45309" stroke="#7c2d12" stroke-width="0.8"/>
+  <rect x="${shellX}" y="${shellTop}" width="${shellT}" height="${dy - plateT - shellTop}" fill="#94a3b8" stroke="#0f172a"/>
 
-  ${dimH(dx, dx + dW, dy + dH + pcc + 52, 'w = ' + f2(ringW) + ' m')}
-  ${dimV(dy, dy + dH, dx - 46, 'd = ' + f2(ringH) + ' m')}
+  <line x1="${boltX}" y1="${dy - plateT - 44}" x2="${boltX}" y2="${wallB - 22}" stroke="#0f172a" stroke-width="3"/>
+  <line x1="${boltX}" y1="${wallB - 22}" x2="${boltX - 12}" y2="${wallB - 22}" stroke="#0f172a" stroke-width="3"/>
+  <rect x="${boltX - 9}" y="${dy - plateT - 50}" width="18" height="6" fill="#334155"/>
+  <rect x="${boltX - 5}" y="${dy - plateT - 44}" width="10" height="8" fill="#334155"/>
 
-  <rect x="40" y="652" width="14" height="10" fill="#e7e5e4" stroke="#334155"/>
-  <text x="62" y="661" class="note">RCC M30 ringwall ${f2(ringW)} x ${f2(ringH)} m</text>
-  <rect x="40" y="669" width="14" height="10" fill="#cbd5e1" stroke="#475569"/>
-  <text x="62" y="678" class="note">PCC M10 - 100 mm</text>
-  <rect x="40" y="686" width="14" height="10" fill="#e8dcc0" stroke="#475569"/>
-  <text x="62" y="695" class="note">Sand 100 mm</text>
-  <rect x="430" y="652" width="14" height="10" fill="#44403c" opacity="0.7"/>
-  <text x="452" y="661" class="note">Bituminous sand 75 mm</text>
-  <line x1="430" y1="674" x2="444" y2="674" stroke="#b45309" stroke-width="6"/>
-  <text x="452" y="678" class="note">Annular plate, 50 mm outside shell</text>
-  <line x1="430" y1="691" x2="444" y2="691" stroke="#0f172a" stroke-width="3"/>
-  <text x="452" y="695" class="note">Anchor bolts with template</text>
+  ${[0.18, 0.44, 0.7, 0.92].map((f) => `<line x1="${dx + 4}" y1="${dy + dH * f}" x2="${wallR - 4}" y2="${dy + dH * f}" stroke="#b91c1c" stroke-width="1.3"/>`).join('')}
+  ${[0.18, 0.55, 0.86].map((f) => `<line x1="${dx + dW * f}" y1="${dy + 5}" x2="${dx + dW * f}" y2="${wallB - 5}" stroke="#b91c1c" stroke-width="1.1"/>`).join('')}
 
-  <text x="40" y="734" class="note">Ringwall per API 650 Appendix B: top 150 mm above finished grade. The annular plate sits flat on the ringwall, laps 700 mm inside the shell and projects 50 mm outside it. The shell sits on the plate.</text>`;
+  <line x1="${plateIn + 30}" y1="${dy - plateT - 40}" x2="${plateIn + 30}" y2="${dy - plateT - 3}" stroke="#7c2d12" stroke-width="0.8"/>
+  <text x="${plateIn + 34}" y="${dy - plateT - 44}" class="note">ANNULAR PLATE 750 mm</text>
+  <line x1="${inLeft + 96}" y1="${dy - plateT - 6}" x2="${inLeft + 96}" y2="${dy - plateT}" stroke="#64748b" stroke-width="0.8"/>
+  <text x="${inLeft + 6}" y="${dy - plateT - 10}" class="note">BOTTOM PLATE ${f0(d.bottom.tBottom)} mm</text>
+  <text x="${shellX + shellT + 2}" y="${shellTop - 4}" class="note">SHELL</text>
+  <line x1="${boltX + 4}" y1="${dy - plateT - 28}" x2="${boltX + 24}" y2="${dy - plateT - 34}" stroke="#64748b" stroke-width="0.8"/>
+  <text x="${boltX + 28}" y="${dy - plateT - 32}" class="note">ANCHOR BOLT</text>
+
+  ${dimH(dx, wallR, wallB + pccT + 34, 'w = ' + f2(ringW) + ' m')}
+  ${dimV(dy, wallB, dx - 46, 'd = ' + f2(ringH) + ' m')}
+
+  <rect x="40" y="650" width="14" height="10" fill="#e7e5e4" stroke="#334155"/>
+  <text x="62" y="659" class="note">RCC M30 ringwall ${f2(ringW)} x ${f2(ringH)} m</text>
+  <rect x="40" y="666" width="14" height="10" fill="#cbd5e1" stroke="#475569"/>
+  <text x="62" y="675" class="note">PCC M10 levelling course 100 mm</text>
+  <rect x="40" y="682" width="14" height="10" fill="#e8dcc0" stroke="#a16207"/>
+  <text x="62" y="691" class="note">Sand 100 mm, inside the ring</text>
+  <rect x="40" y="698" width="14" height="10" fill="#44403c" opacity="0.75"/>
+  <text x="62" y="707" class="note">Bituminous sand 75 mm, inside the ring</text>
+
+  <rect x="430" y="650" width="14" height="10" fill="#b45309" stroke="#7c2d12"/>
+  <text x="452" y="659" class="note">Annular plate 750 mm (700 in / 50 out)</text>
+  <rect x="430" y="666" width="14" height="10" fill="#cbd5e1" stroke="#475569"/>
+  <text x="452" y="675" class="note">Tank bottom plate ${f0(d.bottom.tBottom)} mm</text>
+  <line x1="430" y1="690" x2="444" y2="690" stroke="#0f172a" stroke-width="3"/>
+  <text x="452" y="694" class="note">Anchor bolt with template</text>
+  <rect x="430" y="698" width="14" height="10" fill="url(#hatch)" stroke="#475569"/>
+  <text x="452" y="707" class="note">Compacted fill / backfill</text>
+
+  <text x="40" y="726" class="note">API 650 App. B: ringwall top 150 mm above FGL. The annular plate rests on the ringwall, 700 mm inside the shell and 50 mm outside it.</text>
+  <text x="40" y="740" class="note">Anchors are cast in the ringwall outside the shell with a template. Sand and bituminous sand sit under the bottom plate inside the ring.</text>`;
 
   return sheet(d, 'FOUNDATION - RINGWALL SECTION', `${f2(ringW)} m wide, ${f2(ringH)} m deep`, body);
 }
