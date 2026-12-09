@@ -205,7 +205,6 @@ export function proposalHTML(d) {
       ['Mechanical, direct cost only', M(p.rates.mechanicalDirect)],
       ['Total fabricated steel', `${n1(p.rates.tonnes)} t`],
     ])}
-    <h3>Payment milestones</h3>${ptbl(['Milestone', 'Share', 'Trigger'], p.payment.map((m) => [esc(m.milestone), `${m.pct}%`, esc(m.trigger)]))}
     <h3>Price build-up</h3>${ptbl(['Cost element', 'A · Supply only', 'B · Supply + erect', 'C · Turnkey'],
       [...p.buildUp.rows.map((r) => [esc(r.label), r.A ? M(r.A) : '—', r.B ? M(r.B) : '—', r.C ? M(r.C) : '—']),
         ['Subtotal', M(p.buildUp.subtotal.A), M(p.buildUp.subtotal.B), M(p.buildUp.subtotal.C)],
@@ -240,11 +239,55 @@ export function proposalHTML(d) {
       ['Crane mobilisation (budget)', M(p.construction.lifts.cost)],
     ])}`;
 
-  const sourcing = `<h2 class="pb">7. Fabrication location study — ${esc(p.country)} base</h2>${ptbl(
+  const pay = p.paymentPlan;
+  const paymentSection = pay ? `<h2 class="pb">7. Payment schedule — material fully funded</h2>
+    <p class="note">Material ${M(pay.materialValue)} · ${pay.materialShare}% of the price · material payments ${pay.materialFundedPct}%</p>
+    ${ptbl(['No', 'Milestone', '%', `Amount (${esc(p.currency)})`, 'Trigger'], pay.milestones.map((m) => [m.no, esc(m.milestone), `${m.pct}%`, M(m.amount), esc(m.trigger)]))}
+    ${ptbl(['', 'Total', '%', 'Amount'], [['', '<b>Total</b>', `<b>${pay.totalPct}%</b>`, `<b>${M(pay.totalAmount)}</b>`],
+      ['', pay.retentionPct > 0 ? 'Retention held, released on the defect liability certificate' : 'Retention held', pay.retentionPct > 0 ? `−${pay.retentionPct}%` : '0%', pay.retentionAmount > 0 ? `−${M(pay.retentionAmount)}` : '—'],
+      ['', '<b>Net payable in the milestones</b>', '', `<b>${M(pay.netContract)}</b>`]])}
+    <ul>${pay.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+
+  const lg = p.logistics;
+  const transport = lg ? `<h2 class="pb">9. Transport plan — ${esc(lg.fab.name)} to ${esc(lg.site.name)}</h2>
+    ${ptbl(['Parameter', 'Value'], [
+      ['Prefabrication city', esc(lg.fab.name)],
+      ['Load-out port', esc(lg.fab.port)],
+      ['Construction city', esc(lg.site.name)],
+      ['Discharge port', esc(lg.site.port)],
+      ['Mode', lg.mode === 'none' ? 'None — same city' : lg.mode === 'sea' ? 'Sea freight (break-bulk)' : lg.mode === 'air' ? 'Air freight' : 'Road / trailer'],
+      ['Direct / chargeable distance', `${lg.straightKm} km / ${lg.mainKm} km`],
+      ['Transit time', `${lg.transitDays} days including clearance`],
+      ['Cargo mass', `${lg.tonnes} t`],
+      ['Customs duty', `${lg.dutyRate}% of CIF`],
+      ['Insurance', `${lg.insurancePct}% of CIF`],
+    ])}
+    ${ptbl(['Cost line', 'Basis', `Amount (${esc(p.currency)})`], [...lg.rows.map((r) => [esc(r.label), esc(r.basis), r.amount ? M(r.amount) : '—']),
+      ['<b>Total</b>', `${lg.tonnes} t shipped`, `<b>${M(lg.total)}</b>`]])}
+    <ul>${lg.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+
+  const au = p.automation;
+  const automation = au ? `<h2 class="pb">12. Automation &amp; robotics plan</h2>
+    <p class="note">${au.adopted.length} of ${au.measures.length} measures selected. ${au.mhSavedPct}% of site man-hours and ${au.daysSaved} programme days removed.</p>
+    ${ptbl(['Measure', 'Man-hours saved', 'Days', 'Cost', 'Net saving', 'In plan'], au.measures.map((m) => [
+      esc(m.name), `${m.mhPct}% (${n0(m.savedMH)} h)`, `${m.days}`, m.cost ? M(m.cost) : '—', M(m.net), m.selected ? 'Yes' : m.applies ? 'No' : 'Not applicable',
+    ]))}
+    ${ptbl(['Result', 'Value'], [
+      ['Site man-hours', `${n0(au.baselineMH)} → ${n0(au.manhoursAfter)}`],
+      ['Peak manpower', `${au.peakManpower} → ${au.peakAfter}`],
+      ['Programme', `${d.schedule.projectDur} → ${au.programmeAfter} days`],
+      ['Automation spend', M(au.cost)],
+      ['Labour and delay saved', M(au.savings)],
+      ['Net benefit', M(au.net)],
+    ])}
+    <ul>${au.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+
+  const sourcing = `<h2 class="pb">8. Fabrication location study — ${esc(p.sourcing.site ? p.sourcing.site.name : p.city)} site</h2>${ptbl(
     ['Option', 'Transport', `Landed cost (${esc(p.currency)})`, 'Δ vs local', 'Lead time', 'Comment'],
     p.sourcing.options.map((s) => [esc(s.name), esc(s.mode), M(s.amount), s.delta === 0 ? 'baseline' : `${s.delta > 0 ? '+' : '−'}${M(Math.abs(s.delta))}`, `${s.leadTotal} w`, esc(s.note)]),
   )}<p><b>Recommendation:</b> ${esc(p.sourcing.recommendation.text)}</p>
-  <p class="note">Freight on ${n1(p.tank.tonnes)} t of steel; ${p.priceBasis.duty}% customs duty applies to non-GCC origin only. VAT excluded. Add 2–3% for marine insurance and port handling on sea freight.</p>
+  <p class="note">Selected route in the Transport plan (section 9): <b>${esc(lg ? lg.fab.name : '')}</b> to ${esc(lg ? lg.site.name : '')} — <b>${M(lg ? lg.total : 0)}</b>. The route rows in section 9 add up to the same transport total for that city pair.</p>
+  <p class="note">Each option is a prefabrication city for the site city set in the Transport tab. Freight, duty, insurance, documentation and transit days come from the same route model as the Transport tab, so a city pair shows the same figures in both pages. VAT excluded.</p>
   <h3>Cost basis used</h3>${ptbl(['Assumption', 'Value'], [
     ['Supply &amp; fabrication share of installed steelwork', `${p.priceBasis.supplyShare}%`],
     ['Appurtenances &amp; seals in supply-only', `${p.priceBasis.appurtShare}%`],
@@ -255,8 +298,8 @@ export function proposalHTML(d) {
     ['Customs duty — non-GCC origin', `${p.priceBasis.duty}%`],
     ['Minimum saving to recommend an import', `${p.priceBasis.threshold}%`],
     ['Volume discount cap', `${p.priceBasis.scaleCap}% (${p.priceBasis.scale}% applied at this tonnage)`],
-    ['Fabrication index KSA / UAE / India', `${p.priceBasis.fab.ksa}% / ${p.priceBasis.fab.uae}% / ${p.priceBasis.fab.ind}% of Bahrain`],
-    ['Freight KSA / UAE / India', `${M(p.priceBasis.freight.ksa)} / ${M(p.priceBasis.freight.uae)} / ${M(p.priceBasis.freight.ind)} per tonne`],
+    ['Fabrication index KSA / UAE / India', `${p.priceBasis.fab.ksa}% / ${p.priceBasis.fab.uae}% / ${p.priceBasis.fab.ind}% of the local index`],
+    ['Transport model', `road ${M(p.priceBasis.transportModel.roadPerTKm)}/t·km (min ${M(p.priceBasis.transportModel.roadMinPerT)}/t), sea ${M(p.priceBasis.transportModel.seaPerTKm)}/t·km (min ${M(p.priceBasis.transportModel.seaMinPerT)}/t) plus ${M(p.priceBasis.transportModel.portPerT)}/t port, air ${M(p.priceBasis.transportModel.airPerTKm)}/t·km`],
   ])}
   <h3>On-site rolling machine</h3>${ptbl(['Parameter', 'Value'], [
     ['Required', p.sourcing.rolling.needed ? 'Yes' : 'No — shop rolling'],
@@ -268,22 +311,22 @@ export function proposalHTML(d) {
     ['Monthly rental (budget)', M(p.sourcing.rolling.monthly)],
   ])}<p class="note">${esc(p.sourcing.rolling.reason)} ${esc(p.sourcing.rolling.note)}</p>`;
 
-  const attachments = `<h2 class="pb">8. Attachment register</h2>${ptbl(
+  const attachments = `<h2 class="pb">10. Attachment register</h2>${ptbl(
     ['Group', 'Code', 'Item', 'Specification', 'Qty', 'Unit', 'Rate', 'Amount'],
     p.attachments.map((a) => [esc(a.group), esc(a.code), esc(a.desc), esc(a.spec), a.qty, esc(a.unit), M(a.rate), M(a.amount)]),
   )}<p class="note">Attachment total ${M(p.attachmentTotal)}. Rim seals, foam pourers, cathodic protection, the ATG and the independent overfill switch are priced separately.</p>`;
 
-  const boi = p.boughtOut ? `<h2 class="pb">9. Brought-out items</h2>${ptbl(
+  const boi = p.boughtOut ? `<h2 class="pb">11. Brought-out items</h2>${ptbl(
     ['Category', 'Code', 'Item', 'Qty', 'Unit', 'Rate', 'Amount'],
     p.boughtOut.items.map((a) => [esc(a.category), esc(a.code), esc(a.desc), n2(a.qty), esc(a.unit), M(a.rate), M(a.amount)]),
   )}<p class="note">Brought-out total ${M(p.boughtOut.total)} — ${Math.round(p.boughtOut.shareOfDirect * 100)}% of the direct cost. Plates, structural steel, nozzles, ladders, stairways, drains and insulation clips are shop fabricated and excluded from this list.</p>` : '';
 
-  const assumptions = `<h2>10. Assumptions &amp; clarifications</h2><ul>${p.assumptions.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
-    <h2>11. Sign-off</h2><div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
+  const assumptions = `<h2 class="pb">13. Assumptions &amp; clarifications</h2><ul>${p.assumptions.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
+    <h2>14. Sign-off</h2><div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
     <p class="note">Budgetary proposal generated from the parametric design. Firm quotation requires vendor plate prices, freight and duty confirmation, a geotechnical report and the client specification.</p>`;
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(p.reference)} - Proposal</title><style>${CSS}</style></head><body>
-  ${cover}${options}${technical}${commercial}${matrix}${inclExc}${method}${sourcing}${attachments}${boi}${assumptions}
+  ${cover}${options}${technical}${commercial}${matrix}${inclExc}${method}${paymentSection}${sourcing}${transport}${attachments}${boi}${automation}${assumptions}
   </body></html>`;
 }
 

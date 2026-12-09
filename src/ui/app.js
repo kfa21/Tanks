@@ -325,6 +325,9 @@ function setField(name, el) {
       const cur = CURRENCIES.find((x) => x.id === c.currency);
       if (cur) { state.input.currency = cur.id; state.input.fx = cur.fx; }
       state.input.taxPct = c.vat;
+      // Keep the transport plan on the same country as the site.
+      const siteCity = { BH: 'manama', KSA: 'riyadh', UAE: 'dubai', OM: 'muscat', QA: 'doha' }[c.id];
+      if (siteCity) state.input.siteCity = siteCity;
     }
   } else {
     state.input[name] = v;
@@ -412,6 +415,14 @@ function init() {
       recompute();
       return;
     }
+    if (t.dataset && t.dataset.auto) {
+      const id = t.dataset.auto;
+      const current = state.design.proposal.automation.adopted.slice();
+      const next = t.checked ? [...new Set([...current, id])] : current.filter((x) => x !== id);
+      state.input.autoSet = next.length ? next.join(',') : 'none';
+      recompute();
+      return;
+    }
     if (t.dataset && t.dataset.field) {
       setField(t.dataset.field, t);
       return;
@@ -439,8 +450,22 @@ function init() {
     }
   });
 
+  // Searchable city lists in the Transport plan: hide options that do not match
+  // the typed text, and hide a region group when all of its cities are hidden.
+  function filterCities(select, query) {
+    if (!select) return;
+    const needle = String(query || '').trim().toLowerCase();
+    [...select.options].forEach((o) => { o.hidden = !!needle && !o.text.toLowerCase().includes(needle); });
+    [...select.querySelectorAll('optgroup')].forEach((g) => {
+      g.hidden = [...g.children].every((o) => o.hidden);
+    });
+  }
+
   document.addEventListener('input', (e) => {
     const t = e.target;
+    if (t.dataset && t.dataset.filterCity) {
+      filterCities(document.querySelector(`select[data-field="${t.dataset.filterCity}"]`), t.value);
+    }
     if (t.dataset && t.dataset.range === 'ratio') {
       const el = document.getElementById('ratioVal');
       if (el) el.textContent = Number(t.value).toFixed(2);
@@ -473,6 +498,10 @@ function init() {
         state.input.courseThk = [];
         recompute();
         toast('Manual course schedule cleared');
+      } else if (a === 'auto-recommended') {
+        state.input.autoSet = '';
+        recompute();
+        toast('Recommended automation set applied');
       } else if (a === 'apply-annular') {
         state.input.annularPlate = state.design.bottom.annularRec.recommended;
         recompute();

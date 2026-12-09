@@ -69,6 +69,10 @@ if (!(dd.roof.compartments >= 12) || !(dd.roof.bulkheads >= 16)) { console.log('
 if (dd.roofSel.recommended !== 'efr-dd' || !dd.roofSel.ok) { console.log('  FAIL roof not linked to product usage'); failed++; }
 if (!(dd.roofSel.rows.length >= 5)) { console.log('  FAIL roof option evaluation missing'); failed++; }
 if (!dd.layouts.roofSchedule.doubleDeck || !(dd.layouts.roofSchedule.rimDepth >= 1000)) { console.log('  FAIL deck layout not double deck'); failed++; }
+const deckCheck = dd.checks.find((c) => /roof deck plate/i.test(c.item));
+console.log(`deck plate check: ${deckCheck ? `${deckCheck.required} / ${deckCheck.provided} ${deckCheck.ok ? 'PASS' : 'CHECK'}` : 'missing'}`);
+if (!deckCheck) { console.log('  FAIL floating roof deck check missing'); failed++; }
+else if (!deckCheck.ok) { console.log('  FAIL compliant floating roof deck flagged'); failed++; }
 
 const r = dd.boq.rates;
 const discSum = dd.boq.discipline.reduce((a, x) => a + x.amount, 0);
@@ -109,20 +113,35 @@ if (!opt.best || !(opt.best.cost > 0)) { console.log('  FAIL optimiser returned 
 const pb = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr' });
 const pAdj = computeDesign({
   ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr',
-  propSupplyShare: 0.5, propFrInd: 12000, propThreshold: 0.01, propDuty: 0.1, propUplift: 0.08,
+  propSupplyShare: 0.5, propThreshold: 0.01, propDuty: 0.1, propUplift: 0.08,
 });
 const bu = pb.proposal.buildUp;
 const priceOf = (p, id) => p.options.find((o) => o.id === id).amount;
 const totalsOK = ['A', 'B', 'C'].every((id) => Math.abs(bu.subtotal[id] + bu.uplift[id] - priceOf(pb.proposal, id)) < 2);
 const lineSumOK = ['A', 'B', 'C'].every((id) => Math.abs(bu.rows.reduce((a, r) => a + r[id], 0) - bu.subtotal[id]) < 5);
 const supplyOnlyDropped = priceOf(pAdj.proposal, 'A') < priceOf(pb.proposal, 'A');
-const indiaFreightRaised = pAdj.proposal.sourcing.options.find((s) => s.id === 'ind').freightCost > pb.proposal.sourcing.options.find((s) => s.id === 'ind').freightCost;
+const indiaDutyRaised = pAdj.proposal.sourcing.options.find((s) => s.id === 'ind').dutyCost > pb.proposal.sourcing.options.find((s) => s.id === 'ind').dutyCost;
 const basisOK = pAdj.proposal.priceBasis.supplyShare === 50 && pAdj.proposal.priceBasis.duty === 10 && pAdj.proposal.sourcing.options.find((s) => s.id === 'ind').dutyCost > 0;
 console.log(`\nproposal knobs: supply-only ${Math.round(priceOf(pb.proposal, 'A') * pb.boq.fx).toLocaleString()} -> ${Math.round(priceOf(pAdj.proposal, 'A') * pAdj.boq.fx).toLocaleString()} ${pb.boq.currency}`);
-console.log(`build-up: subtotal+uplift ${totalsOK ? 'OK' : 'FAIL'}  lines sum ${lineSumOK ? 'OK' : 'FAIL'}  knobs applied ${supplyOnlyDropped && indiaFreightRaised && basisOK ? 'OK' : 'FAIL'}`);
+console.log(`build-up: subtotal+uplift ${totalsOK ? 'OK' : 'FAIL'}  lines sum ${lineSumOK ? 'OK' : 'FAIL'}  knobs applied ${supplyOnlyDropped && indiaDutyRaised && basisOK ? 'OK' : 'FAIL'}`);
 if (!totalsOK) { console.log('  FAIL build-up subtotal does not match option price'); failed++; }
 if (!lineSumOK) { console.log('  FAIL build-up lines do not sum to subtotal'); failed++; }
-if (!(supplyOnlyDropped && indiaFreightRaised && basisOK)) { console.log('  FAIL assumption knobs not applied'); failed++; }
+if (!(supplyOnlyDropped && indiaDutyRaised && basisOK)) { console.log('  FAIL assumption knobs not applied'); failed++; }
+
+// The Transport tab and the fabrication location study must quote one route model.
+const shared = computeDesign({ ...defaultInput(), fabCity: 'mundra', siteCity: 'manama', transportMode: 'sea' });
+const indRow = shared.proposal.sourcing.options.find((o) => o.id === 'ind');
+const ksaRow = shared.proposal.sourcing.options.find((o) => o.id === 'ksa');
+const localRow = shared.proposal.sourcing.options.find((o) => o.id === 'local');
+const routeTotal = shared.proposal.logistics.total;
+const studyTotal = indRow.freightCost + indRow.handlingCost + indRow.dutyCost;
+const sharedOK = Math.abs(routeTotal - studyTotal) < 2
+  && indRow.transitDays === shared.proposal.logistics.transitDays
+  && indRow.lead === Math.ceil(shared.proposal.logistics.transitDays / 7)
+  && Math.abs(localRow.transportTotal) < 1
+  && ksaRow.gccFree && ksaRow.dutyCost === 0;
+console.log(`shared route model: Transport ${routeTotal} vs location study ${studyTotal} on ${indRow.transitDays} d, local ${localRow.transportTotal}, KSA duty ${ksaRow.dutyCost}`);
+if (!sharedOK) { console.log('  FAIL Transport tab and location study disagree'); failed++; }
 
 // Manual shell course schedule, plate thickness overrides and the annular option
 const man = computeDesign({
@@ -173,6 +192,35 @@ for (const id of ['conventional', 'jacking']) {
 if ('method' in tallMan.proposal.construction || 'methodWhy' in tallMan.proposal.construction) { console.log('  FAIL proposal keeps its own copy of method text'); failed++; }
 if (tallMan.proposal.construction.recommendation.name !== tallMan.docs.erection.name) { console.log('  FAIL proposal and method statement quote different erection methods'); failed++; }
 if (!tallMan.docs.methodology.find((s) => s.title.includes('erection')).bullets.some((b) => b.includes(tallMan.erection.equipment))) { console.log('  FAIL method statement does not use the catalogue equipment text'); failed++; }
+
+// Payment plan, transport plan and automation plan
+const plans = computeDesign(defaultInput());
+const pp = plans.proposal.paymentPlan;
+console.log(`\npayment plan: ${pp.milestones.length} milestones, ${pp.totalPct}% total, material ${pp.materialShare}% of price, material payments ${pp.materialFundedPct}%, before dispatch ${pp.dispatchPct}%`);
+if (pp.milestones.length !== 7 || pp.totalPct !== 100) { console.log('  FAIL payment milestones do not total 100% in seven steps'); failed++; }
+if (Math.abs(pp.totalAmount - pp.contract) > 2) { console.log('  FAIL milestone amounts do not sum to the contract'); failed++; }
+if (pp.retentionPct !== 0 && Math.abs(pp.netContract - (pp.contract - pp.retentionAmount)) > 2) { console.log('  FAIL retention not deducted from the net'); failed++; }
+const withHold = computeDesign({ ...defaultInput(), payRetention: 5 }).proposal.paymentPlan;
+if (withHold.retentionPct !== 5 || !(withHold.netContract < withHold.contract) || !(withHold.totalAmount === withHold.contract)) { console.log('  FAIL retention input not applied'); failed++; }
+
+const lgLocal = plans.proposal.logistics;
+const lgIntl = computeDesign({ ...defaultInput(), fabCity: 'shanghai', siteCity: 'manama' }).proposal.logistics;
+const lgGcc = computeDesign({ ...defaultInput(), fabCity: 'dubai', siteCity: 'manama' }).proposal.logistics;
+const lgRoad = computeDesign({ ...defaultInput(), fabCity: 'dammam', siteCity: 'manama', transportMode: 'road' }).proposal.logistics;
+console.log(`transport: local ${lgLocal.mode} ${lgLocal.total} | Shanghai->Manama ${lgIntl.mode} ${lgIntl.mainKm} km duty ${lgIntl.dutyRate}% ${lgIntl.total} | Dubai->Manama duty ${lgGcc.dutyRate}% | road ${lgRoad.mode}`);
+if (!lgLocal.sameCity || lgLocal.mode !== 'none' || lgLocal.total !== 0) { console.log('  FAIL same-city transport is not zero'); failed++; }
+if (!lgIntl.crossBorder || lgIntl.mode !== 'sea' || !(lgIntl.total > 0) || !(lgIntl.dutyRate > 0)) { console.log('  FAIL cross-border sea route not costed with duty'); failed++; }
+if (!lgGcc.gccFree || lgGcc.dutyRate !== 0) { console.log('  FAIL GCC route is not duty free'); failed++; }
+if (lgRoad.mode !== 'road' || !(lgRoad.total > 0)) { console.log('  FAIL road mode override not honoured'); failed++; }
+if (!(lgIntl.transitDays > lgLocal.transitDays)) { console.log('  FAIL transit time does not grow with distance'); failed++; }
+
+const au = plans.proposal.automation;
+const auOff = computeDesign({ ...defaultInput(), autoSet: 'none' }).proposal.automation;
+console.log(`automation: ${au.adopted.length}/${au.measures.length} selected, ${au.mhSavedPct}% man-hours, ${au.daysSaved} days, spend ${au.cost}, net ${au.net}`);
+if (au.measures.length < 8) { console.log('  FAIL automation catalogue too short'); failed++; }
+if (!(au.manhoursAfter < au.baselineMH) || !(au.daysSaved > 0) || !(au.cost > 0)) { console.log('  FAIL automation totals not computed'); failed++; }
+if (auOff.adopted.length !== 0 || auOff.cost !== 0 || auOff.daysSaved !== 0) { console.log('  FAIL explicit empty automation set not honoured'); failed++; }
+if (!au.measures.every((m) => m.selected === false || m.applies)) { console.log('  FAIL a non-applicable measure is selected'); failed++; }
 
 console.log(failed ? `\n${failed} FAILURES` : '\nALL ENGINE CHECKS PASSED');
 process.exit(failed ? 1 : 0);

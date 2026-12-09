@@ -2,6 +2,8 @@
 // fabrication-location study (BHD / Bahrain basis) and attachment register.
 import { r2, recommendErection, ERECTION_METHODS } from './core.js';
 import { COUNTRIES, BHD_TO_USD } from '../data/standards.js';
+import { buildPaymentPlan, buildLogistics, buildAutomation, costRoute, TRANSPORT_RATES } from './commercial.js';
+import { findCity, cityLabel } from '../data/cities.js';
 
 const VALIDITY_DAYS = 90;
 const pctTxt = (v) => `${r2(v * 100, 1)}%`;
@@ -73,9 +75,6 @@ export function buildProposal(ctx) {
   const fabKsa = fact('propFabKsa', 0.92, 0.3, 1.5);
   const fabUae = fact('propFabUae', 0.90, 0.3, 1.5);
   const fabInd = fact('propFabInd', 0.72, 0.3, 1.5);
-  const frKsa = fact('propFrKsa', 4200, 0, 1e6);
-  const frUae = fact('propFrUae', 5800, 0, 1e6);
-  const frInd = fact('propFrInd', 9500, 0, 1e6);
   const dutyRate = fact('propDuty', 0.05, 0, 0.5);
   const assemblyRate = fact('propAssembly', 0.06, 0, 0.5);
   const threshold = fact('propThreshold', 0.05, 0, 0.5);
@@ -137,13 +136,25 @@ export function buildProposal(ctx) {
     { area: 'Documentation', scope: 'As-built drawings, ITP/QC records, mill certificates, O&M manual, spare parts list.', deliverable: 'D-19' },
   ];
 
+  // One payment plan feeds the Proposal tab, the printed proposal and the
+  // commercial terms, so the milestone table and the wording cannot drift.
+  const materialValue = steelwork + appurtValue + sealValue;
+  const paymentPlan = buildPaymentPlan({ contract: optC, materialValue, retentionPct: inp.payRetention });
+  const paymentTerms = paymentPlan.milestones.map((m) => `${m.pct}% ${m.short}`).join(', ');
+  const logistics = buildLogistics({ inp, tonnes, fabValue: materialValue, geo, dutyRate });
+  const automation = buildAutomation({
+    inp, geo, fluid, schedule, contract: optC, tonnes,
+    weldLength: ctx.weld ? ctx.weld.totalLength : 0,
+  });
+
   const commercialScope = [
     { item: 'Price basis', detail: `DDP ${inp.location || 'site'}, Kingdom of Bahrain — supply, fabrication, transport, erection and testing` },
     { item: 'Quotation currency', detail: `${boq.currency || 'BHD'} (Bahraini Dinar), pegged at 1 BHD = ${BHD_TO_USD} USD` },
     { item: 'Validity', detail: `${VALIDITY_DAYS} days from the date of this proposal` },
     { item: 'Taxes', detail: `VAT ${Math.round((boq.taxPct || 0.1) * 100)}% shown separately; customs duty on non-GCC goods included in the sourcing study` },
-    { item: 'Payment terms', detail: '10% advance, 60% against fabrication and dispatch, 25% on mechanical completion, 5% on handover' },
-    { item: 'Retention', detail: '5% for 12 months from provisional acceptance, or bank guarantee in lieu' },
+    { item: 'Payment terms', detail: `${paymentTerms} — ${paymentPlan.totalPct}% in seven milestones, ${paymentPlan.dispatchPct}% paid before dispatch` },
+    { item: 'Retention', detail: paymentPlan.retentionPct === 0 ? 'No retention withheld; a 0% hold is applied to each certificate' : `${paymentPlan.retentionPct}% for 12 months from provisional acceptance, or bank guarantee in lieu` },
+    { item: 'Transport basis', detail: logistics.sameCity ? `Prefabrication and erection in ${logistics.fab.name} — no freight, duty or insurance` : `${logistics.fab.name} to ${logistics.site.name} by ${logistics.mode === 'none' ? 'local road' : logistics.mode}, ${logistics.transitDays} days transit; transport estimate shown separately` },
     { item: 'Performance security', detail: '10% performance bond valid to the end of the warranty period' },
     { item: 'Warranty', detail: '24 months from commissioning or 30 months from dispatch, whichever is earlier' },
     { item: 'Liquidated damages', detail: '0.5% of contract value per week of delay, capped at 10%' },
@@ -152,12 +163,7 @@ export function buildProposal(ctx) {
     { item: 'Spares', detail: 'Two-year recommended spares list priced separately on request' },
   ];
 
-  const payment = [
-    { milestone: 'Contract award / advance payment', pct: 10, trigger: 'Signed contract and advance guarantee' },
-    { milestone: 'Fabrication and dispatch', pct: 60, trigger: 'FAT, NDT records and dispatch clearance' },
-    { milestone: 'Mechanical completion', pct: 25, trigger: 'Erection complete and hydro test passed' },
-    { milestone: 'Handover', pct: 5, trigger: 'As-built dossier accepted and retention released' },
-  ];
+  const payment = paymentPlan.milestones.map((m) => ({ milestone: m.milestone, pct: m.pct, trigger: m.trigger }));
 
   const Y = '●';
   const S = '○';
@@ -245,38 +251,65 @@ export function buildProposal(ctx) {
   };
 
   // --------------------------------------------------------------- sourcing
+  // Every option is a prefabrication city for the same site city. Freight,
+  // duty and transit time come from costRoute — the same model that feeds the
+  // Transport tab — so the two pages cannot quote different numbers.
   const localFab = steelwork * supplyShare;
   const common = steelwork * (1 - supplyShare) + appurtValue + sealValue;
+  const siteCity = findCity(inp.siteCity);
+  const routeOf = (cityId) => costRoute({
+    fabCity: cityId, siteCity: siteCity.id, mode: inp.transportMode,
+    tonnes, cargo: materialValue, geo, dutyRate,
+  });
+  const routeNote = (r, s) => {
+    if (s.id === 'onsite') return 'Mobile rolling line at site — no transport of rolled sections.';
+    if (r.sameCity) return 'Same city — no freight, duty or clearance.';
+    if (r.gccFree) return 'GCC free circulation — duty free; clearance and documents included.';
+    return 'Import — duty, clearance, insurance and documents included.';
+  };
   const sources = [
-    { id: 'bh', short: 'Bahrain', name: 'Bahrain — local fabrication', country: 'Bahrain', mode: 'Road within Bahrain', fabFactor: 1.0, freight: 0, duty: 0, lead: 0, imported: false, extra: 0, note: 'Baseline. Local shop rolling, short delivery, easiest inspection and no customs.' },
-    { id: 'ksa', short: 'KSA', name: 'Saudi Arabia — Dammam / Jubail', country: 'KSA', mode: 'Road via King Fahd Causeway', fabFactor: fabKsa, freight: frKsa, duty: 0, lead: 3, imported: true, extra: 0, note: 'GCC goods in free circulation — no customs duty. Road permits for wide loads.' },
-    { id: 'uae', short: 'UAE', name: 'UAE — Jebel Ali / Sharjah', country: 'UAE', mode: 'Sea freight to Khalifa Bin Salman', fabFactor: fabUae, freight: frUae, duty: 0, lead: 4, imported: true, extra: 0, note: 'GCC duty-free, 2–3 days sailing, well-established heavy fabrication yards.' },
-    { id: 'ind', short: 'India', name: 'India — Mundra / Chennai', country: 'India', mode: 'Sea freight, break-bulk', fabFactor: fabInd, freight: frInd, duty: dutyRate, lead: 10, imported: true, extra: 0, note: `Lowest fabrication cost, but ${pctTxt(dutyRate)} customs duty, longer voyage and mandatory TPI before shipment.` },
-    { id: 'onsite', short: 'On-site BH', name: 'On-site fabrication in Bahrain (mobile rolling line)', country: 'Bahrain', mode: 'Site workshop', fabFactor: 1.06, freight: 0, duty: 0, lead: 2, imported: false, extra: ROLLING.mobilisation + 900000, note: 'Rolling machine and workshop mobilised to site; avoids all transport limits and large crane lifts of fabricated sections.' },
+    { id: 'local', short: 'Local', cityId: siteCity.id, name: `Local fabrication — ${siteCity.name}`, country: siteCity.country, fabFactor: 1.0, imported: false, extra: 0 },
+    { id: 'ksa', short: 'KSA', cityId: 'jubail', name: 'Saudi Arabia — Jubail / Dammam', country: 'Saudi Arabia', fabFactor: fabKsa, imported: true, extra: 0 },
+    { id: 'uae', short: 'UAE', cityId: 'dubai', name: 'UAE — Jebel Ali / Sharjah', country: 'UAE', fabFactor: fabUae, imported: true, extra: 0 },
+    { id: 'ind', short: 'India', cityId: 'mundra', name: 'India — Mundra / Chennai', country: 'India', fabFactor: fabInd, imported: true, extra: 0 },
+    { id: 'onsite', short: 'On-site', cityId: siteCity.id, name: `${siteCity.name} — on-site workshop`, country: siteCity.country, fabFactor: 1.06, imported: false, extra: ROLLING.mobilisation + 900000 },
   ];
   const scale = Math.min(scaleCap, tonnes / 20000);   // larger packages attract better shop and freight rates
+  const localAmount = localFab + common;               // the local route has no freight or duty
+  let localRef = null;
   const sourcing = sources.map((s) => {
+    const route = routeOf(s.cityId);
     const factor = s.imported ? Math.max(0.65, s.fabFactor - scale) : s.fabFactor;
     const fab = localFab * factor;
-    const freightCost = tonnes * s.freight;
-    const dutyCost = (fab + freightCost) * s.duty;
+    const freightCost = route.groups.movement;
+    const handlingCost = route.groups.handling;
+    const dutyCost = route.groups.duty;
     const assemblyCost = s.imported ? localFab * assemblyRate : 0;
-    const amount = fab + common + freightCost + dutyCost + s.extra + assemblyCost;
-    return {
-      ...s, fabFactor: r2(factor, 3), fab: r2(fab, 0), common: r2(common, 0),
-      freightCost: r2(freightCost, 0), dutyCost: r2(dutyCost, 0), assemblyCost: r2(assemblyCost, 0),
-      extraCost: r2(s.extra, 0), amount: r2(amount, 0), delta: r2(amount - (localFab + common), 0),
-      leadTotal: schedule.projectWeeks + s.lead,
+    const amount = fab + common + freightCost + handlingCost + dutyCost + s.extra + assemblyCost;
+    const leadWeeks = Math.ceil(route.transitDays / 7);
+    const row = {
+      ...s, mode: route.sameCity ? 'Same city' : `${route.mode === 'sea' ? 'Sea' : route.mode === 'air' ? 'Air' : 'Road'} · ${route.transitDays} d`,
+      modeName: route.modeName, transitDays: route.transitDays, lead: leadWeeks,
+      leadTotal: schedule.projectWeeks + leadWeeks,
+      gccFree: route.gccFree, dutyPct: route.dutyRate,
+      transportTotal: r2(route.total, 0),
+      fabFactor: r2(factor, 3), fab: r2(fab, 0), common: r2(common, 0),
+      freightCost: r2(freightCost, 0), handlingCost: r2(handlingCost, 0), dutyCost: r2(dutyCost, 0),
+      assemblyCost: r2(assemblyCost, 0), extraCost: r2(s.extra, 0),
+      amount: r2(amount, 0), delta: r2(amount - localAmount, 0),
+      note: routeNote(route, s),
     };
+    if (s.id === 'local') localRef = row;
+    return row;
   });
   const best = sourcing.reduce((a, b) => (b.amount < a.amount ? b : a), sourcing[0]);
-  const local = sourcing[0];
+  const local = localRef || sourcing[0];
   const savingPct = local.amount > 0 ? (local.amount - best.amount) / local.amount : 0;
   // Importing only pays if it beats local by enough to cover duty, inspection and schedule risk.
   let recommended = best;
   let recommendWhy = '';
-  if (best.id === 'bh') {
-    recommendWhy = `Local fabrication in Bahrain is the lowest-cost route at ${r2(tonnes, 0)} t — imported plate savings are absorbed by freight, duty and re-assembly.`;
+  if (best.id === 'local') {
+    recommendWhy = `Local fabrication in ${siteCity.name} is the lowest-cost route at ${r2(tonnes, 0)} t — imported plate savings are absorbed by freight, duty and re-assembly.`;
   } else if (savingPct < threshold) {
     recommended = local;
     recommendWhy = `${best.name} is ${r2(savingPct * 100, 1)}% cheaper, below the ${pctTxt(threshold)} minimum saving set for imports — duty, pre-shipment inspection and the ${best.lead}-week longer lead time absorb the difference. Local fabrication is recommended.`;
@@ -336,6 +369,9 @@ export function buildProposal(ctx) {
     technicalScope,
     commercialScope,
     payment,
+    paymentPlan,
+    logistics,
+    automation,
     matrix,
     matrixLegend: '● Contractor   ○ Client / third party   — Not in scope',
     inclusions,
@@ -356,6 +392,9 @@ export function buildProposal(ctx) {
       recommendedId: recommended.id,
       savingPct: r2(savingPct * 100, 1),
       recommendation: recommendSource,
+      site: { id: siteCity.id, name: cityLabel(siteCity), country: siteCity.country },
+      selectedFabCity: inp.fabCity,
+      selectedRoute: logistics.total,
       rolling,
       crane: lifts,
     },
@@ -372,7 +411,11 @@ export function buildProposal(ctx) {
       scaleCap: r2(scaleCap * 100, 1),
       scale: r2(scale * 100, 2),
       fabFloor: 65,
-      freight: { ksa: r2(frKsa, 0), uae: r2(frUae, 0), ind: r2(frInd, 0) },
+      transportModel: {
+        roadPerTKm: TRANSPORT_RATES.roadPerTKm, roadMinPerT: TRANSPORT_RATES.roadMinPerT,
+        seaPerTKm: TRANSPORT_RATES.seaPerTKm, seaMinPerT: TRANSPORT_RATES.seaMinPerT,
+        airPerTKm: TRANSPORT_RATES.airPerTKm, portPerT: TRANSPORT_RATES.portPerT,
+      },
       fab: { ksa: r2(fabKsa * 100, 0), uae: r2(fabUae * 100, 0), ind: r2(fabInd * 100, 0) },
     },
     attachments,

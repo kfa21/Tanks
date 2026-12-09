@@ -165,6 +165,7 @@ body.side-hidden .sidebar { display: none; }
 
 .field input[type="number"],
 .field input[type="text"],
+.field input[type="search"],
 .field input[type="date"],
 .field select {
   width: 100%;
@@ -194,8 +195,13 @@ body.side-hidden .sidebar { display: none; }
 /* proposal assumption editor — light inputs inside a card */
 .assump-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 0 14px; margin-bottom: 12px; }
 .assump-grid .field > span { color: #475569; }
-.assump-grid .field input[type="number"] { background: #fff; border: 1px solid var(--line-2); color: var(--ink); }
-.assump-grid .field input[type="number"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(245, 158, 11, .18); }
+.assump-grid .field input[type="number"],
+.assump-grid .field input[type="search"],
+.assump-grid .field select { background: #fff; border: 1px solid var(--line-2); color: var(--ink); }
+.assump-grid .field input[type="number"]:focus,
+.assump-grid .field input[type="search"]:focus,
+.assump-grid .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(245, 158, 11, .18); }
+.city-filter::placeholder { color: #94a3b8; }
 
 .hint { font-size: 10.5px; color: #64748b; line-height: 1.45; margin: 4px 0 0; }
 .link {

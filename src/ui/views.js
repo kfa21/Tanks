@@ -1,11 +1,16 @@
 // HTML renderers for each workspace tab.
 import * as DW from '../render/drawings.js';
 import { PLATE_THICKNESS } from '../data/standards.js';
+import { CITIES, cityLabel } from '../data/cities.js';
+import { transportModes } from '../engine/commercial.js';
 
 export const TABS = [
   { id: 'design', label: 'Design' },
   { id: 'ai', label: 'AI reader' },
   { id: 'proposal', label: 'Proposal' },
+  { id: 'payment', label: 'Payment plan' },
+  { id: 'logistics', label: 'Transport plan' },
+  { id: 'automation', label: 'Automation' },
   { id: 'shell', label: 'Shell design' },
   { id: 'roof', label: 'Roof & bottom' },
   { id: 'attachments', label: 'Attachments' },
@@ -147,8 +152,6 @@ function proposalTab(d) {
   const mx = (v) => (v === '●' ? '<span class="mx y">●</span>' : v === '○' ? '<span class="mx s">○</span>' : '<span class="mx n">—</span>');
   const basis = p.priceBasis;
   const bu = p.buildUp;
-  const F = d.boq.fx || 1;
-  const curSym = (SYM[p.currency] || p.currency + ' ').trim();
   const propIn = (label, name, shown, opts = {}) => {
     const scale = opts.scale === undefined ? 1 : opts.scale;
     const ds = scale !== 1 ? ` data-scale="${scale}"` : '';
@@ -173,11 +176,10 @@ function proposalTab(d) {
   ]);
 
   const srcRows = src.options.map((s) => [
-    `<strong>${esc(s.name)}</strong>`, esc(s.mode), M(s.amount),
+    `<strong>${esc(s.name)}</strong> ${s.id === src.recommendedId ? badge(true, 'Recommended') : s.id === src.bestId ? '<span class="muted">lowest cost</span>' : ''}<div class="muted small">${esc(s.note)}</div>`,
+    esc(s.mode), M(s.amount),
     s.delta === 0 ? '<span class="muted">baseline</span>' : `${s.delta > 0 ? '+' : '−'}${M0(Math.abs(s.delta))}`,
-    `${s.leadTotal} weeks`,
-    s.id === src.recommendedId ? badge(true, 'Recommended') : s.id === src.bestId ? '<span class="muted">lowest cost</span>' : '',
-    `<span class="muted">${esc(s.note)}</span>`,
+    `${s.leadTotal} wk`,
   ]);
 
   const buRows = bu.rows.map((r) => [esc(r.label), `<span class="muted small">${esc(r.note)}</span>`, money(r.A), money(r.B), money(r.C)]);
@@ -195,8 +197,10 @@ function proposalTab(d) {
     ['Fabrication index applied', ...src.options.map((s) => `<span class="muted">${srcCell(s, 'fabFactor')}</span>`)],
     ['Fabricated supply', ...src.options.map((s) => srcCell(s, 'fab'))],
     ['Equipment, seals & site share', ...src.options.map((s) => srcCell(s, 'common'))],
-    ['Freight', ...src.options.map((s) => srcCell(s, 'freightCost', { dashZero: true }))],
+    ['Freight, port & permits', ...src.options.map((s) => srcCell(s, 'freightCost', { dashZero: true }))],
+    ['Clearance, insurance & documents', ...src.options.map((s) => srcCell(s, 'handlingCost', { dashZero: true }))],
     ['Customs duty', ...src.options.map((s) => srcCell(s, 'dutyCost', { dashZero: true }))],
+    ['<strong>Transport total</strong>', ...src.options.map((s) => `<strong>${M(s.transportTotal)}</strong>`)],
     ['Site re-assembly', ...src.options.map((s) => srcCell(s, 'assemblyCost', { dashZero: true }))],
     ['Workshop / mobilisation', ...src.options.map((s) => srcCell(s, 'extraCost', { dashZero: true }))],
     ['<strong>Landed cost</strong>', ...src.options.map((s) => `<strong>${M(s.amount)}</strong>`)],
@@ -291,17 +295,15 @@ function proposalTab(d) {
     'Tandem lifts are required only where the roof package exceeds the single-crane chart capacity.',
   ])}</div>`, 'heaviest lift governs the crane class')}
 
-  ${card('Fabrication location study — Bahrain base', tbl(
-    ['Option', 'Transport', `Landed cost (${esc(p.currency)})`, 'Δ vs local', 'Lead time', 'Route', 'Comment'],
+  ${card(`Fabrication location study — ${src.site ? src.site.name : p.city} site`, tbl(
+    ['Option', 'Transport', `Landed cost (${esc(p.currency)})`, 'Δ vs local', 'Lead'],
     srcRows, 'compact num',
   ) + `<div class="savings">${esc(src.recommendation.text)}</div>
-    <p class="muted small">Freight is estimated on ${n1(p.tank.tonnes)} t of steel; customs duty at ${basis.duty}% applies to non-GCC origin only. VAT is excluded throughout. Add 2–3% for marine insurance and port handling on sea freight.</p>`)}
+    <p class="muted small">Each option is a prefabrication city for the site city set in the Transport tab. Freight, duty, insurance, documentation and transit days come from the same route model as the Transport tab, so a city pair shows the same figures in both pages. VAT is excluded throughout.</p>
+    <p class="muted small">Selected route in the Transport tab: <strong>${esc((CITIES.find((c) => c.id === src.selectedFabCity) && cityLabel(CITIES.find((c) => c.id === src.selectedFabCity))) || src.selectedFabCity)}</strong> → ${esc(src.site ? src.site.name : p.city)} — <strong>${M(src.selectedRoute)}</strong>.</p>`, 'one route model · site city from the Transport tab')}
 
   ${card('Sourcing cost build-up & assumptions', `
     <div class="assump-grid">
-      ${propIn(`Freight — KSA <em>${curSym}/t</em>`, 'propFrKsa', basis.freight.ksa * F, { scale: 1 / F, step: 0.1, min: 0 })}
-      ${propIn(`Freight — UAE <em>${curSym}/t</em>`, 'propFrUae', basis.freight.uae * F, { scale: 1 / F, step: 0.1, min: 0 })}
-      ${propIn(`Freight — India <em>${curSym}/t</em>`, 'propFrInd', basis.freight.ind * F, { scale: 1 / F, step: 0.1, min: 0 })}
       ${propIn('Customs duty (non-GCC) <em>%</em>', 'propDuty', basis.duty, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
       ${propIn('Import re-assembly <em>% of local fab</em>', 'propAssembly', basis.importAssembly, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
       ${propIn('Minimum import saving <em>%</em>', 'propThreshold', basis.threshold, { scale: 0.01, step: 0.5, min: 0, max: 50 })}
@@ -311,8 +313,8 @@ function proposalTab(d) {
       ${propIn('Fabrication index — India <em>% of local</em>', 'propFabInd', basis.fab.ind, { scale: 0.01, step: 1, min: 30, max: 150 })}
     </div>
     ${tbl(['Cost element', ...src.options.map((s) => esc(s.short))], srcBuildRows, 'compact num')}
-    <p class="muted small">Freight is charged on ${n1(p.tank.tonnes)} t. Import fabricators are discounted ${basis.scale}% for package size (cap ${basis.scaleCap}%) and floored at ${basis.fabFloor}% of the local index. Duty applies to fabrication plus freight on non-GCC origin; an import is only recommended when it beats local by more than ${basis.threshold}%.</p>`,
-    'used by the location study above')}
+    <p class="muted small">Freight and handling are computed from the route distance and mode on ${n1(p.tank.tonnes)} t, with the same rates as the Transport tab. Duty is charged on the material value plus freight and insurance; an import is only recommended when it beats local by more than ${basis.threshold}%. Import fabricators are discounted ${basis.scale}% for package size (cap ${basis.scaleCap}%) and floored at ${basis.fabFloor}% of the local index.</p>`,
+    'used by the location study above · freight from the route model')}
 
   ${card('On-site rolling machine', `<div class="grid2">${dl([
     ['Required for this tank', src.rolling.needed ? badge(true, 'Yes') : '<span class="muted">No — shop rolling</span>'],
@@ -331,6 +333,174 @@ function proposalTab(d) {
   ${card('Assumptions & clarifications', ul(p.assumptions))}
 
   <p class="footnote">Budgetary proposal generated from the parametric design. Firm quotation requires vendor plate prices, freight and duty confirmation, a geotechnical report and the client's specification. All prices in ${esc(p.currency)} unless stated.</p>`;
+}
+
+/* ------------------------------------------------------------ payment plan */
+function paymentTab(d) {
+  const p = d.proposal;
+  const plan = p && p.paymentPlan;
+  if (!plan) return viewHead('Payment plan', 'Payment data is not available for this design');
+  const M = (v) => fmtMoney(v, d.boq);
+
+  const rows = plan.milestones.map((m) => [
+    `<span class="muted">${m.no}</span>`,
+    `<strong>${esc(m.milestone)}</strong><div class="muted small">${esc(m.trigger)}</div>`,
+    `<strong>${m.pct}%</strong>`,
+    M(m.amount),
+    `<span class="muted small">${esc(m.kind)}</span>`,
+  ]);
+  rows.push(['', '<strong>Total</strong>', `<strong>${plan.totalPct}%</strong>`, `<strong>${M(plan.totalAmount)}</strong>`, '']);
+  rows.push([
+    '',
+    plan.retentionPct > 0 ? `Retention held — released on the defect liability certificate` : `<span class="muted">Retention held (0% — nothing withheld)</span>`,
+    plan.retentionPct > 0 ? `−${plan.retentionPct}%` : '<span class="muted">0%</span>',
+    plan.retentionPct > 0 ? `−${M(plan.retentionAmount)}` : '<span class="muted">—</span>',
+    '<span class="muted small">last line of the schedule</span>',
+  ]);
+  rows.push(['', '<strong>Net payable in the milestones</strong>', '', `<strong>${M(plan.netContract)}</strong>`, '']);
+
+  return `
+  ${viewHead('Milestone payment plan', `Material ${M(plan.materialValue)} · ${plan.materialShare}% of the price · material payments ${plan.materialFundedPct}%`, `<button class="btn" data-action="print-proposal">Print proposal</button>`)}
+  <div class="kpis">
+    ${kpi('Contract value (ex-VAT)', M(plan.contract), 'option C · turnkey')}
+    ${kpi('Material value', M(plan.materialValue), `${plan.materialShare}% of the price`)}
+    ${kpi('Paid before dispatch', `${plan.dispatchPct}%`, `${M((plan.contract * plan.dispatchPct) / 100)} in milestones 1–5`)}
+    ${kpi('Recovered by milestone 3', `${plan.earlyRecoveryPct}%`, `${plan.earlyPct}% of the price against the material cost`)}
+    ${kpi('Retention held', `${plan.retentionPct}%`, plan.retentionAmount > 0 ? M(plan.retentionAmount) : 'nothing withheld')}
+    ${kpi('Net payable', M(plan.netContract), 'after the retention hold')}
+  </div>
+
+  ${card('Payment schedule — material fully funded', tbl(
+    ['No', 'Milestone', '%', `Amount (${esc(p.currency)})`, 'Type'],
+    rows, 'compact num',
+  ), `material ${M(plan.materialValue)} · ${plan.materialShare}% of price · material payments ${plan.materialFundedPct}%`)}
+
+  ${card('Retention held (%) — added as the last line of the schedule', `
+    <label class="field compact-field"><span>Retention <em>%</em></span>
+      <input type="number" data-field="payRetention" value="${plan.retentionPct}" step="0.5" min="0" max="20">
+    </label>
+    <p class="muted small">Default 0% — no retention is withheld, and the seven milestones total ${plan.totalPct}% of the price. Edit the value to hold a percentage from each certificate.</p>`,
+    'edit to see the hold and the net payable')}
+
+  ${card('Notes on the schedule', ul(plan.notes))}
+
+  <p class="footnote">The percentages are a starting position for negotiation. They follow the cash profile of the works: plate order, drawing approval, material at the shop, monthly fabrication, pre-dispatch, hydro test and the final dossier.</p>`;
+}
+
+/* ----------------------------------------------------------- transport plan */
+const CITY_GROUPS = [...new Set(CITIES.map((c) => c.region))]
+  .map((region) => ({ region, cities: CITIES.filter((c) => c.region === region) }));
+
+function citySelect(label, name, value) {
+  return `<label class="field"><span>${label}</span>
+    <input type="search" class="city-filter" data-filter-city="${name}" placeholder="Search city or country" autocomplete="off" aria-label="Search ${esc(label)}">
+    <select data-field="${name}">
+    ${CITY_GROUPS.map((g) => `<optgroup label="${esc(g.region)}">${g.cities
+      .map((c) => `<option value="${c.id}" ${String(value) === c.id ? 'selected' : ''}>${esc(cityLabel(c))}</option>`)
+      .join('')}</optgroup>`).join('')}
+  </select></label>`;
+}
+
+function logisticsTab(d) {
+  const p = d.proposal;
+  const lg = p && p.logistics;
+  if (!lg) return viewHead('Transport plan', 'Transport data is not available for this design');
+  const M = (v) => fmtMoney(v, d.boq);
+
+  const rows = lg.rows.map((r) => [esc(r.label), `<span class="muted small">${esc(r.basis)}</span>`, r.amount ? M(r.amount) : '<span class="muted">—</span>']);
+  rows.push(['<strong>Total transport cost</strong>', `<span class="muted small">${lg.tonnes} t of fabricated steel</span>`, `<strong>${M(lg.total)}</strong>`]);
+
+  return `
+  ${viewHead('Transport plan', `${esc(lg.fab.name)} → ${esc(lg.site.name)} · ${lg.sameCity ? 'same city' : `${lg.straightKm.toLocaleString('en-US')} km direct`}`, `<button class="btn" data-action="print-proposal">Print proposal</button>`)}
+
+  ${card('Route selection', `
+    <div class="assump-grid">
+      ${citySelect('Prefabrication city', 'fabCity', lg.fab.id)}
+      ${citySelect('Construction city', 'siteCity', lg.site.id)}
+      <label class="field"><span>Transport mode</span><select data-field="transportMode">
+        ${transportModes().map((m) => `<option value="${m.id}" ${lg.requestedMode === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+      </select></label>
+    </div>
+    <p class="muted small">Select where the tank is prefabricated and where it is erected. The plan rebuilds the freight, customs, duty, insurance and documentation cost for the route.</p>
+    ${lg.sameCity ? '<p class="muted small"><strong>The two cities are the same, so the transport cost is zero.</strong> Choose a different prefabrication city to cost a cross-border move.</p>' : ''}`,
+    'two cities · cross-border cost when the countries differ')}
+
+  <div class="kpis">
+    ${kpi('Route', lg.sameCity ? 'Same city' : `${lg.straightKm.toLocaleString('en-US')} km`, lg.mode === 'none' ? 'no freight' : `${lg.mainKm.toLocaleString('en-US')} km by ${lg.mode}`)}
+    ${kpi('Transit', `${lg.transitDays} days`, `${lg.transitWeeks} weeks including clearance`)}
+    ${kpi('Transport cost', M(lg.total), `${lg.crossBorder ? 'cross-border' : 'domestic'} · ex-VAT`)}
+    ${kpi('Cost / tonne', M(lg.costPerTonne), `${lg.tonnes} t shipped`)}
+    ${kpi('Customs duty', `${lg.dutyRate}%`, lg.gccFree ? 'GCC origin — duty free' : lg.crossBorder ? 'of CIF value' : 'same country')}
+    ${kpi('Insurance', `${lg.insurancePct}%`, lg.crossBorder ? 'of CIF value' : 'not applicable')}
+  </div>
+
+  ${card('Transport cost build-up', tbl(['Cost line', 'Basis', `Amount (${esc(p.currency)})`], rows, 'compact num'), `${lg.modeName}`)}
+
+  <div class="grid2">
+    ${card('Route', dl([
+      ['Prefabrication', esc(lg.fab.name)],
+      ['Load-out port', esc(lg.fab.port)],
+      ['Construction', esc(lg.site.name)],
+      ['Discharge port', esc(lg.site.port)],
+      ['Mode', lg.mode === 'none' ? 'None' : lg.mode === 'sea' ? 'Sea freight (break-bulk)' : lg.mode === 'air' ? 'Air freight' : 'Road / trailer'],
+      ['Direct distance', `${lg.straightKm.toLocaleString('en-US')} km`],
+      ['Chargeable distance', `${lg.mainKm.toLocaleString('en-US')} km`],
+      ['Clearance', lg.crossBorder ? `${lg.transitDays > 3 ? lg.transitDays - 1 : lg.transitDays} days incl. customs` : 'none'],
+    ]), 'city pair')}
+    ${card('What changes with the route', ul(lg.notes))}
+  </div>
+
+  <p class="footnote">Freight rates are budget estimates per tonne. Get firm quotes for the actual plate package before issue. This transport estimate is not inside the quoted price unless the offer is DDP.</p>`;
+}
+
+/* --------------------------------------------------------------- automation */
+function automationTab(d) {
+  const p = d.proposal;
+  const a = p && p.automation;
+  if (!a) return viewHead('Automation & robotics', 'Automation data is not available for this design');
+  const M = (v) => fmtMoney(v, d.boq);
+
+  const rows = a.measures.map((m) => [
+    `<strong>${esc(m.name)}</strong> ${m.applies ? badge(true, esc(m.trade)) : badge(false, 'Not applicable', 'Not applicable')}<div class="muted small">${esc(m.what)}</div><div class="muted small">${esc(m.why)}</div>${m.recommended ? ' ' + badge(true, 'Recommended') : ''}`,
+    `${m.mhPct}%`,
+    `${m.days} d`,
+    M(m.cost),
+    m.net >= 0 ? `<strong>${M(m.net)}</strong>` : M(m.net),
+    m.applies
+      ? `<input type="checkbox" data-auto="${m.id}" ${m.selected ? 'checked' : ''} aria-label="Use ${esc(m.name)}">`
+      : '<span class="muted">—</span>',
+  ]);
+
+  const on = a.adopted.length;
+  return `
+  ${viewHead('Automation & robotics', `Speed up the site works and reduce manpower · ${on} of ${a.measures.length} measures selected`, `<button class="btn ghost" data-action="auto-recommended">Use recommended set</button>`)}
+
+  <div class="kpis">
+    ${kpi('Site man-hours', `${n0(a.baselineMH)} → ${n0(a.manhoursAfter)}`, `${a.mhSavedPct}% removed`)}
+    ${kpi('Peak manpower', `${a.peakManpower} → ${a.peakAfter}`, 'site workers at peak')}
+    ${kpi('Programme', `${d.schedule.projectDur} → ${a.programmeAfter} days`, `${a.weeksSaved} weeks saved`)}
+    ${kpi('Automation spend', M(a.cost), 'rental / project cost')}
+    ${kpi('Labour & delay saved', M(a.savings), `${M(a.delay)} from the shorter programme`)}
+    ${kpi('Net benefit', M(a.net), a.paybackPct ? `${a.paybackPct}% payback in this contract` : 'no payback')}
+  </div>
+
+  ${card('Measures considered', tbl(
+    ['Measure', 'Man-hours', 'Days', 'Cost', 'Net saving', 'Use'],
+    rows, 'compact num',
+  ), 'tick a measure to add it to the plan')}
+
+  ${card('Value basis', dl([
+    ['Site man-hour', `${a.rates.labourPerMH} INR`],
+    ['Programme day', `${a.rates.delayPctPerDay}% of contract value`],
+    ['Selected measures', `${on}`],
+    ['Man-hours removed', `${n0(a.savedMH)} of ${n0(a.baselineMH)}`],
+    ['Programme days removed', `${a.daysSaved} days`],
+    ['Spend', M(a.cost)],
+    ['Savings', M(a.savings)],
+    ['Net', M(a.net)],
+  ]) + ul(a.notes), 'how the numbers are made')}
+
+  <p class="footnote">Automation reduces site labour, not only cost. Fewer men at height and in confined spaces lowers the risk profile and helps where camp capacity or visas limit the site crew.</p>`;
 }
 
 /* -------------------------------------------------------------------- shell */
@@ -447,7 +617,7 @@ function roofTab(d) {
     <div class="two">
       ${editNum('Roof plate <em>mm</em>', 'tRoof', 'tRoofManual', inp, roof.tRoofAuto || roof.deckT, roof.type !== 'fixed')}
     </div>
-    <p class="muted small">Manual values are used as entered from standard mill plate and are still checked against the minimum (bottom 6 mm + CA, roof 4.8 mm + CA, annular per Table 5.4). Floating-roof deck plate is set by API 650 App. C and the vendor, so the roof override applies to fixed roofs only.</p>
+    <p class="muted small">Manual values are used as entered from standard mill plate and are still checked against the minimum (bottom 6 mm + CA, fixed-roof plate 4.8 mm + CA, annular per Table 5.4). Floating-roof deck plate is set by API 650 App. C and the vendor, so the roof override applies to fixed roofs only.</p>
   `, 'still checked against minimums')}
   ${d.roofSel ? card('Roof selection vs product', `
     <p><strong>${esc(d.roofSel.recommendedName)}</strong> &nbsp;${badge(d.roofSel.ok, 'Selected roof is suitable', 'Review selection')}</p>
@@ -465,7 +635,7 @@ function roofTab(d) {
     ['Rim gap', `${seals.gap * 1000} mm`],
   ]) + ul(seals.notes), 'API 650 App. C') : card('Rim seals', '<p class="muted">Fixed roof tank — no rim seal required. The roof is vented through the roof drains and vents listed above.</p>')}
   ${card('Roof and bottom notes', ul([
-    'Roof plates are minimum 4.8 mm plus corrosion allowance; thickness is governed by structural span rather than pressure.',
+    'Fixed-roof plates are minimum 4.8 mm plus corrosion allowance; floating-roof deck plates are a 4.8 mm nominal minimum (API 650 C.3.3.2), with any deck corrosion allowance by purchaser agreement (C.3.1.2). Thickness is governed by structural span rather than pressure.',
     'Annular plates are butt welded with sketch plates at the corners; the annular ring projects 50 mm outside the shell.',
     'Bottom plates lap in one direction and are vacuum box tested before the shell is erected.',
     'Roof drains are sized for the local rainfall intensity; confirm with the civil drainage design.',
@@ -634,7 +804,7 @@ function civilTab(d) {
 function systemsTab(d) {
   const { fire, cp, leak, seals } = d;
   return `
-  ${viewHead('Fire, cathodic protection & leak detection', 'NFPA 11 foam, API RP 651 CP, API 2350 overfill protection')}
+  ${viewHead('Fire, cathodic protection & leak detection', 'NFPA 11 foam · API RP 651 CP · API 2350 overfill — simple schemes, every routine check from grade')}
   <div class="kpis">
     ${kpi('Foam solution', `${n0(fire.foamSolution)} L/min`, `${fire.foamPct}% AFFF · ${fire.foamDuration} min`)}
     ${kpi('Fire water', `${n0(fire.waterDemand)} L/min`, `${n0(fire.waterStorage)} m³ storage`)}
@@ -665,7 +835,6 @@ function systemsTab(d) {
       ['Current demand', `${n2(cp.iInt)} A internal · ${n2(cp.iExt)} A external`],
       ['Anodes', `${cp.internalAnodes} internal + ${cp.externalAnodes} external`],
       ['Rectifier', `${cp.rectifierA} A / ${cp.rectifierV} V`],
-      ['Groundbed resistance', `${cp.groundbedR} Ω`],
       ['Design life', `${cp.anodeLife} years`],
       ['Test points', cp.testPoints],
       ['Reference electrodes', cp.referenceElectrodes]],
@@ -682,6 +851,14 @@ function systemsTab(d) {
       ['Sensitivity', esc(leak.sensitivity)]],
     'num',
   ) + ul(leak.notes))}
+  ${card('Maintenance & access', `
+    <p class="muted small">${esc(cp.access)}</p>
+    <p class="muted small">${esc(leak.access)}</p>
+    ${tbl(['System', 'Check', 'Interval', 'Access point'],
+      [...cp.maintenance, ...leak.maintenance].map((m) => [esc(m.system), esc(m.item), esc(m.interval), esc(m.access)]),
+      'compact num')}
+    <p class="muted small">The scheme uses one CP panel, ${cp.testPoints} test boxes, ${leak.sumps} collection sump and ${leak.wells} monitoring wells. No routine item needs tank entry or diving.</p>`,
+    'one short round, all from grade')}
   ${seals.required ? card('Rim seals', tbl(['Parameter', 'Value'], [['Primary', `${n1(seals.primary)} m`], ['Secondary', `${n1(seals.secondary)} m`], ['Gap', `${seals.gap * 1000} mm`], ['Material', esc(seals.material)]], 'num') + ul(seals.notes)) : ''}
   <div class="grid2 drawings-mini">
     <div><h4 class="fig-title">Foam system</h4>${DW.foamSVG(d)}</div>
@@ -1069,6 +1246,9 @@ export function renderView(tab, d, opt) {
     case 'design': return designTab(d);
     case 'ai': return aiTab();
     case 'proposal': return proposalTab(d);
+    case 'payment': return paymentTab(d);
+    case 'logistics': return logisticsTab(d);
+    case 'automation': return automationTab(d);
     case 'shell': return shellTab(d);
     case 'roof': return roofTab(d);
     case 'attachments': return attachmentsTab(d);

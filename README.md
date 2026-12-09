@@ -156,11 +156,21 @@ as JSON/CSV. Nothing is sent anywhere.
    schedule, per-course thickness), **Roof & bottom** (plate thickness overrides, annular ring on/off and
    its recommendation), **Plate layouts**, **Drawings** and the **3D model**.
 4. Review **Fire / CP / leak**, **Weld plan**, **ITP & QC**, **Methodology** and **Schedule**.
-5. Edit rates in the **BOQ** (press Enter after each edit) and check **Optimised BOQ** for a cheaper
+5. **Payment plan** sets the seven payment milestones and the retention hold. It shows what the client
+   pays before dispatch and how much of the material cost that covers. Edit the retention % to see the
+   hold and the net contract. The same plan prints in the proposal.
+6. **Transport plan** sets the prefabrication city and the construction city (around 140 major cities).
+   It computes the road or sea distance, transit time, freight, port handling, customs clearance, duty,
+   cargo insurance, export documentation and the site delivery. Duty follows the route: GCC to GCC is
+   duty free, other origins pay the destination duty. The estimate is separate from the quoted price.
+7. **Automation** lists the robotics and automation measures for the site works, with the man-hours and
+   programme days each one removes. Tick a measure, or use the recommended set. The tab shows the site
+   manpower, programme, spend, savings and payback.
+8. Edit rates in the **BOQ** (press Enter after each edit) and check **Optimised BOQ** for a cheaper
    geometry; click *Apply* to load it.
-6. **Report** prints the full design basis, calculations, drawings, BOQ, ITP, method statement and
+9. **Report** prints the full design basis, calculations, drawings, BOQ, ITP, method statement and
    schedule to PDF. **JSON** exports the design; the BOQ tab exports CSV.
-7. **Save** stores the project in the browser; the dropdown reloads it later.
+10. **Save** stores the project in the browser; the dropdown reloads it later.
 
 ### AI document reader
 
@@ -198,7 +208,7 @@ weights, so a retrained model can be published by pushing the JSON alone.
 | Allowable stresses | API 650 Table 5.2a values for A283-C, A36, A516-60/65/70, A573-58, 304L, 316L — **verify against the edition in force** |
 | Minimum thickness | API 650 Table 5.6a by diameter, plus corrosion allowance |
 | Bottom / annular | API 650 §5.4 and §5.5 / Table 5.4 practice, 50 mm projection outside the shell |
-| Roof | API 650 §5.10 and Appendix G; minimum 4.8 mm + CA, structural kg/m² allowances |
+| Roof | API 650 §5.10 and Appendix G; fixed-roof plates minimum 4.8 mm + CA, floating decks 4.8 mm nominal (App. C.3.3.2); structural kg/m² allowances |
 | Wind | `q = 0.613·V²`, Cf 0.7, overturning vs. dead-weight resisting moment |
 | Seismic | Appendix E screening: Fa/Fv by site class, SDS/SD1, impulsive + convective base shear |
 | Foundation | API 650 Appendix B ringwall; ring carries shell/roof, product carried by the subgrade |
@@ -232,7 +242,9 @@ src/
   engine/schedule.js       WBS, CPM, dates, Gantt data
   engine/layouts.js        shell/bottom/roof plate schedules
   engine/docs.js           design basis, ITP, QC plan, method statement, deliverables
+  engine/commercial.js     payment milestones, transport costing, automation plan
   engine/index.js          orchestration + optimiser
+  data/cities.js           major world cities for the transport plan
   render/drawings.js       all engineering drawings as SVG
   render/view3d.js         canvas 3D viewer
   ai/pdf.js                dependency-free PDF text-layer extraction
@@ -265,6 +277,13 @@ scripts/ai-test.js         PDF reader / extraction checks
 - **Change default rates**: `RATES` in `src/data/standards.js` (INR base) — or edit individual BOQ lines
   in the app (stored per project).
 - **Change NDT or foam defaults**: sidebar inputs, or `NDT_DEFAULTS` in `standards.js`.
+- **Change payment milestones**: `MILESTONES` in `src/engine/commercial.js` — the Proposal tab, the
+  commercial terms and the printed proposal all read that list.
+- **Change transport rates**: `TRANSPORT_RATES` in `src/engine/commercial.js` (INR base per tonne or
+  tonne-km).
+- **Add a city**: append to `CITIES` in `src/data/cities.js` (coordinates, port, GCC flag, duty).
+- **Change automation measures**: `MEASURES` in `src/engine/commercial.js` (man-hour share, days, cost
+  and the applicability test).
 - The engine is pure functions (`computeDesign(input) → design object`), so it can be called from Node,
   Bun or a build script to batch-generate tank packages.
 

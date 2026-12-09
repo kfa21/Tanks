@@ -12,6 +12,7 @@ import { buildSchedule } from './schedule.js';
 import { buildLayouts } from './layouts.js';
 import { buildDocs } from './docs.js';
 import { buildProposal } from './proposal.js';
+import { CITY_IDS } from '../data/cities.js';
 
 export const SCALAR_KEYS = [
   'projectName', 'client', 'location', 'country', 'docNo', 'rev', 'tankTag', 'fluidId', 'tankType', 'volume',
@@ -20,11 +21,11 @@ export const SCALAR_KEYS = [
   'siteClass', 'importance', 'soil', 'soilBearing', 'bottomSlope', 'bundHeight', 'foamType',
   'cpCurrentDensity', 'leakSystem', 'insulate', 'currency', 'fx', 'rateFactor', 'taxPct', 'rtPct', 'startDate',
   'propSupplyShare', 'propAppurtShare', 'propEngShare', 'propMobShare', 'propUplift',
-  'propFabKsa', 'propFabUae', 'propFabInd', 'propFrKsa', 'propFrUae', 'propFrInd',
+  'propFabKsa', 'propFabUae', 'propFabInd',
   'propDuty', 'propAssembly', 'propThreshold', 'propScaleCap',
   'courseOverride', 'courseCount', 'courseWidths', 'courseThk',
   'annularPlate', 'tBottomManual', 'tBottom', 'tAnnManual', 'tAnn', 'tRoofManual', 'tRoof',
-  'erectionMethod',
+  'erectionMethod', 'fabCity', 'siteCity', 'transportMode', 'payRetention', 'autoSet',
 ];
 
 export function defaultInput() {
@@ -38,11 +39,11 @@ export function defaultInput() {
     cpCurrentDensity: 100, leakSystem: 'double-bottom', insulate: false, currency: 'BHD', fx: 0.00444,
     propSupplyShare: 0.62, propAppurtShare: 0.90, propEngShare: 0.50, propMobShare: 0.60, propUplift: 0.05,
     propFabKsa: 0.92, propFabUae: 0.90, propFabInd: 0.72,
-    propFrKsa: 4200, propFrUae: 5800, propFrInd: 9500,
     propDuty: 0.05, propAssembly: 0.06, propThreshold: 0.05, propScaleCap: 0.05,
     courseOverride: false, courseCount: 0, courseWidths: [], courseThk: [],
     annularPlate: true, tBottomManual: false, tBottom: 0, tAnnManual: false, tAnn: 0,
     tRoofManual: false, tRoof: 0, erectionMethod: 'auto',
+    fabCity: 'manama', siteCity: 'manama', transportMode: 'auto', payRetention: 0, autoSet: '',
     rateFactor: 1, taxPct: 0.10, rtPct: 10, startDate: new Date().toISOString().slice(0, 10), rates: {},
   };
 }
@@ -88,9 +89,6 @@ export function normalizeInput(raw = {}) {
   inp.propFabKsa = Math.min(1.5, Math.max(0.3, n(inp.propFabKsa, 0.92)));
   inp.propFabUae = Math.min(1.5, Math.max(0.3, n(inp.propFabUae, 0.9)));
   inp.propFabInd = Math.min(1.5, Math.max(0.3, n(inp.propFabInd, 0.72)));
-  inp.propFrKsa = Math.max(0, n(inp.propFrKsa, 4200));
-  inp.propFrUae = Math.max(0, n(inp.propFrUae, 5800));
-  inp.propFrInd = Math.max(0, n(inp.propFrInd, 9500));
   inp.propDuty = Math.min(0.5, Math.max(0, n(inp.propDuty, 0.05)));
   inp.propAssembly = Math.min(0.5, Math.max(0, n(inp.propAssembly, 0.06)));
   inp.propThreshold = Math.min(0.5, Math.max(0, n(inp.propThreshold, 0.05)));
@@ -111,6 +109,11 @@ export function normalizeInput(raw = {}) {
   inp.tRoofManual = !!inp.tRoofManual;
   inp.tRoof = Math.min(40, Math.max(0, n(inp.tRoof, 0)));
   inp.erectionMethod = ['conventional', 'jacking'].includes(inp.erectionMethod) ? inp.erectionMethod : 'auto';
+  inp.fabCity = CITY_IDS.includes(inp.fabCity) ? inp.fabCity : 'manama';
+  inp.siteCity = CITY_IDS.includes(inp.siteCity) ? inp.siteCity : 'manama';
+  inp.transportMode = ['auto', 'road', 'sea', 'air'].includes(inp.transportMode) ? inp.transportMode : 'auto';
+  inp.payRetention = Math.min(20, Math.max(0, n(inp.payRetention, 0)));
+  inp.autoSet = String(inp.autoSet || '').slice(0, 200);
   inp.fluidId = fluid.id;
   inp.tankType = tt.id;
   inp.materialId = mat.id;

@@ -16,7 +16,8 @@ for (const c of cases) {
   const d = computeDesign({ ...defaultInput(), ...c });
   for (const [name, fn] of [['report', reportHTML], ['drawings', drawingsHTML], ['boq', boqHTML], ['proposal', proposalHTML]]) {
     const html = fn(d);
-    const ok = html.includes('</html>') && html.length > 5000 && !html.includes('undefined');
+    const sections = name !== 'proposal' || ['Payment schedule', 'Transport plan', 'Automation'].every((s) => html.includes(s));
+    const ok = html.includes('</html>') && html.length > 5000 && !html.includes('undefined') && sections;
     console.log(`${c.tankType}/${name}: ${html.length} chars, ${(html.match(/<svg/g) || []).length} svg, ${(html.match(/<table/g) || []).length} tables ${ok ? 'OK' : 'FAIL'}`);
     if (!ok) failed++;
   }
