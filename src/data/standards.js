@@ -110,7 +110,7 @@ export const RATES = {
   firePipe: 2600,           // Rs/m  6"-8" CS fire water pipe
   hydrant: 44000,           // Rs/each
   delugeNozzle: 8500,       // Rs/each
-  waterTank: 14500,         // Rs/m3 fire water storage
+  waterTank: 45000,         // Rs/m3 fire water storage incl. 2 x 100% pumps
   cpAnode: 8900,            // Rs/each MMO / galvanic anode
   cpRectifier: 295000,      // Rs/each transformer-rectifier
   cpTestPoint: 14500,       // Rs/each
@@ -118,8 +118,8 @@ export const RATES = {
   monitoringWell: 92000,    // Rs/each
   atg: 265000,              // Rs/each automatic tank gauge
   overfillSwitch: 98000,    // Rs/each independent high-high
-  primarySeal: 4600,        // Rs/m
-  secondarySeal: 3900,      // Rs/m
+  primarySeal: 14000,       // Rs/m liquid-mounted shoe seal, installed
+  secondarySeal: 9000,      // Rs/m vapour-mounted wiper seal, installed
   paintInternal: 480,       // Rs/m2
   paintExternal: 320,       // Rs/m2
   insulate: 1850,           // Rs/m2

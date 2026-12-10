@@ -409,7 +409,9 @@ export function buildAnchor(geo, loads, shell, roof, bottom, inp) {
   const perBolt = uplift / Math.max(n / 2, 1);
   let bolt = boltTable.find((b) => b.cap >= perBolt) || boltTable[boltTable.length - 1];
   const length = geo.D <= 30 ? 0.9 : 1.2;
-  const weight = n * length * bolt.kgPerM;
+  // Bolt shank plus the anchor chair, template, two nuts and washer.
+  const chairKg = geo.D <= 15 ? 12 : 16;
+  const weight = n * (length * bolt.kgPerM + chairKg);
   return {
     required: uplift > 1,
     n, dia: bolt.dia, capacity: bolt.cap, perBolt: r2(perBolt, 1), uplift: r2(uplift, 1),

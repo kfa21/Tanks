@@ -171,8 +171,8 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   add('Nozzles & connections', 'APP-21', 'Overflow nozzle', '12" WN RF 150# with deflector, seal and reinforcing pad', 1, 'each', 68000);
 
   // ----------------------------------------- relief & pressure protection
-  if (!efr) add('Relief & pressure protection', 'APP-22', 'Pressure / vacuum relief valve', `${v.pvrv} weight-loaded breather valve, set to design pressure and vacuum, with flame arrestor`, 1, 'each', 98000);
-  if (!efr) add('Relief & pressure protection', 'APP-23', 'Emergency vent', `${v.emergency} emergency vent with flame arrestor and weather hood`, 1, 'each', 125000);
+  if (!efr) add('Relief & pressure protection', 'APP-22', 'Pressure / vacuum relief valve', `${v.pvrv} weight-loaded breather valve, set to design pressure and vacuum, with flame arrestor`, 1, 'each', 180000);
+  if (!efr) add('Relief & pressure protection', 'APP-23', 'Emergency vent', `${v.emergency} emergency vent with flame arrestor and weather hood`, 1, 'each', 320000);
   add('Relief & pressure protection', 'APP-24', 'Flame arrestor element', 'Removable SS 316L element with housing and test certificate', efr ? 1 : 2, 'each', 44000);
   if (isFloating) add('Relief & pressure protection', 'APP-25', 'Rim vent', '4" rim vent with flame arrestor and weather hood', Math.max(2, Math.round((Math.PI * D) / 12)), 'each', 26000);
   if (isFloating) add('Relief & pressure protection', 'APP-26', 'Vacuum breaker', '4" vacuum breaker on roof drain / rim', 2, 'each', 38000);
@@ -192,13 +192,15 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   // --------------------------------------------------- roof ladders & access
   if (efr) add('Roof ladders & access', 'APP-37', 'Rolling roof ladder', 'Rail-mounted rolling ladder with counterweight, track and self-levelling steps', 1, 'each', 175000);
   if (!efr) add('Roof ladders & access', 'APP-38', 'Roof crawling ladder', 'Hook-on roof ladder over the roof slope to the gauge hatch and manway, with rubber shoes', 1, 'each', 42000);
-  add('Roof ladders & access', 'APP-39', 'Roof walkway & platform', 'Galvanised grating 1.0 m wide with handrail and toe plate', 1, 'lot', 85000);
+  add('Roof ladders & access', 'APP-39', 'Roof walkway & platform', 'Galvanised grating 1.0 m wide with handrail and toe plate', 1, 'lot', 240000);
   if (!efr) add('Roof ladders & access', 'APP-40', 'Internal roof access ladder', 'Caged ladder from the roof hatch to the tank bottom with rest platform', 1, 'each', 58000 + 1800 * H);
 
   // -------------------------------------------------- shell ladders & stairs
-  add('Shell ladders & stairways', 'APP-41', 'Spiral / straight stairway to roof', 'Galvanised 30° stair, handrail, toe plate and landing at the roof', 1, 'lot', 1200 + 780 * H);
+  // About 2 m of inclined run per metre of rise, 50 kg/m of run, plus grating,
+  // handrail, toe plate and the roof landing.
+  add('Shell ladders & stairways', 'APP-41', 'Spiral / straight stairway to roof', 'Galvanised 30° stair, handrail, toe plate and landing at the roof', 1, 'lot', 120000 + 9500 * H);
   add('Shell ladders & stairways', 'APP-42', 'Caged shell ladder', '450 mm wide galvanised ladder, safety cage above 3 m, rest platform every 9 m', 1, 'each', 145000 + 4200 * H);
-  add('Shell ladders & stairways', 'APP-43', 'Stairway / ladder supports & foundation', 'Support brackets, base plates and concrete pads', 1, 'lot', 38000);
+  add('Shell ladders & stairways', 'APP-43', 'Stairway / ladder supports & foundation', 'Support brackets, base plates and concrete pads', 1, 'lot', 120000);
 
   // --------------------------------------------------------- sumps & drains
   add('Sumps & drains', 'APP-44', 'Bottom sump', '600 x 600 x 300 mm with drain connection, grating and sand collar', 1, 'each', 34000);
