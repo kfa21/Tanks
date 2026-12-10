@@ -165,7 +165,8 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   add('Nozzles & connections', 'APP-08', 'Outlet / suction nozzle', `${inlet} WN RF 150# with reinforcing pad, vortex breaker and isolation valve`, 1, 'each', 58000);
   add('Nozzles & connections', 'APP-09', 'Drain / water draw-off nozzle', '6" WN RF 150# with internal sump, swing line, isolation valve and blind', 1, 'each', 52000);
   add('Nozzles & connections', 'APP-10', 'Vent nozzle', '8" with flame arrestor, weather hood and bird screen', 1, 'each', 92000);
-  add('Nozzles & connections', 'APP-11', 'Foam connection nozzle', '4" WN RF 150# with blind, foam chamber and deflector', 1, 'each', 52000);
+  const foamRequired = !(fluid && fluid.foam === false);
+  add('Nozzles & connections', 'APP-11', 'Foam connection nozzle', '4" WN RF 150# with blind, foam chamber and deflector', foamRequired ? 1 : 0, 'each', 52000);
   add('Nozzles & connections', 'APP-12', 'Instrument nozzle (level gauge)', '4" WN RF 150# with reinforcing pad and blind', 1, 'each', 38000);
   add('Nozzles & connections', 'APP-13', 'ATG / radar nozzle', '6" with reinforcing pad, stilling well or bridle and weather cover', 1, 'each', 46000);
   add('Nozzles & connections', 'APP-14', 'Sample connection', '2" with valve, sample cooler and closure', 1, 'each', 30000);
@@ -185,7 +186,7 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   if (isFloating) add('Relief & pressure protection', 'APP-26', 'Vacuum breaker', '4" vacuum breaker on roof drain / rim', 2, 'each', 38000);
   add('Relief & pressure protection', 'APP-27', 'Pressure gauge', '150 mm dial, glycerine filled, with siphon, cock, snubber and tag', 2, 'each', 18500);
   if (!efr) add('Relief & pressure protection', 'APP-28', 'Low-pressure alarm / transmitter', 'Pressure transmitter with local indicator and alarm contact', 1, 'each', 86000);
-  add('Relief & pressure protection', 'APP-29', 'Thermal relief valve', '3/4" thermal relief on blocked-in drain and foam lines', 2, 'each', 22000);
+  add('Relief & pressure protection', 'APP-29', 'Thermal relief valve', '3/4" thermal relief on blocked-in drain and foam lines', foamRequired ? 2 : 1, 'each', 22000);
 
   // ---------------------------------------------- level gauges & instruments
   add('Level & instrumentation', 'APP-30', 'Float & tape level gauge', 'API MPMS guided float, tape, guide, calibrated scale and reading head', 1, 'each', 62000);
@@ -360,7 +361,14 @@ export function buildBoq(ctx) {
   if (coating.externalRateKey) {
     add('I-02', 'Surface protection', coating.externalLabel, 'm2', quantities.paintExtArea, rates[coating.externalRateKey]);
   }
-  if (quantities.insulArea > 0) add('I-03', 'Surface protection', 'Thermal insulation with Al cladding (shell + roof)', 'm2', quantities.insulArea, rates.insulate);
+  if (quantities.insulArea > 0) {
+    // Wool thickness follows the storage temperature, so a bitumen tank at
+    // 150 C does not pay the same as a palm oil tank at 55 C.
+    const tC = Number(fluid && fluid.tempC) || 30;
+    const insulKey = tC > 100 ? 'insulate100' : tC >= 60 ? 'insulate60' : 'insulate';
+    const insulMm = tC > 100 ? 100 : tC >= 60 ? 60 : 40;
+    add('I-03', 'Surface protection', `Thermal insulation, mineral wool ${insulMm} mm with Al cladding (shell + roof)`, 'm2', quantities.insulArea, rates[insulKey]);
+  }
 
   // J - welding & NDT
   add('J-01', 'Welding & NDT', 'Welding consumables & WPS/PQR qualification', 'kg', weld.consumablesKg, 480);

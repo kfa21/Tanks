@@ -852,10 +852,10 @@ function systemsTab(d) {
   return `
   ${viewHead('Fire, cathodic protection & leak detection', 'NFPA 11 foam · API RP 651 CP · API 2350 overfill — choose the simplified or the full CP and leak scheme')}
   <div class="kpis">
-    ${kpi('Foam solution', `${n0(fire.foamSolution)} L/min`, `${fire.foamPct}% AFFF · ${fire.foamDuration} min`)}
-    ${kpi('Fire water', `${n0(fire.waterDemand)} L/min`, `${n0(fire.waterStorage)} m³ storage`)}
+    ${kpi('Foam solution', fire.needsFoam ? `${n0(fire.foamSolution)} L/min` : 'Not required', fire.needsFoam ? `${fire.foamPct}% AFFF · ${fire.foamDuration} min` : 'non-flammable product')}
+    ${kpi('Fire water', fire.needsFoam ? `${n0(fire.waterDemand)} L/min` : `${fire.hydrants} hydrants`, fire.needsFoam ? `${n0(fire.waterStorage)} m³ storage` : 'ring main from the site main')}
     ${kpi('CP current', `${n2(cp.iInt + cp.iExt)} A`, `${cp.internalAnodes + cp.externalAnodes} anodes · ${cp.schemeName.toLowerCase()}`)}
-    ${kpi('Leak detection', leak.mode, `${leak.sensors} sensors · ${leak.wells} wells · ${leak.schemeName.toLowerCase()}`)}
+    ${kpi('Leak detection', leak.flammable ? leak.mode : 'Not required', leak.flammable ? `${leak.sensors} sensors · ${leak.wells} wells · ${leak.schemeName.toLowerCase()}` : 'non-flammable product')}
   </div>
   ${card('Fire & foam system', tbl(
     ['Parameter', 'Value', 'Basis'],

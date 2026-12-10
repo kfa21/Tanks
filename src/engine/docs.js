@@ -109,13 +109,19 @@ export function buildDocs(d) {
     { no: 'ITP-16', act: 'Roof structure & plate welding', ref: 'API 650 5.10, AWS D1.1', insp: 'Visual, PT on butt welds', freq: '100% visual', acc: 'No leaks, correct slope, no ponding', pt: 'S', rec: 'Roof leak test record' },
     { no: 'ITP-17', act: 'Floating roof deck, pontoon & rim seal installation', ref: 'API 650 5.10 / App. C, seal vendor spec', insp: 'Visual, pontoon leak test, gap measurement', freq: 'All pontoons', acc: 'No leaks, rim gap within +100/-0 mm, seal continuous', pt: 'H', rec: 'Pontoon test, seal installation report' },
     { no: 'ITP-18', act: 'Dimensional survey of completed shell', ref: 'API 653 10.5 (as-built)', insp: 'Total station / laser', freq: 'Full circumference', acc: 'Radius tolerance +/- 13 mm, plumb 1/200, no local dents > 13 mm', pt: 'H', rec: 'As-built survey' },
-    { no: 'ITP-19', act: 'Surface preparation & coating (internal)', ref: 'SSPC-SP10 / Sa 2.5, coating data sheet', insp: 'Surface profile, DFT, holiday test', freq: 'Per square metre / 1 per 10 m2 DFT', acc: 'Sa 2.5, 50-75 um profile, DFT per spec, no holidays', pt: 'H', rec: 'Coating report, DFT log' },
+    ...(boq.coating && boq.coating.internal !== 'none'
+      ? [{ no: 'ITP-19', act: 'Surface preparation & coating (internal)', ref: 'SSPC-SP10 / Sa 2.5, coating data sheet', insp: 'Surface profile, DFT, holiday test', freq: 'Per square metre / 1 per 10 m2 DFT', acc: 'Sa 2.5, 50-75 um profile, DFT per spec, no holidays', pt: 'H', rec: 'Coating report, DFT log' }]
+      : []),
     { no: 'ITP-20', act: 'Hydrostatic test', ref: 'API 650 7.3.6', insp: 'Fill to design level, hold 24 h', freq: '100%', acc: 'No leakage, no deformation, settlement within limits', pt: 'H', rec: 'Hydrotest report' },
     { no: 'ITP-21', act: 'Foundation settlement survey during test', ref: 'API 650 App. B.5 / API 653', insp: 'Level survey at 8-16 points', freq: 'Before, during and after test', acc: 'Differential settlement <= 13 mm, total <= 50 mm', pt: 'H', rec: 'Settlement plot' },
     { no: 'ITP-22', act: 'External coating & insulation', ref: 'Coating spec, CINI / ASTM C 795', insp: 'DFT, adhesion, cladding fit', freq: '100% visual, 1 per 10 m2', acc: 'DFT per system, no gaps at penetrations', pt: 'S', rec: 'Paint & insulation report' },
-    { no: 'ITP-23', act: 'Foam system installation & proportioning test', ref: 'NFPA 11, NFPA 16', insp: 'Flow test, expansion ratio, 25% drain time', freq: '100% system', acc: 'Design solution rate achieved, expansion 6-8:1 for AFFF', pt: 'H', rec: 'Foam system commissioning report' },
+    ...(fire.needsFoam
+      ? [{ no: 'ITP-23', act: 'Foam system installation & proportioning test', ref: 'NFPA 11, NFPA 16', insp: 'Flow test, expansion ratio, 25% drain time', freq: '100% system', acc: 'Design solution rate achieved, expansion 6-8:1 for AFFF', pt: 'H', rec: 'Foam system commissioning report' }]
+      : []),
     { no: 'ITP-24', act: 'Cathodic protection commissioning', ref: 'API RP 651 / RP 652, NACE SP0169', insp: 'Structure-to-electrolyte potential, current output', freq: 'All test points', acc: 'Polarised potential -850 to -1200 mV CSE, 100 mV shift', pt: 'H', rec: 'CP commissioning report' },
-    { no: 'ITP-25', act: 'Leak detection & overfill protection functional test', ref: 'API 2350, API 653 App. C', insp: 'Simulated alarm & trip test', freq: '100%', acc: 'Alarm and independent trip at HH level, sensor response within 60 s', pt: 'H', rec: 'Loop check & functional test record' },
+    ...(leak.flammable
+      ? [{ no: 'ITP-25', act: 'Leak detection & overfill protection functional test', ref: 'API 2350, API 653 App. C', insp: 'Simulated alarm & trip test', freq: '100%', acc: 'Alarm and independent trip at HH level, sensor response within 60 s', pt: 'H', rec: 'Loop check & functional test record' }]
+      : []),
     { no: 'ITP-26', act: 'Mechanical completion & punch list', ref: 'Project specification', insp: 'Walk-down', freq: '100%', acc: 'All A-punch items closed, B items scheduled', pt: 'H', rec: 'Completion certificate' },
     { no: 'ITP-27', act: 'Final documentation & as-built dossier', ref: 'API 650 / API 653 record requirements', insp: 'Document audit', freq: '100%', acc: 'All ITP records signed, as-builts issued', pt: 'H', rec: 'Handover dossier' },
   ];
@@ -135,9 +141,13 @@ export function buildDocs(d) {
     { no: 'QC-12', test: 'Settlement monitoring', std: 'API 650 App. B, API 653 App. B', stage: 'Testing', acc: 'Differential <= 13 mm; rate of settlement stabilising over 24 h', freq: '8-16 points, 3 readings' },
     { no: 'QC-13', test: 'Coating DFT & holiday test', std: 'SSPC-PA2, NACE SP0188', stage: 'Coating', acc: 'DFT 90% of specified minimum, no holidays at 1.5 kV/mm', freq: '1 reading per 10 m2' },
     { no: 'QC-14', test: 'Seal gap & rim space', std: 'API 650 App. C, vendor manual', stage: 'Mechanical', acc: 'Gap +100/-0 mm; seal contact continuous; shunts <= 3 m spacing', freq: 'Full circumference' },
-    { no: 'QC-15', test: 'Foam proportioning & expansion', std: 'NFPA 11, UL 162', stage: 'Commissioning', acc: 'Solution rate within -10% of design, expansion 6-8:1, drain time >= 25%', freq: 'Each riser / pourer' },
+    ...(fire.needsFoam
+      ? [{ no: 'QC-15', test: 'Foam proportioning & expansion', std: 'NFPA 11, UL 162', stage: 'Commissioning', acc: 'Solution rate within -10% of design, expansion 6-8:1, drain time >= 25%', freq: 'Each riser / pourer' }]
+      : []),
     { no: 'QC-16', test: 'CP potential survey', std: 'NACE SP0169, API RP 651', stage: 'Commissioning', acc: 'Instant-off potential -850 to -1200 mV CSE; 100 mV polarisation', freq: 'All test points, annual thereafter' },
-    { no: 'QC-17', test: 'Overfill protection trip test', std: 'API 2350', stage: 'Commissioning', acc: 'Independent high-high trips at set point; alarm tested end-to-end', freq: '100% (annual)' },
+    ...(leak.flammable
+      ? [{ no: 'QC-17', test: 'Overfill protection trip test', std: 'API 2350', stage: 'Commissioning', acc: 'Independent high-high trips at set point; alarm tested end-to-end', freq: '100% (annual)' }]
+      : []),
     { no: 'QC-18', test: 'Bund integrity & drainage', std: 'NFPA 30, local rules', stage: 'Civil', acc: 'No leakage, sump valve operable and normally closed, lining holiday-free', freq: '100%' },
     { no: 'QC-19', test: 'Earthing & bonding resistance', std: 'IEEE 80 / IS 3043', stage: 'Electrical', acc: '<= 1 ohm tank-to-grid, shunts continuous', freq: 'All lugs' },
     { no: 'QC-20', test: 'Final dimensional & nameplate verification', std: 'API 650 5.1.6, API 653', stage: 'Handover', acc: 'Nameplate data matches as-built; drawings marked up', freq: '100%' },
@@ -217,11 +227,11 @@ export function buildDocs(d) {
     },
     {
       no: 'MS-07', title: 'Appurtenances, nozzles and internals',
-      paras: ['Nozzles, manholes, foam inlets, instruments and stairs are installed with reinforcing pads and full-penetration welds per API 650 5.7.'],
+      paras: [`Nozzles, manholes, ${fire.needsFoam ? 'foam inlets, ' : ''}instruments and stairs are installed with reinforcing pads and full-penetration welds per API 650 5.7.`],
       bullets: [
         'Set out nozzle orientations and elevations from the approved drawing; cut openings by mechanical means, no flame cutting of the shell.',
         'Fit reinforcing pads with a vent hole; weld root, fill and cap; PT/MT the completed joint.',
-        'Install shell manholes, roof manholes, gauge hatch, foam dam/pourers, earthing lugs and nameplate.',
+        `Install shell manholes, roof manholes, gauge hatch${fire.needsFoam ? ', foam dam/pourers' : ''}, earthing lugs and nameplate.`,
         `Install staircase (${r2(quantities.stairsKg, 0)} kg) and roof handrail; check clearances and guard heights.`,
       ],
     },
@@ -262,9 +272,13 @@ export function buildDocs(d) {
       no: 'MS-11', title: 'Fire, foam, CP and instrumentation',
       paras: ['Ancillary systems are installed and commissioned in parallel with coating and testing.'],
       bullets: [
-        `${fire.pourers} foam pourer(s), ${fire.monitors} monitor(s), ${r2(fire.pipeLength, 0)} m ring main and ${fire.hydrants} hydrants; proportioning test per NFPA 11.`,
+        fire.needsFoam
+          ? `${fire.pourers} foam pourer(s), ${fire.monitors} monitor(s), ${r2(fire.pipeLength, 0)} m ring main and ${fire.hydrants} hydrants; proportioning test per NFPA 11.`
+          : `No foam system (non-flammable product): ${r2(fire.pipeLength, 0)} m ring main and ${fire.hydrants} hydrants, fed from the site main.`,
         `${cp.internalAnodes + cp.externalAnodes} CP anodes with ${cp.rectifierA} A / ${cp.rectifierV} V rectifier; potential survey at all test points.`,
-        `Leak detection: ${leak.sensors} interstitial sensors, ${leak.wells} monitoring wells, ATG with independent high-high per API 2350.`,
+        leak.flammable
+          ? `Leak detection: ${leak.sensors} interstitial sensors, ${leak.wells} monitoring wells, ATG with independent high-high per API 2350.`
+          : 'No leak detection or overfill switch: the product is not flammable. The ATG gives level control.',
       ],
     },
     {
@@ -272,7 +286,7 @@ export function buildDocs(d) {
       paras: ['Mechanical completion is followed by functional testing, purging/inerting where required, and handover of the as-built dossier.'],
       bullets: [
         'Punch list walk-down with client and TPI; A-items closed before handover, B-items with agreed schedule.',
-        'Functional tests: gauging, overfill trip, foam system, CP, leak detection, earthing, valves and stairs.',
+        `Functional tests: gauging${leak.flammable ? ', overfill trip, leak detection' : ''}${fire.needsFoam ? ', foam system' : ''}, CP, earthing, valves and stairs.`,
         'HSE: permit-to-work, confined space entry with gas testing, hot work permit, working-at-height > 1.8 m with full body harness, lifting plan for all crane lifts.',
         'Handover documents: as-built drawings, WPS/PQR, NDT and test records, coating reports, O&M manual, spare parts list.',
       ],

@@ -748,28 +748,33 @@ export function foamSVG(d) {
     hydrants += `<circle cx="${x}" cy="${y}" r="5" fill="#0284c7"/><text x="${x + 8}" y="${y + 4}" class="note">H</text>`;
   }
 
-  const body = `
-  <text x="40" y="46" class="dwgtitle">FIRE &amp; FOAM SYSTEM - SCHEMATIC PLAN</text>
-  <text x="40" y="66" class="dwgsub">Solution ${f0(fire.foamSolution)} L/min  |  ${fire.monitors} monitors  |  ${f0(fire.waterStorage)} m3 storage</text>
-  <circle cx="${cx}" cy="${cy}" r="${R}" fill="#fef2f2" stroke="#0f172a" stroke-width="2"/>
-  <circle cx="${cx}" cy="${cy}" r="${R - 10}" fill="none" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="5 4"/>
+  const foamParts = fire.needsFoam
+    ? `<circle cx="${cx}" cy="${cy}" r="${R - 10}" fill="none" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="5 4"/>
   <text x="${cx}" y="${cy - 4}" class="note" text-anchor="middle">${roof.type === 'external-floating' ? 'Rim seal foam dam' : 'Foam application point'}</text>
-  <circle cx="${cx}" cy="${cy}" r="${R + 70}" fill="none" stroke="#0284c7" stroke-width="2" stroke-dasharray="10 5"/>
-  <text x="${cx}" y="${cy - R - 82}" class="note" text-anchor="middle">Fire water ring main</text>
-  ${pourers}${monitors}${hydrants}
   <rect x="${cx - R - 150}" y="${cy - R - 100}" width="86" height="52" fill="#fff" stroke="#0f172a"/>
   <text x="${cx - R - 107}" y="${cy - R - 76}" class="note" text-anchor="middle">Foam tank</text>
   <text x="${cx - R - 107}" y="${cy - R - 60}" class="note" text-anchor="middle">${f0(fire.foamStock)} L</text>
   <line x1="${cx - R - 64}" y1="${cy - R - 48}" x2="${cx - R + 6}" y2="${cy - R + 6}" stroke="#dc2626" stroke-width="2"/>
   ${tag(880, 140, ['FOAM DESIGN', `${fire.foamPct}% AFFF / AR`, `Solution: ${f0(fire.foamSolution)} L/min`,
-    `Concentrate: ${f1(fire.foamConcentrate)} L/min`, `Stock: ${f0(fire.foamStock)} L`, `Duration: ${fire.foamDuration} min`])}
+    `Concentrate: ${f1(fire.foamConcentrate)} L/min`, `Stock: ${f0(fire.foamStock)} L`, `Duration: ${fire.foamDuration} min`])}`
+    : `<text x="${cx}" y="${cy - 4}" class="note" text-anchor="middle">No foam — non-flammable product</text>
+  ${tag(880, 140, ['FOAM DESIGN', 'Not required', 'Non-flammable product', 'No pourer, monitor', 'or foam stock'])}`;
+
+  const body = `
+  <text x="40" y="46" class="dwgtitle">FIRE &amp; FOAM SYSTEM - SCHEMATIC PLAN</text>
+  <text x="40" y="66" class="dwgsub">${fire.needsFoam ? `Solution ${f0(fire.foamSolution)} L/min  |  ${fire.monitors} monitors  |  ${f0(fire.waterStorage)} m3 storage` : 'No foam system — fire water ring main and hydrants only'}</text>
+  <circle cx="${cx}" cy="${cy}" r="${R}" fill="#fef2f2" stroke="#0f172a" stroke-width="2"/>
+  <circle cx="${cx}" cy="${cy}" r="${R + 70}" fill="none" stroke="#0284c7" stroke-width="2" stroke-dasharray="10 5"/>
+  <text x="${cx}" y="${cy - R - 82}" class="note" text-anchor="middle">Fire water ring main</text>
+  ${pourers}${monitors}${hydrants}
+  ${foamParts}
   ${tag(880, 300, ['WATER DESIGN', `Cooling: ${f0(fire.coolingWater)} L/min`, `Total demand: ${f0(fire.waterDemand)} L/min`,
     `Storage: ${f0(fire.waterStorage)} m3`, `Hydrants: ${fire.hydrants}`, `Ring main: ${f0(fire.pipeLength)} m`,
     `Deluge nozzles: ${fire.delugeNozzles}`])}
   ${tag(880, 470, ['BASIS', fire.foamBasis.slice(0, 52), fire.foamBasis.slice(52, 104), 'NFPA 11 / NFPA 30'])}
   <text x="40" y="700" class="note">Schematic only. Piping isometrics, hydraulic calculations and pump curves to be developed by the fire protection engineer.</text>`;
 
-  return sheet(d, 'FIRE & FOAM SYSTEM', `${fire.foamPct}% AFFF, ${f0(fire.foamSolution)} L/min`, body);
+  return sheet(d, 'FIRE & FOAM SYSTEM', fire.needsFoam ? `${fire.foamPct}% AFFF, ${f0(fire.foamSolution)} L/min` : 'No foam, ring main and hydrants', body);
 }
 
 /* -------------------------------------------------------------------------- CP */

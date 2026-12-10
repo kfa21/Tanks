@@ -106,7 +106,7 @@ export function reportHTML(d) {
   ])}`;
 
   const systemsTxt = `<h2>Fire, CP & leak detection</h2>${ptbl(['System', 'Design'], [
-    ['Foam', `${n0(fire.foamSolution)} L/min of ${fire.foamPct}% solution, ${n0(fire.foamStock)} L stock`],
+    ['Foam', fire.needsFoam ? `${n0(fire.foamSolution)} L/min of ${fire.foamPct}% solution, ${n0(fire.foamStock)} L stock` : 'Not required — non-flammable product'],
     ['Fire water', `${n0(fire.waterDemand)} L/min, ${n0(fire.waterStorage)} m³ storage`],
     ['CP', `${cp.internalAnodes + cp.externalAnodes} anodes, rectifier ${cp.rectifierA} A / ${cp.rectifierV} V, ${cp.schemeName.toLowerCase()}, ${cp.testPoints} test points`],
     ['Leak detection', `${leak.mode}, ${leak.schemeName.toLowerCase()}, ${leak.sensors} sensors, ${leak.sumps} sump${leak.sumps > 1 ? 's' : ''}, ${leak.wells} wells`],

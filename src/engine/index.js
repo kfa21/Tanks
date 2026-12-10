@@ -141,14 +141,14 @@ export function computeCore(raw) {
   const civil = buildCivil(geo, inp, shell, roof, bottom, loads, anchor);
   const bund = buildBund(geo, inp);
   const fire = buildFire(geo, inp, tt, roof, fluid);
-  const cp = buildCP(geo, inp, tt, bottom);
-  const leak = buildLeak(geo, inp, tt, bottom);
+  const cp = buildCP(geo, inp, tt, bottom, fluid, mat);
+  const leak = buildLeak(geo, inp, tt, bottom, fluid);
   const seals = buildSeals(geo, inp, tt, roof);
   const venting = buildVenting(geo, tt, inp, fluid);
   const appurts = buildAppurtenances(geo, tt, inp, fluid, venting);
   const roofSel = buildRoofSelection(tt, fluid, roof, geo);
   const rates = buildRates(inp);
-  const scopeCost = buildScopePrices(geo, inp, tt, bottom, rates);
+  const scopeCost = buildScopePrices(geo, inp, tt, bottom, rates, fluid, mat);
   const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, erection, loads, anchor, civil, bund, fire, cp, leak, seals, appurts, venting, roofSel, rates, scopeCost };
   const quantities = buildQuantities(base);
   const weld = buildWelding(geo, tt, inp, shell, bottom, roof, mat);

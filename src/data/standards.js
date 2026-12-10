@@ -177,7 +177,9 @@ export const RATES = {
   paintInternalHeat: 900,        // Rs/m2  heat-resistant aluminium paint (bitumen)
   paintExternal: 2200,      // Rs/m2  blast Sa 2.5 + epoxy + PU, 3 coats
   paintExternalHot: 2600,   // Rs/m2  heat-resistant aluminium paint, 2 coats
-  insulate: 1850,           // Rs/m2
+  insulate: 1850,           // Rs/m2  mineral wool 40 mm + Al cladding, below 60 C
+  insulate60: 2300,         // Rs/m2  mineral wool 60 mm, 60 to 100 C
+  insulate100: 3100,        // Rs/m2  mineral wool 100 mm, above 100 C
   ndtRT: 760,               // Rs/m
   ndtUT: 560,               // Rs/m
   ndtPT: 330,               // Rs/m

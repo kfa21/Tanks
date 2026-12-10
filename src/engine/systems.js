@@ -1,6 +1,6 @@
 // Ancillary systems: civil foundation, dyke/bund, foam & firefighting, cathodic
 // protection, leak detection, rim seals. All quantities feed the BOQ.
-import { SOILS, RATES } from '../data/standards.js';
+import { SOILS, RATES, buildCoating } from '../data/standards.js';
 import { r2 } from './core.js';
 
 export function buildCivil(geo, inp, shell, roof, bottom, loads, anchor) {
@@ -108,6 +108,9 @@ export function buildFire(geo, inp, tt, roof, fluid) {
   const isEfr = !tt.fixed && String(tt.roofShape || '').startsWith('efr');
   const area = (Math.PI * D * D) / 4;
   const shellArea = Math.PI * D * geo.H;
+  // Non-flammable products (water, acids, caustic, food oils) take no foam.
+  // The ring main and hydrants stay for site fire water.
+  const needsFoam = !(fluid && fluid.foam === false);
   let foamSolution = 0;     // L/min
   let foamBasis = '';
   let sealArea = 0;
@@ -115,7 +118,9 @@ export function buildFire(geo, inp, tt, roof, fluid) {
   let monitors = 0;
   let foamDuration = 20;    // minutes
 
-  if (isEfr) {
+  if (!needsFoam) {
+    foamBasis = 'Non-flammable product: no foam system. Hydrants and ring main kept for site fire water.';
+  } else if (isEfr) {
     const damWidth = 0.6;
     sealArea = Math.PI * D * damWidth;
     foamSolution = sealArea * 12.2;
@@ -143,7 +148,7 @@ export function buildFire(geo, inp, tt, roof, fluid) {
   const monitorFlow = 1200;                                          // L/min per monitor
   const coolingArea = shellArea * (isEfr ? 1.0 : 1.0);
   const coolingRate = 1.0;                                           // L/min/m2 exposed shell
-  const coolingWater = coolingArea * coolingRate;
+  const coolingWater = needsFoam ? coolingArea * coolingRate : 0;
   const waterDemand = foamSolution + coolingWater;
   const monitorCount = Math.max(monitors, Math.ceil(waterDemand / monitorFlow));
   const hydrants = Math.max(2, Math.ceil((Math.PI * D * 1.5) / 30));
@@ -154,29 +159,43 @@ export function buildFire(geo, inp, tt, roof, fluid) {
     foamConcentrate: r2(foamConcentrate, 1), foamStock: r2(foamStock, 0), foamDuration,
     pourers, monitors: monitorCount, coolingWater: r2(coolingWater, 0),
     waterDemand: r2(waterDemand, 0), hydrants, waterStorage: r2(waterStorage, 0),
-    pipeLength: r2(pipeLength, 0), sealArea: r2(sealArea, 1),
-    monitorFlow, delugeNozzles: Math.max(4, Math.ceil(shellArea / 25)),
-    notes: [
-      foamBasis,
-      `${monitorCount} foam/water monitor(s) at 1200 L/min each, ${hydrants} hydrants on a ${r2(pipeLength, 0)} m ring main.`,
-      `Foam concentrate stock ${r2(foamStock, 0)} L of ${concPct}% AFFF/AR for ${foamDuration} min operation; ${pourers} foam pourer(s)/chamber(s).`,
-      `Fire water demand ${r2(waterDemand, 0)} L/min, storage ${r2(waterStorage, 0)} m3 for 60 min, 2 x 100% pumps.`,
-      'Independent high-high level switch with API 2350 overfill protection; foam system interlocked with tank gauging.',
-    ],
+    pipeLength: r2(pipeLength, 0), sealArea: r2(sealArea, 1), needsFoam,
+    monitorFlow, delugeNozzles: needsFoam ? Math.max(4, Math.ceil(shellArea / 25)) : 0,
+    notes: needsFoam
+      ? [
+        foamBasis,
+        `${monitorCount} foam/water monitor(s) at 1200 L/min each, ${hydrants} hydrants on a ${r2(pipeLength, 0)} m ring main.`,
+        `Foam concentrate stock ${r2(foamStock, 0)} L of ${concPct}% AFFF/AR for ${foamDuration} min operation; ${pourers} foam pourer(s)/chamber(s).`,
+        `Fire water demand ${r2(waterDemand, 0)} L/min, storage ${r2(waterStorage, 0)} m3 for 60 min, 2 x 100% pumps.`,
+        'Independent high-high level switch with API 2350 overfill protection; foam system interlocked with tank gauging.',
+      ]
+      : [
+        foamBasis,
+        `${hydrants} hydrants on a ${r2(pipeLength, 0)} m ring main. No foam monitors, no deluge ring and no dedicated fire water storage.`,
+        'Fire water comes from the site main; confirm the available pressure and flow with the site fire protection engineer.',
+      ],
   };
 }
 
-export function buildCP(geo, inp, tt, bottom) {
+export function buildCP(geo, inp, tt, bottom, fluid, mat) {
   const D = geo.D;
   const productArea = (Math.PI * D * D) / 4;
   const externalArea = productArea + Math.PI * D * 0.6;
-  const internalCD = Number(inp.cpCurrentDensity) || 100;    // mA/m2 (water bottoms)
+  const coating = buildCoating(mat, fluid);
+  // Internal CP protects bare or coated steel in an electrolyte. It does
+  // nothing in a dry hydrocarbon, and a stainless wetted surface needs none.
+  // Water service is the case where internal anodes are used: 15 mA/m2 on bare
+  // steel, 5 mA/m2 on a coated bottom (coating breakdown allowance).
+  const waterService = !!fluid && fluid.group === 'Water';
+  const coated = coating.internal !== 'none' && coating.internal !== 'heat';
+  const internalCP = waterService && !coating.stainless;
+  const internalCD = !internalCP ? 0 : coated ? 5 : 15;        // mA/m2
   const externalCD = 10;                                      // mA/m2 in soil
   const iInt = (productArea * internalCD) / 1000;             // A
   const iExt = (externalArea * externalCD) / 1000;
   const anodeOutput = 2.0;                                    // A per MMO anode
   const safety = 1.25;
-  const internalAnodes = Math.ceil((iInt * safety) / anodeOutput);
+  const internalAnodes = iInt > 0 ? Math.ceil((iInt * safety) / anodeOutput) : 0;
   const externalAnodes = Math.ceil((iExt * safety) / anodeOutput);
   const rectifierA = r2(Math.max(iInt, iExt) * safety, 1);
   const groundbedR = r2(3.5 / Math.max(Math.max(internalAnodes, externalAnodes), 1), 2);
@@ -194,7 +213,7 @@ export function buildCP(geo, inp, tt, bottom) {
   const coatedExternal = true;
   return {
     productArea: r2(productArea, 0), externalArea: r2(externalArea, 0),
-    internalCD, externalCD, iInt: r2(iInt, 2), iExt: r2(iExt, 2),
+    internalCD, externalCD, iInt: r2(iInt, 2), iExt: r2(iExt, 2), internalCP, waterService,
     internalAnodes, externalAnodes, anodeOutput, rectifierA, rectifierV, groundbedR,
     anodeLife, testPoints, coatedExternal, scheme: full ? 'full' : 'simplified',
     schemeName: full ? 'Full survey scheme' : 'Simplified scheme',
@@ -217,7 +236,9 @@ export function buildCP(geo, inp, tt, bottom) {
         { system: 'CP', item: 'Full potential survey and current review', interval: '5 years', access: 'All test boxes, no tank entry' },
       ],
     notes: [
-      `One circuit only: a ${rectifierA} A / ${rectifierV} V transformer-rectifier feeds ${internalAnodes} internal and ${externalAnodes} external anodes (${r2(iInt, 2)} A internal, ${r2(iExt, 2)} A external).`,
+      internalCP
+        ? `One circuit only: a ${rectifierA} A / ${rectifierV} V transformer-rectifier feeds ${internalAnodes} internal and ${externalAnodes} external anodes (${r2(iInt, 2)} A internal, ${r2(iExt, 2)} A external).`
+        : `External protection only: a ${rectifierA} A / ${rectifierV} V transformer-rectifier feeds ${externalAnodes} anodes on the soil side of the bottom (${r2(iExt, 2)} A). No internal anodes: ${coating.stainless ? 'the wetted surface is stainless steel' : waterService ? 'the product needs none' : 'the product is not an electrolyte'}.`,
       full
         ? `${testPoints} test stations at grade, each with its own permanent Cu/CuSO4 reference electrode, plus a groundbed junction box and shunt. The full potential survey covers the whole circumference without moving an electrode.`
         : `${testPoints} test boxes at grade (one per quadrant) and one permanent Cu/CuSO4 reference electrode. The 100 mV polarisation criterion is read from the panel.`,
@@ -229,11 +250,28 @@ export function buildCP(geo, inp, tt, bottom) {
   };
 }
 
-export function buildLeak(geo, inp, tt, bottom) {
+export function buildLeak(geo, inp, tt, bottom, fluid) {
   const D = geo.D;
   const mode = inp.leakSystem || 'double-bottom';
   const interstitialArea = (Math.PI * D * D) / 4;
   const full = String(inp.leakScheme || 'simplified') === 'full';
+  // Leak detection and API 2350 overfill protection are for flammable and
+  // combustible liquids. Water, acids and caustic take only level gauging.
+  const flammable = !fluid || (fluid.flashC !== null && fluid.flashC !== undefined);
+  if (!flammable) {
+    return {
+      mode, interstitialArea: r2(interstitialArea, 0), sensors: 0, wells: 0, wellDepth: 6, sumps: 0,
+      scheme: full ? 'full' : 'simplified', schemeName: 'Not required',
+      atg: 1, overfillSwitch: 0, flammable,
+      sensitivity: 'Not required: the product is not flammable',
+      access: 'One gauge head on the roof. No sump, monitoring well or overfill switch: the product is not flammable.',
+      maintenance: [{ system: 'Leak', item: 'ATG reading against manual gauge', interval: 'Monthly', access: 'Gauge head at the roof or stairway' }],
+      notes: [
+        `${fluid ? fluid.name : 'The product'} is not a flammable or combustible liquid: no interstitial sensors, monitoring wells or API 2350 overfill switch.`,
+        'The ATG stays for level control and stock records.',
+      ],
+    };
+  }
   // Simplified: one sump, two wells at 180° and sensors at 25 m spacing.
   // Full: two sumps, four wells at 90° and sensors at 10 m spacing, so a leak
   // shows up in the nearest quadrant without a walk round the whole tank.
@@ -248,7 +286,7 @@ export function buildLeak(geo, inp, tt, bottom) {
     mode, interstitialArea: r2(interstitialArea, 0), sensors, wells, wellDepth, sumps,
     scheme: full ? 'full' : 'simplified',
     schemeName: full ? 'Full coverage scheme' : 'Simplified scheme',
-    atg: 1, overfillSwitch: 1,
+    atg: 1, overfillSwitch: 1, flammable,
     sensitivity: mode === 'double-bottom' ? '0.4 L/h detectable (interstitial monitoring)' : '1.0 L/h inventory reconciliation',
     access: full
       ? `Two collection sumps at opposite shell manholes, four monitoring wells at 90° with locking caps at grade, and one gauge head on the roof. Routine checks need no tank entry.`
@@ -289,10 +327,10 @@ export function buildLeak(geo, inp, tt, bottom) {
 // leak sensors and monitoring wells. Anodes, rectifier, ATG and the high-high
 // switch are the same in both scopes. The extra sump and the groundbed
 // junction box have no separate BOQ line.
-export function buildScopePrices(geo, inp, tt, bottom, rates) {
+export function buildScopePrices(geo, inp, tt, bottom, rates, fluid, mat) {
   const price = (cpScheme, leakScheme) => {
-    const cp = buildCP(geo, { ...inp, cpScheme }, tt, bottom);
-    const leak = buildLeak(geo, { ...inp, leakScheme }, tt, bottom);
+    const cp = buildCP(geo, { ...inp, cpScheme }, tt, bottom, fluid, mat);
+    const leak = buildLeak(geo, { ...inp, leakScheme }, tt, bottom, fluid);
     const stations = cp.testPoints + (cp.scheme === 'full' ? 0 : cp.referenceElectrodes);
     const cpCost = stations * rates.cpTestPoint;
     const leakCost = leak.sensors * rates.leakSensor + leak.wells * rates.monitoringWell;
