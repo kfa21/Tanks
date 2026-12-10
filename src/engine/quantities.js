@@ -135,9 +135,15 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   const big = D >= 30;
   const small = D < 6;
   const isFloating = !tt.fixed || tt.roofShape === 'ifr' || tt.roofShape === 'alu';
-  const efr = tt.id === 'efr';
-  const needHeat = !!((fluid && fluid.insulate) || inp.insulate);
-  const insulated = needHeat || !!(fluid && fluid.insulate);
+  // Both external floating roofs are open top: no fixed-roof items, and the
+  // rolling ladder and foam dam belong to the single-deck and double-deck roof
+  // alike.
+  const efr = !tt.fixed && String(tt.roofShape || '').startsWith('efr');
+  // Heat and insulation are separate duties: a product that must be kept hot
+  // gets a heater, and a product that must be kept warm gets insulation. The
+  // manual insulation switch adds no heater.
+  const needHeat = !!((fluid && fluid.heat) || inp.heat);
+  const insulated = !!((fluid && fluid.insulate) || inp.insulate);
   const inlet = D >= 20 ? '12"' : D <= 8 ? '6"' : '8"';
   const v = vent || buildVenting(geo, tt, inp, fluid);
   const items = [];

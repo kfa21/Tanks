@@ -1169,7 +1169,7 @@ function attachmentsTab(d) {
     'Relief devices are screened per API 2000: thermal breathing, pump-in/out displacement and fire exposure to 9.1 m wetted height.',
     'Level gauges, switches and transmitters are independent of the ATG and the high-high overfill switch priced under leak detection (API 2350).',
     'Roof ladders, shell ladders, stairways, walkways and internal roof access are included for safe operation and maintenance.',
-    'Drain piping is priced per metre from roof or sump to the bund; heating coils, nozzles, traps and tracing are included when the product or insulation setting requires heat.',
+    'Drain piping is priced per metre from roof or sump to the bund; heating coils, nozzles, traps and tracing are included only when the product must be kept hot. Insulation is a separate item and adds no heater.',
   ]))}
   <p class="footnote">Verify every size, flange rating, material and orientation against the P&ID, the project specification and the vent vendor's certified capacity before fabrication.</p>`;
 }
