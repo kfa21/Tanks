@@ -132,7 +132,7 @@ export function buildProposal(ctx) {
     { area: 'Surface protection', scope: `${boq.coating ? boq.coating.text : 'Blast Sa 2.5 with internal lining and external epoxy/PU system'} Stripe coats and DFT records.`, deliverable: 'ITP item 14' },
     { area: 'Testing & commissioning', scope: 'Hydrostatic test to design liquid level, settlement readings, calibration of gauges, drying and handover.', deliverable: 'D-10, D-12' },
     { area: 'Civil & foundation', scope: `Ringwall ${r2(civil.ringW, 2)} m × ${r2(civil.ringH, 2)} m, PCC, sand/bitumen layers, backfill; dyke wall and lining.`, deliverable: 'D-06, D-07' },
-    { area: 'Fire, CP & leak detection', scope: `${fire.needsFoam ? 'Foam system' : 'No foam system (non-flammable product)'}, fire water ring main and hydrants, ${cp.internalCP ? 'internal and external' : 'external'} CP anodes and rectifier, ${leak.flammable ? 'interstitial leak detection and overfill switch' : 'level gauging (no overfill switch)'}.`, deliverable: 'D-15 to D-17' },
+    { area: 'Fire, CP & leak detection', scope: `${fire.needsFoam ? 'Foam system' : 'No foam system for this product'}, fire water ring main and hydrants, ${cp.internalCP ? 'internal and external' : 'external'} CP anodes and rectifier, ${leak.flammable ? 'interstitial leak detection and overfill switch' : 'level gauging (no overfill switch)'}.`, deliverable: 'D-15 to D-17' },
     { area: 'Documentation', scope: 'As-built drawings, ITP/QC records, mill certificates, O&M manual, spare parts list.', deliverable: 'D-19' },
   ];
 

@@ -38,6 +38,9 @@ export function buildVenting(geo, tt, inp, fluid) {
   const pv = pick(PV, qOut);
   const ev = pick(EV, fireFlow);
   const isFloating = !tt.fixed || tt.roofShape === 'ifr' || tt.roofShape === 'alu';
+  // An external floating roof is open at the rim: no PVRV, emergency vent, rim
+  // vent or vacuum breaker. Only an internal floating roof needs them.
+  const isEfr = !tt.fixed;
 
   return {
     V: r2(V, 0), insulated, Ri, C, Y,
@@ -45,7 +48,9 @@ export function buildVenting(geo, tt, inp, fluid) {
     fillRate: r2(fillRate, 0), qIn: r2(qIn, 0), qOut: r2(qOut, 0),
     wettedArea: r2(wettedArea, 1), fireFlow: r2(fireFlow, 0),
     pvrv: pv.s, pvrvCapacity: pv.cap, emergency: ev.s, emergencyCapacity: ev.cap,
-    required: isFloating ? 'Rim vents + vacuum breakers' : `${pv.s} PVRV + ${ev.s} emergency vent`,
+    required: isEfr
+      ? 'Open rim space: no PVRV, emergency vent, rim vent or vacuum breaker'
+      : isFloating ? 'Rim vents + vacuum breakers' : `${pv.s} PVRV + ${ev.s} emergency vent`,
     ok: pv.cap >= qOut && ev.cap >= fireFlow,
     notes: [
       `Thermal breathing computed at C = ${C}, Y = ${Y}, insulation factor Rᵢ = ${Ri} (API 2000 Table 2, latitude below 42°).`,
@@ -143,6 +148,12 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   // gets a heater, and a product that must be kept warm gets insulation. The
   // manual insulation switch adds no heater.
   const needHeat = !!((fluid && fluid.heat) || inp.heat);
+  // Flammable and combustible liquids need flame arrestors. Water, acids and
+  // other non-flammable products do not: their vapour space cannot burn.
+  const flammable = !fluid || (fluid.flashC !== null && fluid.flashC !== undefined);
+  // Rim vents and vacuum breakers serve an internal floating roof under a fixed
+  // cover. An external floating roof is open at the rim and takes neither.
+  const ifr = isFloating && !efr;
   const insulated = !!((fluid && fluid.insulate) || inp.insulate);
   const inlet = D >= 20 ? '12"' : D <= 8 ? '6"' : '8"';
   const v = vent || buildVenting(geo, tt, inp, fluid);
@@ -164,7 +175,7 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   add('Nozzles & connections', 'APP-07', 'Inlet nozzle', `${inlet} WN RF 150# with reinforcing pad, blind, gasket and stud set`, 1, 'each', 54000);
   add('Nozzles & connections', 'APP-08', 'Outlet / suction nozzle', `${inlet} WN RF 150# with reinforcing pad, vortex breaker and isolation valve`, 1, 'each', 58000);
   add('Nozzles & connections', 'APP-09', 'Drain / water draw-off nozzle', '6" WN RF 150# with internal sump, swing line, isolation valve and blind', 1, 'each', 52000);
-  add('Nozzles & connections', 'APP-10', 'Vent nozzle', '8" with flame arrestor, weather hood and bird screen', 1, 'each', 92000);
+  add('Nozzles & connections', 'APP-10', 'Vent nozzle', flammable ? '8" with flame arrestor, weather hood and bird screen' : '8" with weather hood and bird screen', 1, 'each', 92000);
   const foamRequired = !(fluid && fluid.foam === false);
   add('Nozzles & connections', 'APP-11', 'Foam connection nozzle', '4" WN RF 150# with blind, foam chamber and deflector', foamRequired ? 1 : 0, 'each', 52000);
   add('Nozzles & connections', 'APP-12', 'Instrument nozzle (level gauge)', '4" WN RF 150# with reinforcing pad and blind', 1, 'each', 38000);
@@ -179,11 +190,11 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   add('Nozzles & connections', 'APP-21', 'Overflow nozzle', '12" WN RF 150# with deflector, seal and reinforcing pad', 1, 'each', 68000);
 
   // ----------------------------------------- relief & pressure protection
-  if (!efr) add('Relief & pressure protection', 'APP-22', 'Pressure / vacuum relief valve', `${v.pvrv} weight-loaded breather valve, set to design pressure and vacuum, with flame arrestor`, 1, 'each', 180000);
-  if (!efr) add('Relief & pressure protection', 'APP-23', 'Emergency vent', `${v.emergency} emergency vent with flame arrestor and weather hood`, 1, 'each', 320000);
-  add('Relief & pressure protection', 'APP-24', 'Flame arrestor element', 'Removable SS 316L element with housing and test certificate', efr ? 1 : 2, 'each', 44000);
-  if (isFloating) add('Relief & pressure protection', 'APP-25', 'Rim vent', '4" rim vent with flame arrestor and weather hood', Math.max(2, Math.round((Math.PI * D) / 12)), 'each', 26000);
-  if (isFloating) add('Relief & pressure protection', 'APP-26', 'Vacuum breaker', '4" vacuum breaker on roof drain / rim', 2, 'each', 38000);
+  if (!efr) add('Relief & pressure protection', 'APP-22', 'Pressure / vacuum relief valve', `${v.pvrv} weight-loaded breather valve, set to design pressure and vacuum${flammable ? ', with flame arrestor' : ''}`, 1, 'each', 180000);
+  if (!efr) add('Relief & pressure protection', 'APP-23', 'Emergency vent', `${v.emergency} emergency vent${flammable ? ' with flame arrestor' : ''} and weather hood`, 1, 'each', 320000);
+  add('Relief & pressure protection', 'APP-24', 'Flame arrestor element', 'Removable SS 316L element with housing and test certificate', flammable ? (efr ? 1 : 2) : 0, 'each', 44000);
+  if (ifr) add('Relief & pressure protection', 'APP-25', 'Rim vent', '4" rim vent with flame arrestor and weather hood', Math.max(2, Math.round((Math.PI * D) / 12)), 'each', 26000);
+  if (ifr) add('Relief & pressure protection', 'APP-26', 'Vacuum breaker', '4" vacuum breaker on roof drain / rim', 2, 'each', 38000);
   add('Relief & pressure protection', 'APP-27', 'Pressure gauge', '150 mm dial, glycerine filled, with siphon, cock, snubber and tag', 2, 'each', 18500);
   if (!efr) add('Relief & pressure protection', 'APP-28', 'Low-pressure alarm / transmitter', 'Pressure transmitter with local indicator and alarm contact', 1, 'each', 86000);
   add('Relief & pressure protection', 'APP-29', 'Thermal relief valve', '3/4" thermal relief on blocked-in drain and foam lines', foamRequired ? 2 : 1, 'each', 22000);

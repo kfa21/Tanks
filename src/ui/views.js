@@ -852,7 +852,7 @@ function systemsTab(d) {
   return `
   ${viewHead('Fire, cathodic protection & leak detection', 'NFPA 11 foam · API RP 651 CP · API 2350 overfill — choose the simplified or the full CP and leak scheme')}
   <div class="kpis">
-    ${kpi('Foam solution', fire.needsFoam ? `${n0(fire.foamSolution)} L/min` : 'Not required', fire.needsFoam ? `${fire.foamPct}% AFFF · ${fire.foamDuration} min` : 'non-flammable product')}
+    ${kpi('Foam solution', fire.needsFoam ? `${n0(fire.foamSolution)} L/min` : 'Not required', fire.needsFoam ? `${fire.foamPct}% AFFF · ${fire.foamDuration} min` : 'product does not need foam')}
     ${kpi('Fire water', fire.needsFoam ? `${n0(fire.waterDemand)} L/min` : `${fire.hydrants} hydrants`, fire.needsFoam ? `${n0(fire.waterStorage)} m³ storage` : 'ring main from the site main')}
     ${kpi('CP current', `${n2(cp.iInt + cp.iExt)} A`, `${cp.internalAnodes + cp.externalAnodes} anodes · ${cp.schemeName.toLowerCase()}`)}
     ${kpi('Leak detection', leak.flammable ? leak.mode : 'Not required', leak.flammable ? `${leak.sensors} sensors · ${leak.wells} wells · ${leak.schemeName.toLowerCase()}` : 'non-flammable product')}
@@ -1129,7 +1129,7 @@ function attachmentsTab(d) {
     ${kpi('Attachment lines', appurts.length, `${groups.length} groups`)}
     ${kpi('Nozzles & connections', nozzleItems.reduce((x, a) => x + a.qty, 0), 'process, utility and instrument')}
     ${kpi('Attachment value', M(total), 'supply & install, ex-VAT')}
-    ${kpi('Normal venting', `${n0(v.qOut)} Nm³/h`, floating ? 'rim vents + vacuum breakers' : `${esc(v.pvrv)} PVRV`)}
+    ${kpi('Normal venting', `${n0(v.qOut)} Nm³/h`, d.roof.type.startsWith('external') ? 'open rim space' : floating ? 'rim vents + vacuum breakers' : `${esc(v.pvrv)} PVRV`)}
     ${kpi('Emergency venting', `${n0(v.fireFlow)} Nm³/h`, floating ? 'fire case, fixed-roof basis' : `${esc(v.emergency)} emergency vent`)}
     ${kpi('Wetted area', `${n1(v.wettedArea)} m²`, 'API 2000 fire exposure, 9.1 m cap')}
   </div>

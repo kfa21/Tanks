@@ -274,7 +274,7 @@ export function buildDocs(d) {
       bullets: [
         fire.needsFoam
           ? `${fire.pourers} foam pourer(s), ${fire.monitors} monitor(s), ${r2(fire.pipeLength, 0)} m ring main and ${fire.hydrants} hydrants; proportioning test per NFPA 11.`
-          : `No foam system (non-flammable product): ${r2(fire.pipeLength, 0)} m ring main and ${fire.hydrants} hydrants, fed from the site main.`,
+          : `No foam system for this product: ${r2(fire.pipeLength, 0)} m ring main and ${fire.hydrants} hydrants, fed from the site main.`,
         `${cp.internalAnodes + cp.externalAnodes} CP anodes with ${cp.rectifierA} A / ${cp.rectifierV} V rectifier; potential survey at all test points.`,
         leak.flammable
           ? `Leak detection: ${leak.sensors} interstitial sensors, ${leak.wells} monitoring wells, ATG with independent high-high per API 2350.`

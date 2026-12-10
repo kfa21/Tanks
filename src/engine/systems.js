@@ -119,7 +119,7 @@ export function buildFire(geo, inp, tt, roof, fluid) {
   let foamDuration = 20;    // minutes
 
   if (!needsFoam) {
-    foamBasis = 'Non-flammable product: no foam system. Hydrants and ring main kept for site fire water.';
+    foamBasis = 'No foam system for this product. Hydrants and ring main kept for site fire water.';
   } else if (isEfr) {
     const damWidth = 0.6;
     sealArea = Math.PI * D * damWidth;
