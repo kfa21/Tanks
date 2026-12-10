@@ -1,5 +1,6 @@
 // Bill of materials, appurtenances, BOQ and cost optimisation.
 import { r2 } from './core.js';
+import { buildCoating } from '../data/standards.js';
 
 // ---------------------------------------------------------------- vent sizing
 // API 2000 normal (thermal + displacement) and fire-exposure screening.
@@ -343,9 +344,16 @@ export function buildBoq(ctx) {
   add('G-03', 'Leak detection', 'Automatic tank gauge (servo / radar) with software licence', 'each', leak.atg, rates.atg);
   add('G-04', 'Leak detection', 'Independent high-high level switch (API 2350)', 'each', leak.overfillSwitch, rates.overfillSwitch);
 
-  // I - painting & insulation
-  add('I-01', 'Surface protection', 'Internal lining / painting system', 'm2', quantities.paintIntArea, rates.paintInternal);
-  add('I-02', 'Surface protection', 'External paint system (blast Sa 2.5 + epoxy + PU)', 'm2', quantities.paintExtArea, rates.paintExternal);
+  // I - painting & insulation. The coating follows the product and the plate
+  // material: a stainless tank is not lined or painted, and a product whose
+  // data sheet lists the lining as optional is quoted bare.
+  const coating = buildCoating(mat, fluid);
+  if (coating.internalRateKey) {
+    add('I-01', 'Surface protection', `Internal ${coating.internalLabel}`, 'm2', quantities.paintIntArea, rates[coating.internalRateKey]);
+  }
+  if (coating.externalRateKey) {
+    add('I-02', 'Surface protection', coating.externalLabel, 'm2', quantities.paintExtArea, rates[coating.externalRateKey]);
+  }
   if (quantities.insulArea > 0) add('I-03', 'Surface protection', 'Thermal insulation with Al cladding (shell + roof)', 'm2', quantities.insulArea, rates.insulate);
 
   // J - welding & NDT
@@ -398,7 +406,7 @@ export function buildBoq(ctx) {
 
   return {
     items, groups, subtotal, engineering, mobilisation, contingency, tax,
-    taxPct: taxRate, total,
+    taxPct: taxRate, total, coating,
     costPerM3: r2(total / Math.max(geo.working, 1), 0),
     currency: rates.currency, fx: rates.fx,
     discipline: disciplineRows,

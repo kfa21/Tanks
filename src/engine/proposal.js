@@ -129,7 +129,7 @@ export function buildProposal(ctx) {
     { area: 'Materials & fabrication', scope: `${tonnes} t of plate and structural steel, mill certificates EN 10204 3.1, rolling, fit-up, welding to qualified WPS/PQR (ASME IX).`, deliverable: 'D-03, D-05, D-08' },
     { area: 'Erection', scope: `${geo.nCourses} shell courses, ${tt.short} roof, appurtenances and internals, plumbness and roundness survey.`, deliverable: 'D-02, D-11' },
     { area: 'Welding & NDT', scope: `RT/UT/PT to the ITP, vacuum box on bottom laps, weld maps and welder records.`, deliverable: 'D-08, D-09' },
-    { area: 'Surface protection', scope: 'Blast Sa 2.5, internal lining and external epoxy/PU system, stripe coats and DFT records.', deliverable: 'ITP item 14' },
+    { area: 'Surface protection', scope: `${boq.coating ? boq.coating.text : 'Blast Sa 2.5 with internal lining and external epoxy/PU system'} Stripe coats and DFT records.`, deliverable: 'ITP item 14' },
     { area: 'Testing & commissioning', scope: 'Hydrostatic test to design liquid level, settlement readings, calibration of gauges, drying and handover.', deliverable: 'D-10, D-12' },
     { area: 'Civil & foundation', scope: `Ringwall ${r2(civil.ringW, 2)} m × ${r2(civil.ringH, 2)} m, PCC, sand/bitumen layers, backfill; dyke wall and lining.`, deliverable: 'D-06, D-07' },
     { area: 'Fire, CP & leak detection', scope: 'Foam system, fire water ring main, CP anodes and rectifier, interstitial leak detection and overfill switch.', deliverable: 'D-15 to D-17' },

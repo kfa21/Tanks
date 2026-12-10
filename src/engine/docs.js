@@ -237,9 +237,13 @@ export function buildDocs(d) {
     },
     {
       no: 'MS-09', title: 'Surface preparation and coating',
-      paras: ['Internal and external surfaces are blast cleaned to Sa 2.5 and coated per the specified system, with stripe coats at welds and edges.'],
+      paras: [boq.coating && boq.coating.internal === 'none' && boq.coating.external === 'stainless'
+        ? 'Stainless surfaces are left mill finish: no blast cleaning, lining or paint on either side.'
+        : 'Surfaces that carry a coating are blast cleaned to Sa 2.5 and coated per the specified system, with stripe coats at welds and edges.'],
       bullets: [
-        `Internal coating ${quantities.paintIntArea} m2, external ${quantities.paintExtArea} m2; verify dew point (min 3 C above) and relative humidity (< 85%).`,
+        boq.coating && boq.coating.internal === 'none' && boq.coating.external === 'stainless'
+          ? 'No internal lining and no external paint: protect the surface during handling and passivate welds where the specification requires it.'
+          : `Internal coating ${boq.coating && boq.coating.internal === 'none' ? 'not required' : `${quantities.paintIntArea} m2`}, external ${boq.coating && boq.coating.external === 'stainless' ? 'no paint (mill finish)' : `${quantities.paintExtArea} m2`}; verify dew point (min 3 C above) and relative humidity (< 85%).`,
         'DFT checked per SSPC-PA2; holiday test at 1.5 kV/mm for immersed linings; repairs by same system.',
         'No coating within 50 mm of a weld that will be heat treated or tested; coat after NDT acceptance.',
       ],

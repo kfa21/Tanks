@@ -71,6 +71,53 @@ export function nextThickness(t) {
 export const PLATE_WIDTHS = [1800, 2000, 2438, 2500, 3000]; // course heights / plate widths
 export const PLATE_LENGTHS = [6000, 8000, 9000, 12000];
 
+// Internal coating systems. "none" means bare steel with the corrosion
+// allowance; a stainless tank is never coated on the wetted side.
+export const COATING_SYSTEMS = {
+  none: { label: 'None — bare steel, corrosion allowance only', rateKey: null },
+  heat: { label: 'heat-resistant aluminium paint, 2 coats', rateKey: 'paintInternalHeat' },
+  epoxy: { label: 'epoxy lining, 2 coats, 300 µm', rateKey: 'paintInternal' },
+  phenolic: { label: 'epoxy phenolic lining, 2 coats, 350 µm', rateKey: 'paintInternalPhenolic' },
+  novolac: { label: 'novolac epoxy lining, 2 coats, 400 µm', rateKey: 'paintInternalNovolac' },
+  food: { label: 'food-grade epoxy lining, 2 coats, 300 µm', rateKey: 'paintInternalFood' },
+  glassflake: { label: 'glass-flake vinyl ester lining, 2 coats, 600 µm', rateKey: 'paintInternalGlassflake' },
+  rubber: { label: 'soft rubber lining 4 mm with brick protection', rateKey: 'paintInternalRubber' },
+  brick: { label: 'acid-proof brick lining on membrane', rateKey: 'paintInternalBrick' },
+};
+
+export const EXTERNAL_COATINGS = {
+  carbon: { label: 'External paint system (blast Sa 2.5 + epoxy + PU)', rateKey: 'paintExternal' },
+  hot: { label: 'External heat-resistant aluminium paint, 2 coats', rateKey: 'paintExternalHot' },
+  stainless: { label: 'External — mill finish, no paint', rateKey: null },
+};
+
+// Pick the coating from the stored product and the plate material. Products
+// whose data sheet lists the lining as optional are quoted bare, as the lower
+// cost basis: the lining is then an option, not part of the base price.
+export function buildCoating(mat, fluid) {
+  const stainless = /^A240/.test(String((mat && mat.id) || ''));
+  const text = String((fluid && fluid.lining) || '').toLowerCase();
+  let internal = 'epoxy';
+  if (/^none/.test(text)) internal = /heat/.test(text) ? 'heat' : 'none';
+  else if (/optional/.test(text)) internal = 'none';
+  else if (/brick/.test(text)) internal = 'brick';
+  else if (/rubber/.test(text)) internal = 'rubber';
+  else if (/glass-flake/.test(text)) internal = 'glassflake';
+  else if (/novolac/.test(text)) internal = 'novolac';
+  else if (/phenolic/.test(text)) internal = 'phenolic';
+  else if (/food grade/.test(text)) internal = 'food';
+  if (stainless) internal = 'none';
+  const external = stainless ? 'stainless' : internal === 'heat' ? 'hot' : 'carbon';
+  const internalLabel = COATING_SYSTEMS[internal].label;
+  const externalLabel = EXTERNAL_COATINGS[external].label;
+  return {
+    stainless, internal, external, internalLabel, externalLabel,
+    internalRateKey: COATING_SYSTEMS[internal].rateKey,
+    externalRateKey: EXTERNAL_COATINGS[external].rateKey,
+    text: `${internal === 'none' ? (stainless ? 'No internal lining (stainless wetted surface)' : 'No internal lining (bare steel, corrosion allowance only)') : `Internal ${internalLabel}`}; ${external === 'stainless' ? 'external mill finish, no paint' : externalLabel.charAt(0).toLowerCase() + externalLabel.slice(1)}.`,
+  };
+}
+
 export const SOILS = [
   { id: 'soft', name: 'Soft clay / silt', bearing: 80, friction: 18 },
   { id: 'medium', name: 'Medium dense sand / stiff clay', bearing: 150, friction: 25 },
@@ -120,8 +167,16 @@ export const RATES = {
   overfillSwitch: 98000,    // Rs/each independent high-high
   primarySeal: 14000,       // Rs/m liquid-mounted shoe seal, installed
   secondarySeal: 9000,      // Rs/m vapour-mounted wiper seal, installed
-  paintInternal: 1600,      // Rs/m2  blast Sa 2.5 + epoxy lining, 2 coats
+  paintInternal: 1600,      // Rs/m2  blast Sa 2.5 + epoxy lining, 2 coats, 300 um
+  paintInternalPhenolic: 2200,   // Rs/m2  epoxy phenolic, 350 um (aromatics, naphtha)
+  paintInternalNovolac: 2600,    // Rs/m2  novolac epoxy, 400 um (solvents, ethanol, biodiesel)
+  paintInternalFood: 2000,       // Rs/m2  food-grade epoxy, 300 um
+  paintInternalGlassflake: 3600, // Rs/m2  glass-flake vinyl ester, 600 um (brine, effluent)
+  paintInternalRubber: 5500,     // Rs/m2  soft rubber 4 mm with brick protection (HCl)
+  paintInternalBrick: 14000,     // Rs/m2  acid-proof brick on membrane (98% H2SO4)
+  paintInternalHeat: 900,        // Rs/m2  heat-resistant aluminium paint (bitumen)
   paintExternal: 2200,      // Rs/m2  blast Sa 2.5 + epoxy + PU, 3 coats
+  paintExternalHot: 2600,   // Rs/m2  heat-resistant aluminium paint, 2 coats
   insulate: 1850,           // Rs/m2
   ndtRT: 760,               // Rs/m
   ndtUT: 560,               // Rs/m
