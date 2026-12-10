@@ -92,17 +92,17 @@ export const RATES = {
   steelStruct: 138,         // Rs/kg  supply + fabricate + erect structural steel
   ssPlate: 520,             // Rs/kg  stainless plate supply + fabricate
   aluIfr: 6400,             // Rs/m2  aluminium internal floating roof, installed
-  excavation: 320,          // Rs/m3
+  excavation: 1350,         // Rs/m3  excavate, load and dispose off site
   pcc: 6800,                // Rs/m3  M10 levelling concrete
-  rcc: 11200,               // Rs/m3  M30 reinforced concrete
+  rcc: 17500,               // Rs/m3  M30 concrete supply + place (rebar and formwork separate)
   rebar: 84,                // Rs/kg  TMT reinforcement incl. cutting/bending
   formwork: 520,            // Rs/m2
-  sandFill: 1150,           // Rs/m3  compacted sand
+  sandFill: 3000,           // Rs/m3  selected sand, placed and compacted
   bitumenSand: 5600,        // Rs/m3  hot bituminous sand layer
   backfill: 380,            // Rs/m3
   ringwallWaterproof: 460,  // Rs/m2
   anchorBolt: 420,          // Rs/kg
-  bundWall: 11200,          // Rs/m3  RCC dyke wall
+  bundWall: 17500,          // Rs/m3  RCC dyke wall, concrete supply + place
   bundLining: 620,          // Rs/m2  impervious lining + protection
   foamConcentrate: 640,     // Rs/litre AFFF 3%
   foamPourer: 48000,        // Rs/each
@@ -120,8 +120,8 @@ export const RATES = {
   overfillSwitch: 98000,    // Rs/each independent high-high
   primarySeal: 14000,       // Rs/m liquid-mounted shoe seal, installed
   secondarySeal: 9000,      // Rs/m vapour-mounted wiper seal, installed
-  paintInternal: 480,       // Rs/m2
-  paintExternal: 320,       // Rs/m2
+  paintInternal: 1600,      // Rs/m2  blast Sa 2.5 + epoxy lining, 2 coats
+  paintExternal: 2200,      // Rs/m2  blast Sa 2.5 + epoxy + PU, 3 coats
   insulate: 1850,           // Rs/m2
   ndtRT: 760,               // Rs/m
   ndtUT: 560,               // Rs/m

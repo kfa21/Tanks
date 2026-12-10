@@ -201,7 +201,7 @@ if (pp.milestones.length !== 7 || pp.totalPct !== 100) { console.log('  FAIL pay
 if (Math.abs(pp.totalAmount - pp.contract) > 2) { console.log('  FAIL milestone amounts do not sum to the contract'); failed++; }
 if (pp.retentionPct !== 0 && Math.abs(pp.netContract - (pp.contract - pp.retentionAmount)) > 2) { console.log('  FAIL retention not deducted from the net'); failed++; }
 const withHold = computeDesign({ ...defaultInput(), payRetention: 5 }).proposal.paymentPlan;
-if (withHold.retentionPct !== 5 || !(withHold.netContract < withHold.contract) || !(withHold.totalAmount === withHold.contract)) { console.log('  FAIL retention input not applied'); failed++; }
+if (withHold.retentionPct !== 5 || !(withHold.netContract < withHold.contract) || Math.abs(withHold.totalAmount - withHold.contract) > 2) { console.log('  FAIL retention input not applied'); failed++; }
 
 const lgLocal = plans.proposal.logistics;
 const lgIntl = computeDesign({ ...defaultInput(), fabCity: 'shanghai', siteCity: 'manama' }).proposal.logistics;
