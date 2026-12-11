@@ -1,6 +1,6 @@
 // Bill of materials, appurtenances, BOQ and cost optimisation.
 import { r2 } from './core.js';
-import { buildCoating } from '../data/standards.js';
+import { buildCoating, CLIENT_SCOPE } from '../data/standards.js';
 
 // ---------------------------------------------------------------- vent sizing
 // API 2000 normal (thermal + displacement) and fire-exposure screening.
@@ -182,7 +182,7 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   add('Nozzles & connections', 'APP-13', 'ATG / radar nozzle', '6" with reinforcing pad, stilling well or bridle and weather cover', 1, 'each', 46000);
   add('Nozzles & connections', 'APP-14', 'Sample connection', '2" with valve, sample cooler and closure', 1, 'each', 30000);
   add('Nozzles & connections', 'APP-15', 'Spare nozzle', '6" WN RF 150# blanked with reinforcing pad and gasket', big ? 2 : 1, 'each', 34000);
-  add('Nozzles & connections', 'APP-16', 'Mixer nozzle', '8" WN RF 150# with reinforcing pad and blind', geo.capacity >= 1000 ? 1 : 0, 'each', 46000);
+  add('Nozzles & connections', 'APP-16', 'Mixer nozzle', '8" WN RF 150# with reinforcing pad and blind', inp.mix && geo.capacity >= 1000 ? 1 : 0, 'each', 46000);
   add('Nozzles & connections', 'APP-17', 'Heater suction / recirculation nozzle', '6" WN RF 150# with reinforcing pad and blind', needHeat ? 1 : 0, 'each', 48000);
   add('Nozzles & connections', 'APP-18', 'Temperature probe nozzle', '3" with thermowell, flange and blind', 1, 'each', 26000);
   add('Nozzles & connections', 'APP-19', 'Pressure gauge connection', '2" with siphon, cock, snubber and blind', 1, 'each', 24000);
@@ -201,8 +201,11 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
 
   // ---------------------------------------------- level gauges & instruments
   add('Level & instrumentation', 'APP-30', 'Float & tape level gauge', 'API MPMS guided float, tape, guide, calibrated scale and reading head', 1, 'each', 62000);
-  add('Level & instrumentation', 'APP-31', 'Reflex sight glass level indicator', '3/4" reflex glass with isolation valves, protectors and drain cock', 1, 'each', 26000);
-  if (D >= 10) add('Level & instrumentation', 'APP-32', 'Magnetic level gauge', 'Magnetic float gauge with scale and switch magnets', 1, 'each', 88000);
+  // One primary gauge per duty: the float and tape with its stilling well. The
+  // sight glass stays on small tanks where it can be read at eye level, and the
+  // magnetic gauge only from 10 m diameter, where the tape is long.
+  if (D < 10) add('Level & instrumentation', 'APP-31', 'Reflex sight glass level indicator', '3/4" reflex glass with isolation valves, protectors and drain cock', 1, 'each', 26000);
+  if (D >= 20) add('Level & instrumentation', 'APP-32', 'Magnetic level gauge', 'Magnetic float gauge with scale and switch magnets', 1, 'each', 88000);
   add('Level & instrumentation', 'APP-33', 'Stilling well for level gauge', '6" perforated stilling well with brackets and calibration slots', 1, 'each', 42000);
   add('Level & instrumentation', 'APP-34', 'High level alarm switch', 'Independent float / capacitance switch with alarm contact', 1, 'each', 54000);
   add('Level & instrumentation', 'APP-35', 'Low level / pump cut-out switch', 'Independent low-level switch with pump cut-out contact', 1, 'each', 52000);
@@ -238,8 +241,8 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   }
 
   // --------------------------------------------------------------- internals
-  add('Mixing & internals', 'APP-53', 'Side-entry mixer', 'Gear-driven propeller mixer with mechanical seal, motor and support', geo.capacity >= 1000 ? 1 : 0, 'each', 680000);
-  add('Mixing & internals', 'APP-54', 'Jet mixer / educator', 'Jet mixer with pump-around connection, nozzle and diffuser', D >= 10 ? 1 : 0, 'each', 185000);
+  add('Mixing & internals', 'APP-53', 'Side-entry mixer', 'Gear-driven propeller mixer with mechanical seal, motor and support', inp.mix && geo.capacity >= 1000 ? 1 : 0, 'each', 680000);
+  add('Mixing & internals', 'APP-54', 'Jet mixer / educator', 'Jet mixer with pump-around connection, nozzle and diffuser', inp.mix && D >= 10 ? 1 : 0, 'each', 185000);
   add('Mixing & internals', 'APP-55', 'Vortex breaker', 'Cross baffle vortex breaker on the outlet nozzle', 1, 'each', 24000);
   if (efr) add('Mixing & internals', 'APP-56', 'Foam dam', 'SS 300 mm high on rim with drain slots and supports', 1, 'lot', 48000);
   if (isFloating) add('Mixing & internals', 'APP-57', 'Guide pole & well', 'With roller, seal, sampling platform and ladder stop', 1, 'each', 78000);
@@ -276,7 +279,7 @@ export function buildQuantities(ctx) {
 }
 
 export function buildBoq(ctx) {
-  const { geo, inp, tt, fluid, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, appurts, quantities, weld, rates } = ctx;
+  const { geo, inp, tt, fluid, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, inspection, appurts, quantities, weld, rates } = ctx;
   const items = [];
   // Discipline of each BOQ line drives the mechanical-only rate per tonne.
   // Instruments are called out individually; there is no electrical scope in
@@ -291,16 +294,42 @@ export function buildBoq(ctx) {
     ? 'civil'
     : ELECTRICAL_CODES.has(code) ? 'electrical'
       : INSTRUMENT_CODES.has(code) ? 'instrument' : 'mechanical');
+  // Services the client supplies are removed from the price here, line by line,
+  // so the BOQ, the discipline split and the proposal all read one total.
+  const scope = CLIENT_SCOPE.reduce((a, s) => ({ ...a, [s.id]: !!((inp.clientScope || {})[s.id]) }), {});
+  const excludedBy = {};
+  const scopeOf = (code, group) => {
+    const d = discOf(code, group);
+    if (scope.civil && (group === 'Civil & foundation' || group === 'Dyke / bund')) return 'civil';
+    // The client can supply the test water. The fill, the disposal and the
+    // survey remain in this package.
+    if (scope.testwater && code === 'K-01') return 'testwater';
+    if (scope.insulation && (code === 'I-03' || code === 'APP-62')) return 'insulation';
+    // The CP package is the only electrical scope in the BOQ, so one box covers
+    // both and no tick can sit at zero because another took the same lines.
+    if (scope.cp && (group === 'Cathodic protection' || d === 'electrical')) return 'cp';
+    if (scope.instrumentation && d === 'instrument') return 'instrumentation';
+    return null;
+  };
   const add = (code, group, desc, unit, qty, rate) => {
     const q = r2(qty, 2);
     if (!(q > 0)) return;
     // per-line rate override captured from the BOQ table (stored in base currency)
     const override = rates && Object.prototype.hasOwnProperty.call(rates, code) ? Number(rates[code]) : NaN;
     const r = Number.isFinite(override) && override > 0 ? override : rate;
-    items.push({ code, group, desc, unit, qty: q, rate: r2(r, 0), amount: r2(q * r, 0), discipline: discOf(code, group) });
+    const amount = r2(q * r, 0);
+    const excluded = scopeOf(code, group);
+    if (excluded) {
+      const prev = excludedBy[excluded] || { amount: 0, lines: 0 };
+      excludedBy[excluded] = { amount: r2(prev.amount + amount, 0), lines: prev.lines + 1 };
+      return;
+    }
+    items.push({ code, group, desc, unit, qty: q, rate: r2(r, 0), amount, discipline: discOf(code, group) });
   };
   const isSS = mat.id.startsWith('A240');
-  const plateRate = isSS ? rates.ssPlate : rates.steelPlate;
+  // A516 pressure-vessel plate carries a higher mill rate than A283; the
+  // stronger grade earns it back through thinner courses.
+  const plateRate = isSS ? rates.ssPlate : /^A516/.test(mat.id) ? (rates.steelPlate516 || rates.steelPlate) : rates.steelPlate;
   const aluRoof = tt.id === 'ifr-alu';
 
   // A - steelwork
@@ -316,8 +345,8 @@ export function buildBoq(ctx) {
   // B - appurtenances
   for (const a of appurts) add(a.code, 'Appurtenances', `${a.desc} - ${a.spec}`, a.unit, a.qty, a.rate * (rates.steelPlate / 118 || 1));
   if (seals.required) {
-    add('H-01', 'Seals', 'Primary rim seal, liquid mounted, complete with shoe plates', 'm', seals.primary, rates.primarySeal);
-    add('H-02', 'Seals', 'Secondary rim seal, vapour mounted wiper', 'm', seals.secondary, rates.secondarySeal);
+    add('H-01', 'Seals', `Primary rim seal — ${seals.primaryName}`, 'm', seals.primary, rates[seals.primaryRateKey] || seals.primaryRate);
+    add('H-02', 'Seals', `Secondary rim seal — ${seals.secondaryName}`, 'm', seals.secondary, seals.secondaryRateKey ? rates[seals.secondaryRateKey] || seals.secondaryRate : 0);
   }
 
   // C - civil
@@ -340,7 +369,7 @@ export function buildBoq(ctx) {
 
   // E - fire & foam
   if (fire.foamSolution > 0) {
-    add('E-01', 'Fire & foam', `Foam concentrate ${fire.foamPct}% AFFF/AR stock`, 'litre', fire.foamStock, rates.foamConcentrate);
+    add('E-01', 'Fire & foam', `Foam concentrate ${fire.foamPct}% ${fire.foamName} stock`, 'litre', fire.foamStock, rates.foamConcentrate);
     add('E-02', 'Fire & foam', 'Foam pourer / foam chamber with deflector', 'each', fire.pourers, rates.foamPourer);
   }
   add('E-03', 'Fire & foam', 'Foam / water monitor with nozzle & isolation valve', 'each', fire.monitors, rates.foamMonitor);
@@ -388,9 +417,12 @@ export function buildBoq(ctx) {
   add('J-04', 'Welding & NDT', 'Penetrant / magnetic particle testing', 'm', weld.ptLength, rates.ndtPT);
   add('J-05', 'Welding & NDT', 'Vacuum box testing of bottom lap welds', 'm', weld.vacuumLength, rates.vacuumBox);
 
-  // K - testing & commissioning
-  add('K-01', 'Testing & commissioning', 'Hydrostatic test water (fill, hold, drain)', 'm3', geo.working * 1.02, rates.hydroWater);
-  add('K-02', 'Testing & commissioning', 'Test water treatment & disposal', 'm3', geo.working * 1.02, rates.waterDisposal);
+  // K - testing & commissioning. The inspection scope module sets the water
+  // volume, the survey points and the calibration steps, so the ITP tab and the
+  // BOQ cannot quote different numbers.
+  // The inspection lines come from the inspection module, which is also what
+  // the ITP tab shows. One description and one quantity, in one place.
+  for (const i of inspection.items) add(i.code, i.group, i.desc, i.unit, i.qty, i.rate);
   add('K-03', 'Testing & commissioning', 'Scaffolding, access & temporary works', 'm2', Math.PI * geo.D * geo.H * 0.85, rates.scaffold);
   add('K-04', 'Testing & commissioning', 'Pre-commissioning, drying, inerting & handover', 'lot', 1, 420000 + geo.working * 45);
 
@@ -429,9 +461,18 @@ export function buildBoq(ctx) {
   ].map((r) => ({ ...r, share: r2(r.amount / Math.max(subtotal, 1), 3) }));
   const rpt = (v) => (tonnes > 0 ? r2(v / tonnes, 0) : 0);
 
+  // Only a tick that actually removed lines is reported. A service with no
+  // lines in this tank (insulation on an uninsulated tank, for example) is not
+  // shown as an exclusion of zero.
+  const clientScope = CLIENT_SCOPE.filter((s) => scope[s.id] && excludedBy[s.id]).map((s) => ({
+    id: s.id, label: s.label,
+    amount: excludedBy[s.id].amount, lines: excludedBy[s.id].lines,
+  }));
+  const excludedTotal = r2(clientScope.reduce((a, s) => a + s.amount, 0), 0);
+
   return {
     items, groups, subtotal, engineering, mobilisation, contingency, tax,
-    taxPct: taxRate, total, coating,
+    taxPct: taxRate, total, coating, clientScope, excludedTotal,
     costPerM3: r2(total / Math.max(geo.working, 1), 0),
     currency: rates.currency, fx: rates.fx,
     discipline: disciplineRows,

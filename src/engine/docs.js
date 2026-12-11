@@ -3,7 +3,7 @@
 import { r2, recommendErection } from './core.js';
 
 export function buildDocs(d) {
-  const { geo, tt, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, quantities, weld, boq, fluid, inp, anchor, loads } = d;
+  const { geo, tt, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, inspection, quantities, weld, boq, fluid, inp, anchor, loads } = d;
   const fixed = tt.fixed;
 
   const basis = [
@@ -124,6 +124,9 @@ export function buildDocs(d) {
       : []),
     { no: 'ITP-26', act: 'Mechanical completion & punch list', ref: 'Project specification', insp: 'Walk-down', freq: '100%', acc: 'All A-punch items closed, B items scheduled', pt: 'H', rec: 'Completion certificate' },
     { no: 'ITP-27', act: 'Final documentation & as-built dossier', ref: 'API 650 / API 653 record requirements', insp: 'Document audit', freq: '100%', acc: 'All ITP records signed, as-builts issued', pt: 'H', rec: 'Handover dossier' },
+    ...(inspection
+      ? [{ no: 'ITP-28', act: 'Tank calibration & capacity table by water fill', ref: 'API MPMS 2.2E, API 650 7.3', insp: 'Gauge, ATG and dip tape read at 100 mm steps', freq: `All ${inspection.calibration.steps} steps to design level`, acc: 'Capacity table within 0.5% of the water volume; gauge and ATG agree within 3 mm', pt: 'H', rec: 'Calibration report & capacity table' }]
+      : []),
   ];
 
   const qc = [
@@ -263,7 +266,11 @@ export function buildDocs(d) {
       paras: ['The completed tank is filled with water to the design liquid level and held for 24 hours per API 650 7.3.6.'],
       bullets: [
         `Test volume ${r2(geo.working, 0)} m3; fill rate controlled to allow settlement observation; hold 24 h at design level.`,
-        `Settlement measured at ${civil.settlementPoints} points before fill, at 50% and 100% level, and after emptying; differential limit 13 mm.`,
+        inspection
+          ? `Test water supplied by the ${inspection.waterBy}; fill time about ${inspection.water.fillHours} h and drain about ${inspection.water.drainHours} h.`
+          : 'Test water supplied by the contractor; fill rate controlled to allow settlement observation.',
+        `Settlement measured at ${civil.settlementPoints} points before fill, at 50% and 100% level, and after emptying (${inspection ? inspection.settlement.readings : civil.settlementPoints * 4} readings); differential limit 13 mm.`,
+        'Dimensional survey of the settled shell, then the capacity table and gauge calibration by water fill at 100 mm steps.',
         'Inspect all welds, foundation and shell for leaks; any leak is drained, repaired and the test repeated.',
         'Test water treated (pH, oil & grease, chlorides) before disposal; no disposal to storm drains.',
       ],

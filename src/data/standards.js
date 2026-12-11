@@ -85,6 +85,74 @@ export const COATING_SYSTEMS = {
   brick: { label: 'acid-proof brick lining on membrane', rateKey: 'paintInternalBrick' },
 };
 
+// Services the client can supply. Ticking one in the sidebar removes its BOQ
+// lines from the price, and the proposal lists it as an exclusion.
+export const CLIENT_SCOPE = [
+  { id: 'civil', label: 'Civil works (foundation, ringwall, dyke / bund)', short: 'Civil works by the client' },
+  { id: 'insulation', label: 'Thermal insulation & aluminium cladding', short: 'Insulation by the client' },
+  { id: 'instrumentation', label: 'Instrumentation (gauges, switches, ATG)', short: 'Instrumentation by the client' },
+  // The package has no power, MCC or lighting lines of its own; its only
+  // electrical lines are the CP package. One box avoids a zero-amount tick.
+  { id: 'cp', label: 'Cathodic protection & electrical (anodes, rectifier, CP panel, test points)', short: 'CP & electrical by the client' },
+  { id: 'testwater', label: 'Test water for the water fill test', short: 'Test water by the client' },
+];
+
+// Floating-roof rim seals. A seal is chosen in two stages: a primary seal that
+// closes the rim space, and a secondary seal that closes the vapour path above
+// it. Every type carries its own installed rate, so the choice is priced.
+export const SEAL_PRIMARY = [
+  {
+    id: 'shoe-liquid', name: 'Liquid-mounted shoe seal', rateKey: 'primarySeal', roofs: ['efr'],
+    material: 'Urethane / PTFE shoe on a liquid-mounted foam log',
+    note: 'The shoe runs on the product surface. The standard primary seal for an external floating roof.',
+  },
+  {
+    id: 'shoe-mech', name: 'Mechanical hanger shoe seal', rateKey: 'primarySealMech', roofs: ['efr', 'ifr-steel'],
+    material: 'Stainless finger plates with a PTFE wiper tip',
+    note: 'Spring hangers press the shoe on the shell. Suits a deck with little buoyancy and an internal roof.',
+  },
+  {
+    id: 'foam-log', name: 'Liquid-mounted foam log seal', rateKey: 'primarySealFoam', roofs: ['efr', 'ifr-steel'],
+    material: 'Closed-cell foam log with a coated fabric skin',
+    note: 'The foam log fills the rim gap and tolerates a wide gap. Good for an out-of-round shell.',
+  },
+  {
+    id: 'vapour-wiper', name: 'Vapour-mounted wiper seal', rateKey: 'primarySealVapour', roofs: ['ifr-steel', 'ifr-alu'],
+    material: 'Fluoroelastomer wiper on a stainless band',
+    note: 'Light and cheap. It seals vapour, not liquid, so it suits a covered internal roof.',
+  },
+  {
+    id: 'full-contact', name: 'Full-contact wiper seal', rateKey: 'primarySealContact', roofs: ['ifr-alu'],
+    material: 'PTFE / fluoroelastomer wiper with a stainless finger plate',
+    note: 'The wiper stays in contact with the shell over the full rim travel. The standard seal for an aluminium internal roof.',
+  },
+];
+
+export const SEAL_SECONDARY = [
+  {
+    id: 'rim-wiper', name: 'Rim-mounted wiper secondary seal', rateKey: 'secondarySeal', roofs: ['efr', 'ifr-steel', 'ifr-alu'],
+    material: 'Fluoroelastomer wiper on a rim-mounted stainless band',
+    note: 'Fits above the primary seal and closes the vapour path. Mandatory for a volatile product on an external roof.',
+  },
+  {
+    id: 'shoe-secondary', name: 'Shoe-mounted secondary seal', rateKey: 'secondarySealShoe', roofs: ['efr', 'ifr-steel'],
+    material: 'Secondary shoe with a PTFE wiper, carried on the primary shoe',
+    note: 'Moves with the primary shoe, so it follows a wide rim gap. Costs more than a rim-mounted wiper.',
+  },
+  {
+    id: 'none', name: 'No secondary seal', rateKey: null, roofs: ['efr', 'ifr-steel', 'ifr-alu'],
+    material: '—', note: 'A single seal only. Check the emission rule and the client specification before you remove the secondary seal.',
+  },
+];
+
+export function findSealPrimary(id) {
+  return SEAL_PRIMARY.find((s) => s.id === id) || null;
+}
+
+export function findSealSecondary(id) {
+  return SEAL_SECONDARY.find((s) => s.id === id) || null;
+}
+
 export const EXTERNAL_COATINGS = {
   carbon: { label: 'External paint system (blast Sa 2.5 + epoxy + PU)', rateKey: 'paintExternal' },
   hot: { label: 'External heat-resistant aluminium paint, 2 coats', rateKey: 'paintExternalHot' },
@@ -137,6 +205,7 @@ export const RATES = {
   currency: 'BHD', fx: 0.00444,   // rate library is maintained in INR; BHD is the quotation currency
   steelPlate: 118,          // Rs/kg  supply + fabricate + erect carbon steel plates
   steelStruct: 138,         // Rs/kg  supply + fabricate + erect structural steel
+  steelPlate516: 132,       // Rs/kg  A516 pressure-vessel plate, supply + fabricate + erect
   ssPlate: 520,             // Rs/kg  stainless plate supply + fabricate
   aluIfr: 6400,             // Rs/m2  aluminium internal floating roof, installed
   excavation: 1350,         // Rs/m3  excavate, load and dispose off site
@@ -166,7 +235,12 @@ export const RATES = {
   atg: 265000,              // Rs/each automatic tank gauge
   overfillSwitch: 98000,    // Rs/each independent high-high
   primarySeal: 14000,       // Rs/m liquid-mounted shoe seal, installed
-  secondarySeal: 9000,      // Rs/m vapour-mounted wiper seal, installed
+  primarySealMech: 12000,   // Rs/m mechanical hanger shoe seal, installed
+  primarySealFoam: 16500,   // Rs/m liquid-mounted foam log seal, installed
+  primarySealVapour: 8500,  // Rs/m vapour-mounted wiper seal, installed
+  primarySealContact: 9800, // Rs/m full-contact wiper seal, installed
+  secondarySeal: 9000,      // Rs/m rim-mounted wiper seal, installed
+  secondarySealShoe: 11500, // Rs/m shoe-mounted secondary seal, installed
   paintInternal: 1600,      // Rs/m2  blast Sa 2.5 + epoxy lining, 2 coats, 300 um
   paintInternalPhenolic: 2200,   // Rs/m2  epoxy phenolic, 350 um (aromatics, naphtha)
   paintInternalNovolac: 2600,    // Rs/m2  novolac epoxy, 400 um (solvents, ethanol, biodiesel)
@@ -187,6 +261,9 @@ export const RATES = {
   vacuumBox: 190,           // Rs/m
   hydroWater: 95,           // Rs/m3
   waterDisposal: 55,        // Rs/m3
+  dimSurvey: 165000,        // Rs lump sum dimensional survey, plumb, roundness & as-built report
+  calibration: 185000,      // Rs lump sum capacity table & gauge calibration by water fill
+  settlementReading: 6500,  // Rs per settlement reading (one point, one round)
   scaffold: 260,            // Rs/m2
   engineering: 850000,      // Rs lump sum design + documents + approval support
   mobilisation: 1200000,    // Rs lump sum site establishment

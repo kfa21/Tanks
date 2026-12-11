@@ -88,7 +88,7 @@ function designTab(d) {
     ${kpi('Working capacity', `${n0(geo.working)} m³`, `HHLL ${n2(geo.liquidLevel)} m · freeboard ${n2(geo.freeboard)} m`)}
     ${kpi('Total steel', `${n1(quantities.totalSteel)} t`, `${n1(quantities.steelPerM3)} kg/m³`)}
     ${kpi('Package cost', fmtMoney(boq.total, boq), `${fmtMoney(boq.costPerM3, boq)}/m³`)}
-    ${kpi('Rate / tonne (all-in)', fmtMoney(boq.rates.overall, boq), 'turnkey • civil & systems included')}
+    ${kpi('Rate / tonne (all-in)', fmtMoney(boq.rates.overall, boq), boq.excludedTotal > 0 ? 'this package • client scope excluded' : 'turnkey • civil & systems included')}
     ${kpi('Mechanical rate / tonne', fmtMoney(boq.rates.mechanical, boq), 'civil, electrical & instruments excluded')}
     ${kpi('Programme', `${schedule.projectDur} days`, `${schedule.projectWeeks} weeks · ${schedule.critical.length} critical`)}
     ${kpi('Foundation bearing', `${n1(civil.pressure)} kPa`, `utilisation ${Math.round(civil.util * 100)}%`)}
@@ -122,6 +122,23 @@ function designTab(d) {
     ]), 'API 650 basis')}
   </div>
 
+  ${d.materialAdvice ? card('Plate material recommendation', `
+    <p><strong>${esc(d.materialAdvice.recommendedName)}</strong> ${badge(d.materialAdvice.ok, 'selected grade matches the recommendation', 'manual override — review')}</p>
+    <p class="muted">${esc(d.materialAdvice.why)}</p>
+    ${tbl(['Grade', 'Sd (MPa)', 'Max shell t', 'Shell steel', 'Shell + lining', 'Δ vs selected', 'Status'],
+    d.materialAdvice.rows.map((r) => [esc(r.name), r.Sd, `${r.maxT} mm`, `${n2(r.tonnes)} t`, fmtMoney(r.cost, d.boq),
+      r.delta === 0 ? '<span class="muted">selected</span>' : `${r.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(r.delta), d.boq)}`,
+      r.status === 'Recommended' ? badge(true, 'Recommended') : r.status === 'Acceptable' ? '<span class="muted">Acceptable</span>' : badge(false, 'Not suitable')]),
+    'compact num')}
+    <button class="link" data-action="apply-material">Use the recommendation (${esc(d.materialAdvice.recommendedName.replace('ASTM ', ''))})</button>
+    <p class="muted small">${d.materialAdvice.notes.map((n) => esc(n)).join(' ')}</p>`,
+    `${d.materialAdvice.shellSavingT > 0 ? `${d.materialAdvice.shellSavingT} t shell saving offered` : 'grade follows the product'} · select a grade in the sidebar to override`) : ''}
+  ${d.recommendations ? card('Corrections held in the backend', `
+    ${tbl(['System', 'Correction', 'Now', 'Status'],
+    d.recommendations.rows.map((r) => [esc(r.system), `<strong>${esc(r.correction)}</strong><div class="muted small">${esc(r.why)}</div>`, esc(r.now), badge(r.status === 'applied', 'applied', 'review')]),
+    'compact')}
+    <p class="muted small">${d.recommendations.notes.map((n) => esc(n)).join(' ')}</p>`,
+    `${d.recommendations.applied} applied · ${d.recommendations.review} to review`) : ''}
   ${card('Compliance & screening checks', tbl(
     ['Check', 'Required / criteria', 'Provided', 'Status', 'Note'],
     d.checks.map((c) => [esc(c.item), esc(c.required), esc(c.provided), badge(c.ok), `<span class="muted">${esc(c.note)}</span>`]),
@@ -259,7 +276,7 @@ function proposalTab(d) {
   ${card('Commercial options', tbl(
     ['', 'Scope', 'Basis', `Price (${esc(p.currency)})`, 'USD equivalent'],
     optionRows, 'num',
-  ) + `<p class="muted small">Prices are budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the commercial invoice. Option C includes the foundation, bund, fire, CP and leak detection.</p>`)}
+  ) +     `<p class="muted small">Prices are budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the commercial invoice. ${esc(turnkey.note)}</p>`)}
 
   ${card('Price build-up — options A / B / C', `
     ${tbl(['Cost element', 'Basis', `A · Supply only (${esc(p.currency)})`, `B · Supply + erect (${esc(p.currency)})`, `C · Turnkey (${esc(p.currency)})`], buRows, 'compact num')}
@@ -574,6 +591,10 @@ function shellTab(d) {
 /* --------------------------------------------------------------- roof/bottom */
 function roofTab(d) {
   const { roof, bottom, seals, tt, inp } = d;
+  // The priced seal lines, so the rate and the cost on this page match the BOQ
+  // even after a per-line rate override.
+  const sealH1 = d.boq.items.find((i) => i.code === 'H-01');
+  const sealH2 = d.boq.items.find((i) => i.code === 'H-02');
   return `
   ${viewHead('Roof, bottom & annular plates', `${esc(roof.shape)} · ${esc(tt.short)}`)}
   <div class="kpis">
@@ -640,12 +661,37 @@ function roofTab(d) {
       `<span class="muted small">${esc(r.reason)}</span>`,
     ]), 'compact')}
     ${ul(d.roofSel.notes)}`, d.roofSel.basis) : ''}
-  ${seals.required ? card('Rim seals', dl([
-    ['Primary seal', `${n1(seals.primary)} m — ${esc(seals.primaryType)}`],
-    ['Secondary seal', `${n1(seals.secondary)} m — ${esc(seals.secondaryType)}`],
-    ['Seal material', esc(seals.material)],
-    ['Rim gap', `${seals.gap * 1000} mm`],
-  ]) + ul(seals.notes), 'API 650 App. C') : card('Rim seals', '<p class="muted">Fixed roof tank — no rim seal required. The roof is vented through the roof drains and vents listed above.</p>')}
+  ${seals.required ? card('Rim seals', `
+    <p><strong>${esc(seals.primaryName)}</strong> + <strong>${esc(seals.secondaryName)}</strong> ${badge(!seals.overridden, 'matches the recommendation', 'manual override — review')}</p>
+    <p class="muted">${esc(seals.recommendation.text)}</p>
+    ${dl([
+      ['Primary seal', `${n1(seals.primary)} m — ${esc(seals.primaryMaterial)}`],
+      ['Secondary seal', seals.secondary > 0 ? `${n1(seals.secondary)} m — ${esc(seals.secondaryMaterial)}` : 'None selected'],
+      ['Rim gap', `${seals.gap * 1000} mm`],
+      ['Primary rate', sealH1 ? `${fmtMoney(sealH1.rate, d.boq)}/m` : '—'],
+      ['Secondary rate', sealH2 ? `${fmtMoney(sealH2.rate, d.boq)}/m` : '—'],
+      ['Seal package', fmtMoney((sealH1 ? sealH1.amount : 0) + (sealH2 ? sealH2.amount : 0), d.boq)],
+    ])}
+    <div class="two">
+      <label class="field"><span>Primary seal</span><select data-field="sealPrimary">
+        <option value="auto" ${inp.sealPrimary === 'auto' ? 'selected' : ''}>Automatic — ${esc(seals.recommendation.primaryName)}</option>
+        ${seals.options.primary.map((o) => `<option value="${o.id}" ${inp.sealPrimary === o.id ? 'selected' : ''}>${esc(o.name)}${o.fits ? '' : ' (not for this roof)'}</option>`).join('')}
+      </select></label>
+      <label class="field"><span>Secondary seal</span><select data-field="sealSecondary">
+        <option value="auto" ${inp.sealSecondary === 'auto' ? 'selected' : ''}>Automatic — ${esc(seals.recommendation.secondaryName)}</option>
+        ${seals.options.secondary.map((o) => `<option value="${o.id}" ${inp.sealSecondary === o.id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}
+      </select></label>
+    </div>
+    ${tbl(['Primary seal type', 'Material', 'Rate / m', 'Cost', 'Status'],
+    seals.options.primary.map((o) => [esc(o.name), `<span class="muted small">${esc(o.material)}</span>`, fmtMoney(o.rate, d.boq), fmtMoney(o.cost, d.boq),
+      o.status === 'Recommended' ? badge(true, 'Recommended') : o.status === 'Selected' ? '<span class="muted">Selected</span>' : o.status === 'Acceptable' ? '<span class="muted">Acceptable</span>' : badge(false, 'Not suitable')]),
+    'compact num')}
+    ${tbl(['Secondary seal type', 'Material', 'Rate / m', 'Cost', 'Status'],
+    seals.options.secondary.map((o) => [esc(o.name), `<span class="muted small">${esc(o.material)}</span>`, o.rate ? fmtMoney(o.rate, d.boq) : '—', o.cost ? fmtMoney(o.cost, d.boq) : '—',
+      o.status === 'Recommended' ? badge(true, 'Recommended') : o.status === 'Selected' ? '<span class="muted">Selected</span>' : o.status === 'Acceptable' ? '<span class="muted">Acceptable</span>' : badge(false, 'Not suitable')]),
+    'compact num')}
+    <button class="link" data-action="apply-seals">Use the recommendation (${esc(seals.recommendation.primaryName)} + ${esc(seals.recommendation.secondaryName)})</button>
+    ${ul(seals.notes)}`, 'API 650 App. C') : card('Rim seals', '<p class="muted">Fixed roof tank — no rim seal required. The roof is vented through the roof drains and vents listed above.</p>')}
   ${card('Roof and bottom notes', ul([
     'Fixed-roof plates are minimum 4.8 mm plus corrosion allowance; floating-roof deck plates are a 4.8 mm nominal minimum (API 650 C.3.3.2), with any deck corrosion allowance by purchaser agreement (C.3.1.2). Thickness is governed by structural span rather than pressure.',
     'Annular plates are butt welded with sketch plates at the corners; the annular ring projects 50 mm outside the shell.',
@@ -921,7 +967,13 @@ function systemsTab(d) {
       'compact num')}
     <p class="muted small">The scheme uses one CP panel, ${cp.testPoints} test boxes, ${leak.sumps} collection sump${leak.sumps > 1 ? 's' : ''} and ${leak.wells} monitoring wells. No routine item needs tank entry or diving.</p>`,
     `${cp.scheme === 'full' || leak.scheme === 'full' ? 'full scope selected' : 'simplified scope · one short round, all from grade'}`)}
-  ${seals.required ? card('Rim seals', tbl(['Parameter', 'Value'], [['Primary', `${n1(seals.primary)} m`], ['Secondary', `${n1(seals.secondary)} m`], ['Gap', `${seals.gap * 1000} mm`], ['Material', esc(seals.material)]], 'num') + ul(seals.notes)) : ''}
+  ${seals.required ? card('Rim seals', tbl(['Parameter', 'Value'], [
+    ['Primary', `${esc(seals.primaryName)} · ${n1(seals.primary)} m`],
+    ['Secondary', seals.secondary > 0 ? `${esc(seals.secondaryName)} · ${n1(seals.secondary)} m` : 'None'],
+    ['Gap', `${seals.gap * 1000} mm`],
+    ['Material', esc(seals.material)],
+    ['Cost', fmtMoney(d.boq.items.filter((i) => i.code === 'H-01' || i.code === 'H-02').reduce((a, i) => a + i.amount, 0), d.boq)],
+  ], 'num') + ul(seals.notes), seals.overridden ? 'manual seal choice' : 'recommended seal') : ''}
   <div class="grid2 drawings-mini">
     <div><h4 class="fig-title">Foam system</h4>${DW.foamSVG(d)}</div>
     <div><h4 class="fig-title">CP & leak detection</h4>${DW.cpSVG(d)}</div>
@@ -968,6 +1020,20 @@ function weldTab(d) {
 /* ----------------------------------------------------------------------- itp */
 function itpTab(d) {
   const ptBadge = (p) => `<span class="badge ${p === 'H' ? 'hold' : p === 'W' ? 'witness' : 'rev'}">${p}</span>`;
+  // The inspection quantities come from the inspection module; the rate and the
+  // amount come from the priced BOQ line for the same code. A rate override in
+  // the BOQ therefore moves this card with the BOQ.
+  const inspCodes = new Set((d.inspection ? d.inspection.items : []).map((i) => i.code));
+  const inspLines = d.boq.items.filter((i) => inspCodes.has(i.code));
+  const inspByCode = new Map(inspLines.map((i) => [i.code, i]));
+  const inspTotal = inspLines.reduce((a, i) => a + i.amount, 0);
+  const inspRows = (d.inspection ? d.inspection.items : []).map((it) => {
+    const line = inspByCode.get(it.code);
+    return line
+      ? [line.code, esc(line.desc), line.unit, n0(line.qty), fmtMoney(line.rate, d.boq), fmtMoney(line.amount, d.boq)]
+      : [it.code, esc(it.desc), it.unit, n0(it.qty), '—', '<span class="muted">client scope</span>'];
+  });
+  if (inspRows.length) inspRows.push(['', '<b>Total in this package</b>', '', '', '', `<b>${fmtMoney(inspTotal, d.boq)}</b>`]);
   return `
   ${viewHead('Inspection & Test Plan and QC plan', 'Hold (H) / witness (W) / surveillance (S) / review (R) points')}
   ${card('Inspection & Test Plan', tbl(
@@ -980,6 +1046,27 @@ function itpTab(d) {
     d.docs.qc.map((r) => [esc(r.no), esc(r.test), esc(r.std), esc(r.stage), esc(r.acc), esc(r.freq)]),
     'compact',
   ))}
+  ${d.inspection ? card('Inspection & test scope', `
+    ${tbl(['Code', 'Item', 'Unit', 'Qty', 'Rate', 'Amount'], inspRows, 'compact num')}
+    <p class="muted small">Rate and amount are the priced BOQ lines. Edit a rate in the BOQ and this card follows it.</p>
+    <div class="grid2">
+      <div>${dl([
+        ['Test water', `${n0(d.inspection.water.volume)} m³ · ${esc(d.inspection.water.basis)}`],
+        ['Fill / hold / drain', `${d.inspection.water.fillHours} h / ${d.inspection.water.holdHours} h / ${d.inspection.water.drainHours} h (${d.inspection.water.durationDays} working days)`],
+        ['Dimensional checks', `${d.inspection.dimensional.points} points`],
+        ['Capacity table', `${d.inspection.calibration.steps} steps of 100 mm`],
+        ['Settlement survey', `${d.inspection.settlement.points} points × ${d.inspection.settlement.rounds} rounds`],
+      ])}</div>
+      <div>${dl([
+        ['Plumb tolerance', d.inspection.dimensional.plumbTolerance],
+        ['Radius tolerance', `±${d.inspection.dimensional.radiusTolerance} mm`],
+        ['Bottom level', `±${d.inspection.dimensional.bottomTolerance} mm over 10 m`],
+        ['Differential settlement', `${d.inspection.settlement.differentialLimit} mm`],
+        ['Total settlement', `${d.inspection.settlement.totalLimit} mm`],
+      ])}</div>
+    </div>
+    <label class="field check"><input type="checkbox" data-scope="testwater" ${d.inp.clientScope.testwater ? 'checked' : ''}> Test water supplied by the client (removes K-01 from the price)</label>
+    ${ul(d.inspection.notes)}`, `${fmtMoney(inspTotal, d.boq)} · priced on the BOQ${d.inp.clientScope.testwater ? ' · client supplies the water' : ''}`) : ''}
   <p class="footnote">Hold points cannot be released without the client / third-party inspector signature. Records form part of the as-built dossier.</p>`;
 }
 
@@ -1073,10 +1160,14 @@ function boqTab(d) {
     ${kpi('Contingency', fmtMoney(boq.contingency, boq), '5%')}
     ${kpi('Total incl. tax', fmtMoney(boq.total, boq), `tax ${Math.round(boq.taxPct * 100)}%`)}
     ${kpi('Cost per m³', fmtMoney(boq.costPerM3, boq), 'working capacity')}
-    ${kpi('Overall rate / tonne', fmtMoney(boq.rates.overall, boq), 'all-in, incl. civil & systems')}
+    ${kpi('Overall rate / tonne', fmtMoney(boq.rates.overall, boq), boq.excludedTotal > 0 ? 'this package • client scope excluded' : 'all-in, incl. civil & systems')}
     ${kpi('Mechanical rate / tonne', fmtMoney(boq.rates.mechanical, boq), 'excl. civil, electrical & instrumentation')}
   </div>
   <div class="chips">${Object.entries(boq.groups).sort((a, b) => b[1] - a[1]).map(([g, v]) => `<span class="chip"><b>${esc(g)}</b>${fmtMoney(v, boq)}</span>`).join('')}</div>
+  ${(boq.clientScope || []).length ? card('Client-supplied scope — excluded from this price', `
+    ${tbl(['Service', 'Lines', 'Amount excluded'], boq.clientScope.map((s) => [esc(s.label), s.lines, fmtMoney(s.amount, boq)]), 'compact num')}
+    <p class="muted small">${fmtMoney(boq.excludedTotal, boq)} of work is listed above and is not in the total. Untick a service in the sidebar to bring it back into the price. The proposal names the same services under exclusions.</p>`,
+    'client supplies these services') : ''}
   ${card('BOQ line items', body, 'rates in selected currency — edit and press Enter')}
   ${card('Discipline split & rate per tonne', `
     <div class="grid2">

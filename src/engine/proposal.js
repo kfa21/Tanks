@@ -53,7 +53,7 @@ function pickRoof(D, floating) {
 }
 
 export function buildProposal(ctx) {
-  const { geo, tt, fluid, inp, boq, quantities, shell, roof, appurts, schedule, layouts, rates, civil, fire, cp, leak } = ctx;
+  const { geo, tt, fluid, inp, boq, quantities, shell, roof, appurts, schedule, layouts, rates, civil, fire, cp, leak, inspection } = ctx;
   const D = geo.D;
   const H = geo.H;
   const tonnes = quantities.totalSteel;
@@ -91,6 +91,24 @@ export function buildProposal(ctx) {
   const mobilisation = boq.mobilisation;
   const contingency = boq.contingency;
 
+  // Services the client supplies are already out of the price. Every word below
+  // reads the same list, so no option name, inclusion or matrix row can claim
+  // work that the BOQ does not carry.
+  const clientRows = boq.clientScope || [];
+  const byClient = (id) => clientRows.some((s) => s.id === id);
+  const clientLabels = clientRows.map((s) => s.label);
+  const civilClient = byClient('civil');
+  const cpClient = byClient('cp');
+  const instrumentClient = byClient('instrumentation');
+  const insulationClient = byClient('insulation');
+  const testWaterClient = byClient('testwater');
+  const insulationIncluded = boq.items.some((i) => i.code === 'I-03');
+  // One sentence carries the inspection scope, so the page, the printed
+  // proposal and the BOQ all name the same checks and the same water source.
+  const inspectionScope = inspection
+    ? `Water fill (hydrostatic) test to the design liquid level: ${inspection.water.volume} m³ filled over ${inspection.water.fillHours} h, held ${inspection.water.holdHours} h, then drained. ${inspection.dimensional.points}-point dimensional survey, capacity table and gauge calibration, and settlement readings at ${inspection.settlement.points} points. Test water supplied by the ${inspection.waterBy}.`
+    : 'Hydrostatic test to design liquid level, settlement readings, gauge calibration and drying.';
+
   // ---------------------------------------------------------------- options
   const otherItems = Math.max(0, boq.subtotal - steelwork - appurtValue - sealValue - civilCost - bundCost - systems);
   const aSteel = steelwork * supplyShare;
@@ -103,12 +121,19 @@ export function buildProposal(ctx) {
   const optA = aBase * (1 + uplift);
   const optB = bBase * (1 + uplift);
   const optC = cBase;
+  const scopeParts = [
+    civilClient ? null : 'civil and bund',
+    'fire',
+    cpClient ? null : 'CP',
+    instrumentClient ? null : 'leak detection',
+  ].filter(Boolean);
+  const scopeRowLabel = scopeParts.length ? scopeParts.join(', ').replace(/^./, (c) => c.toUpperCase()) : 'Systems';
   const buildUp = {
     rows: [
       { label: 'Steelwork plates, rolling & fabrication', note: `${pctTxt(supplyShare)} of the installed plate rate`, A: aSteel, B: steelwork, C: steelwork },
       { label: 'Appurtenances, seals & internals', note: `${pctTxt(appurtShare)} in supply-only`, A: aApp, B: appurtValue + sealValue, C: appurtValue + sealValue },
       { label: 'Other BOQ items', note: 'testing, consumables and sundries in the BOQ', A: 0, B: otherItems, C: otherItems },
-      { label: 'Civil, bund, fire, CP & leak detection', note: 'turnkey only', A: 0, B: 0, C: civilCost + bundCost + systems },
+      { label: scopeRowLabel, note: 'turnkey only', A: 0, B: 0, C: civilCost + bundCost + systems },
       { label: 'Engineering & documentation', note: `${pctTxt(engShare)} in supply-only`, A: aEng, B: engineering, C: engineering },
       { label: 'Site mobilisation & craneage', note: `${pctTxt(mobShare)} in supply + erect`, A: 0, B: bMob, C: mobilisation },
       { label: 'Contingency', note: 'turnkey only', A: 0, B: 0, C: contingency },
@@ -117,10 +142,22 @@ export function buildProposal(ctx) {
     uplift: { pct: r2(uplift * 100, 1), A: r2(optA - aBase, 0), B: r2(optB - bBase, 0), C: 0 },
     totals: { A: r2(optA, 0), B: r2(optB, 0), C: r2(optC, 0) },
   };
+  // The option name lists only the works this offer carries. When part of the
+  // systems package moves to the client, the remaining parts are named.
+  const turnkeyParts = ['tank'];
+  if (!civilClient) turnkeyParts.push('foundation', 'bund');
+  if (cpClient || instrumentClient) {
+    turnkeyParts.push(fire.needsFoam ? 'fire & foam' : 'fire water');
+    if (!cpClient) turnkeyParts.push('CP');
+    if (!instrumentClient) turnkeyParts.push('leak detection');
+  } else {
+    turnkeyParts.push('systems');
+  }
+  const clientTxt = clientLabels.length ? ` Client supplies: ${clientLabels.join('; ')}.` : '';
   const optionRows = [
     { id: 'A', name: 'Supply only (ex-works Bahrain)', amount: optA, note: 'Plates, appurtenances, structure; transport, erection, civil and systems by client.' },
-    { id: 'B', name: 'Supply + erection (tank only)', amount: optB, note: 'Complete tank erected, tested and painted; civil, bund and systems excluded.' },
-    { id: 'C', name: 'Turnkey (tank, foundation, bund, systems)', amount: optC, note: 'Full scope as described in the technical scope below.' },
+    { id: 'B', name: 'Supply + erection (tank only)', amount: optB, note: `Complete tank erected, tested and painted; civil, bund and systems excluded.${clientTxt}` },
+    { id: 'C', name: `Turnkey (${turnkeyParts.join(', ')})`, amount: optC, note: clientLabels.length ? `Tank package plus the scope listed below.${clientTxt}` : 'Full scope as described in the technical scope below.' },
   ];
 
   // ------------------------------------------------------------- scope text
@@ -129,10 +166,19 @@ export function buildProposal(ctx) {
     { area: 'Materials & fabrication', scope: `${tonnes} t of plate and structural steel, mill certificates EN 10204 3.1, rolling, fit-up, welding to qualified WPS/PQR (ASME IX).`, deliverable: 'D-03, D-05, D-08' },
     { area: 'Erection', scope: `${geo.nCourses} shell courses, ${tt.short} roof, appurtenances and internals, plumbness and roundness survey.`, deliverable: 'D-02, D-11' },
     { area: 'Welding & NDT', scope: `RT/UT/PT to the ITP, vacuum box on bottom laps, weld maps and welder records.`, deliverable: 'D-08, D-09' },
-    { area: 'Surface protection', scope: `${boq.coating ? boq.coating.text : 'Blast Sa 2.5 with internal lining and external epoxy/PU system'} Stripe coats and DFT records.`, deliverable: 'ITP item 14' },
-    { area: 'Testing & commissioning', scope: 'Hydrostatic test to design liquid level, settlement readings, calibration of gauges, drying and handover.', deliverable: 'D-10, D-12' },
-    { area: 'Civil & foundation', scope: `Ringwall ${r2(civil.ringW, 2)} m × ${r2(civil.ringH, 2)} m, PCC, sand/bitumen layers, backfill; dyke wall and lining.`, deliverable: 'D-06, D-07' },
-    { area: 'Fire, CP & leak detection', scope: `${fire.needsFoam ? 'Foam system' : 'No foam system for this product'}, fire water ring main and hydrants, ${cp.internalCP ? 'internal and external' : 'external'} CP anodes and rectifier, ${leak.flammable ? 'interstitial leak detection and overfill switch' : 'level gauging (no overfill switch)'}.`, deliverable: 'D-15 to D-17' },
+    { area: 'Surface protection', scope: `${boq.coating ? boq.coating.text : 'Blast Sa 2.5 with internal lining and external epoxy/PU system'} Stripe coats and DFT records.${insulationClient ? ' Thermal insulation and cladding by the client.' : insulationIncluded ? ' Thermal insulation and aluminium cladding included.' : ''}`, deliverable: 'ITP item 14' },
+    { area: 'Testing & commissioning', scope: `${inspectionScope} Drying and handover after the test.`, deliverable: 'D-09, D-10, D-12' },
+    { area: 'Civil & foundation', scope: civilClient ? 'By the client: ringwall, PCC, sand and bitumen layers, backfill, dyke wall and lining are not in this offer.' : `Ringwall ${r2(civil.ringW, 2)} m × ${r2(civil.ringH, 2)} m, PCC, sand/bitumen layers, backfill; dyke wall and lining.`, deliverable: civilClient ? 'Client scope' : 'D-06, D-07' },
+    {
+      area: 'Fire, CP & leak detection',
+      scope: [
+        fire.needsFoam ? 'Foam system' : 'No foam system for this product',
+        'fire water ring main and hydrants',
+        cpClient ? 'CP by the client' : `${cp.internalCP ? 'internal and external' : 'external'} CP anodes and rectifier`,
+        instrumentClient ? 'leak detection and gauging (by the client)' : leak.flammable ? 'interstitial leak detection and overfill switch' : 'level gauging (no overfill switch)',
+      ].join(', '),
+      deliverable: cpClient && instrumentClient ? 'Client scope' : 'D-15 to D-17',
+    },
     { area: 'Documentation', scope: 'As-built drawings, ITP/QC records, mill certificates, O&M manual, spare parts list.', deliverable: 'D-19' },
   ];
 
@@ -149,6 +195,7 @@ export function buildProposal(ctx) {
 
   const commercialScope = [
     { item: 'Price basis', detail: `DDP ${inp.location || 'site'}, Kingdom of Bahrain — supply, fabrication, transport, erection and testing` },
+    ...(clientLabels.length ? [{ item: 'Client-supplied services', detail: `${clientLabels.join('; ')} — supplied by the client and excluded from every option` }] : []),
     { item: 'Quotation currency', detail: `${boq.currency || 'BHD'} (Bahraini Dinar), pegged at 1 BHD = ${BHD_TO_USD} USD` },
     { item: 'Validity', detail: `${VALIDITY_DAYS} days from the date of this proposal` },
     { item: 'Taxes', detail: `VAT ${Math.round((boq.taxPct || 0.1) * 100)}% shown separately; customs duty on non-GCC goods included in the sourcing study` },
@@ -173,13 +220,18 @@ export function buildProposal(ctx) {
     { activity: 'Plate supply & shop fabrication', A: Y, B: Y, C: Y },
     { activity: 'Surface preparation & painting', A: S, B: Y, C: Y },
     { activity: 'Transport to Bahrain site', A: N, B: Y, C: Y },
-    { activity: 'Foundation, ringwall & bund', A: N, B: N, C: Y },
+    { activity: 'Foundation, ringwall & bund', A: N, B: N, C: civilClient ? S : Y },
     { activity: 'Tank erection & appurtenances', A: N, B: Y, C: Y },
-    { activity: 'Welding, NDT & hydro test', A: N, B: Y, C: Y },
-    { activity: 'Fire, CP & leak detection', A: N, B: N, C: Y },
+    { activity: 'Welding, NDT & water fill test', A: N, B: Y, C: Y },
+    { activity: 'Dimensional survey, calibration & settlement survey', A: N, B: Y, C: Y },
+    { activity: 'Test water supply', A: N, B: N, C: testWaterClient ? S : Y },
+    { activity: 'Fire water & foam', A: N, B: N, C: Y },
+    { activity: 'Cathodic protection', A: N, B: N, C: cpClient ? S : Y },
+    { activity: 'Leak detection & gauging', A: N, B: N, C: instrumentClient ? S : Y },
+    { activity: 'Thermal insulation & cladding', A: N, B: N, C: insulationClient ? S : insulationIncluded ? Y : N },
     { activity: 'Third-party inspection (TPI)', A: S, B: S, C: S },
     { activity: 'Building permit & authority approvals', A: N, B: N, C: S },
-    { activity: 'Electrical power, MCC & lighting', A: N, B: N, C: N },
+    { activity: 'Electrical power, MCC & lighting', A: N, B: N, C: S },
     { activity: 'Site power, water & security', A: N, B: N, C: S },
     { activity: 'As-built dossier & O&M manuals', A: Y, B: Y, C: Y },
   ];
@@ -191,12 +243,20 @@ export function buildProposal(ctx) {
     'Blast cleaning to Sa 2.5 and the specified internal / external coating system, with DFT and holiday test records.',
     'Transport to site, unloading, craneage and erection including temporary works and scaffolding.',
     'NDT per the ITP: RT 10% of vertical seams, UT on T-joints, PT/MT, vacuum box on bottom laps.',
-    'Hydrostatic test to design liquid level, settlement monitoring, gauge calibration and drying.',
-    'Ringwall foundation, PCC, sand and bituminous sand layers, backfill and dyke wall (turnkey option).',
-    'Fire/foam, cathodic protection and leak detection per the design (turnkey option).',
+    `Water fill test to the design liquid level with a dimensional survey, capacity table calibration and settlement survey${testWaterClient ? '; the client supplies the test water' : ''}.`,
+    'Drying and handover after the test, with the survey and calibration records in the as-built dossier.',
     'As-built drawings, ITP/QC records, mill certificates and O&M manual — 3 sets plus PDF.',
     '24-month warranty on workmanship and supplied materials.',
   ];
+  // An inclusion is written only for work this offer carries.
+  if (!civilClient) inclusions.push('Ringwall foundation, PCC, sand and bituminous sand layers, backfill and dyke wall (turnkey option).');
+  const systemInclusions = [
+    fire.needsFoam ? 'Fire/foam system' : 'Fire water ring main and hydrants',
+    cpClient ? null : 'cathodic protection',
+    instrumentClient ? null : 'leak detection and gauging',
+  ].filter(Boolean);
+  if (systemInclusions.length) inclusions.push(`${systemInclusions.join(', ')} per the design (turnkey option).`);
+  if (!insulationClient && insulationIncluded) inclusions.push('Thermal insulation and aluminium cladding (turnkey option).');
 
   const exclusions = [
     'Piling, ground improvement, rock excavation, dewatering and shoring.',
@@ -212,6 +272,11 @@ export function buildProposal(ctx) {
     'Civil works other than those listed — roads, storm drainage, fencing, landscaping.',
     'Escalation beyond the validity period and currency variation.',
   ];
+  // Services the client supplies are both removed from the price and named here,
+  // so the offer cannot read as if they were included.
+  if (clientRows.length) {
+    exclusions.push(`Client-supplied scope, excluded from the price: ${clientLabels.join('; ')}.`);
+  }
 
   const assumptions = [
     `Allowable soil bearing of ${Math.round(civil.bearing)} kPa at the founding level, confirmed by a geotechnical investigation.`,
@@ -328,7 +393,10 @@ export function buildProposal(ctx) {
 
   // ------------------------------------------------------------ attachments
   const attachmentFactor = (rates && Number(rates.steelPlate) > 0) ? Number(rates.steelPlate) / 118 : 1;
-  const attachments = appurts.map((a) => ({
+  // Only the attachments that the BOQ still carries. A client-supplied gauge or
+  // instrument must not reappear in the register or in its total.
+  const priced = new Set(boq.items.map((i) => i.code));
+  const attachments = appurts.filter((a) => priced.has(a.code)).map((a) => ({
     group: a.group || 'Accessories',
     code: a.code,
     desc: a.desc,

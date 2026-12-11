@@ -259,5 +259,145 @@ console.log(`scope cost: simplified ${sc.simplified.total} -> full ${sc.full.tot
 console.log(`scope cost: package moves ${sysF.boq.total - sysS.boq.total} between the two designs`);
 if (!scopePriceOK) { console.log('  FAIL scope cost does not match the BOQ or the package price'); failed++; }
 
+// Plate material advice: product rule, thickness reduction and the override.
+console.log('\nplate material advice');
+const bigMat = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 40000, tankType: 'efr' });
+const ma = bigMat.materialAdvice;
+const mA283 = ma.rows.find((r) => r.id === 'A283-C');
+const mA516 = ma.rows.find((r) => r.id === 'A516-70');
+console.log(`  advised ${ma.recommended} (${ma.overridden ? 'override' : 'as recommended'}) | A283 max t ${mA283.maxT} mm -> A516 max t ${mA516.maxT} mm | shell ${mA283.tonnes} -> ${mA516.tonnes} t | cost delta ${ma.recommendedRow.cost - mA283.cost}`);
+if (ma.recommended !== 'A516-70' || !(mA516.maxT < mA283.maxT)) { console.log('  FAIL A516 not recommended for a thick shell'); failed++; }
+if (!(ma.recommendedRow.tonnes < mA283.tonnes)) { console.log('  FAIL A516 does not reduce shell weight'); failed++; }
+const matApplied = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 40000, tankType: 'efr', materialId: 'A516-70' });
+const rateOf = (d) => d.boq.items.find((i) => i.code === 'A-01').rate;
+if (!matApplied.materialAdvice.ok || rateOf(matApplied) <= rateOf(bigMat)) { console.log('  FAIL material override not carried into advice and plate rate'); failed++; }
+const defMat = computeDesign({ ...defaultInput(), fluidId: 'def', volume: 500 });
+const waterMat = computeDesign({ ...defaultInput(), fluidId: 'water', volume: 50 });
+console.log(`  DEF -> ${defMat.materialAdvice.recommended} | water 50 m3 -> ${waterMat.materialAdvice.recommended}`);
+if (defMat.materialAdvice.recommended !== 'A240-304L') { console.log('  FAIL stainless not recommended for DEF'); failed++; }
+if (waterMat.materialAdvice.recommended !== 'A283-C') { console.log('  FAIL A283 not kept for a thin small tank'); failed++; }
+
+// Mixers, polar foam and hot-product shell cooling.
+const noMix = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000 });
+const yesMix = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, mix: true });
+const hasCode = (d, code) => d.appurts.some((a) => a.code === code);
+console.log(`\nmixing: default ${hasCode(noMix, 'APP-53') ? 'mixer' : 'none'} -> ticked ${hasCode(yesMix, 'APP-53') ? 'mixer' : 'none'}`);
+if (hasCode(noMix, 'APP-53') || hasCode(noMix, 'APP-54') || hasCode(noMix, 'APP-16')) { console.log('  FAIL mixer charged without a mixing duty'); failed++; }
+if (!hasCode(yesMix, 'APP-53') || !hasCode(yesMix, 'APP-16')) { console.log('  FAIL mixing option does not add the mixers'); failed++; }
+const eth = computeDesign({ ...defaultInput(), fluidId: 'ethanol', volume: 2000 });
+console.log(`  polar foam: ${eth.fire.foamPct}% ${eth.fire.foamName}`);
+if (eth.fire.foamName !== 'AR-AFFF' || eth.fire.foamPct !== 6) { console.log('  FAIL polar product not given AR-AFFF 6%'); failed++; }
+if (!eth.boq.items.find((i) => i.code === 'E-01').desc.includes('AR-AFFF')) { console.log('  FAIL BOQ foam line does not name AR-AFFF'); failed++; }
+const bit = computeDesign({ ...defaultInput(), fluidId: 'bitumen', volume: 2000, tankType: 'fixed-cone' });
+console.log(`  bitumen: foam ${bit.fire.needsFoam ? 'on' : 'off'} | cooling ${bit.fire.coolingWater} L/min, ${bit.fire.delugeNozzles} nozzles`);
+if (bit.fire.needsFoam || !(bit.fire.coolingWater > 0) || !(bit.fire.delugeNozzles >= 4)) { console.log('  FAIL hot product lost its shell cooling with the foam'); failed++; }
+
+// Level devices are sized to the tank.
+const bigLevel = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 20000 });
+const smallLevel = computeDesign({ ...defaultInput(), fluidId: 'water', volume: 50 });
+const levelCodes = (d) => d.appurts.filter((a) => ['APP-30', 'APP-31', 'APP-32', 'APP-33'].includes(a.code)).map((a) => a.code);
+console.log(`  level devices: big D=${bigLevel.geo.D} ${levelCodes(bigLevel).join(',')} | small D=${smallLevel.geo.D} ${levelCodes(smallLevel).join(',')}`);
+if (levelCodes(bigLevel).includes('APP-32') && levelCodes(bigLevel).includes('APP-31')) { console.log('  FAIL big tank still carries both sight glass and magnetic gauge'); failed++; }
+if (levelCodes(bigLevel).length > 3) { console.log('  FAIL too many level devices on one tank'); failed++; }
+
+// Client scope checkboxes remove the service from the price and name it in the proposal.
+const scoped = computeDesign({
+  ...defaultInput(), fluidId: 'fueloil', volume: 2000, tankType: 'fixed-cone',
+  clientScope: { civil: true, insulation: true, instrumentation: true, cp: true },
+});
+const fullBoq = computeDesign({ ...defaultInput(), fluidId: 'fueloil', volume: 2000, tankType: 'fixed-cone' });
+const scopedCodes = scoped.boq.items.map((i) => i.code);
+console.log(`\nclient scope: excluded ${scoped.boq.excludedTotal} in ${scoped.boq.clientScope.length} services, total ${fullBoq.boq.total} -> ${scoped.boq.total}`);
+// Every tick must carry lines of its own: a ticked box with no amount is a
+// misleading price, and it was the fault of the old split electrical / CP pair.
+if (!scoped.boq.clientScope.every((s) => s.amount > 0)) { console.log('  FAIL a ticked client scope has no lines of its own'); failed++; }
+console.log(`  excluded services: ${scoped.boq.clientScope.map((s) => `${s.id} ${s.amount}`).join(' | ')}`);
+if (scopedCodes.some((c) => /^C-|^D-/.test(c))) { console.log('  FAIL civil lines still in the BOQ'); failed++; }
+// G-02 is a monitoring well: it is civil work and stays with the civil scope.
+if (['F-01', 'F-02', 'F-03', 'G-01', 'G-03', 'G-04', 'I-03', 'APP-62'].some((c) => scopedCodes.includes(c))) { console.log('  FAIL client-supplied systems still priced'); failed++; }
+if (!(scoped.boq.excludedTotal > 0) || !(scoped.boq.total < fullBoq.boq.total)) { console.log('  FAIL client scope does not change the price'); failed++; }
+if (!scoped.proposal.exclusions.some((e) => /Client-supplied scope/.test(e))) { console.log('  FAIL proposal does not name the client-supplied scope'); failed++; }
+const cpOnly = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, clientScope: { cp: true } });
+if (cpOnly.boq.items.some((i) => i.group === 'Cathodic protection')) { console.log('  FAIL CP scope still priced'); failed++; }
+if (cpOnly.boq.clientScope.length !== 1 || cpOnly.boq.clientScope[0].id !== 'cp' || !(cpOnly.boq.clientScope[0].amount > 0)) { console.log('  FAIL merged CP & electrical box does not carry the CP lines'); failed++; }
+const noInsul = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, clientScope: { insulation: true } });
+if (noInsul.boq.clientScope.length !== 0 || noInsul.boq.total !== computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000 }).boq.total) { console.log('  FAIL a tick with no lines still reports an exclusion'); failed++; }
+
+// The proposal words must follow the same flags as the price.
+const propClient = scoped.proposal;
+const turnkey = propClient.options.find((o) => o.id === 'C');
+const clientRow = (name) => propClient.matrix.find((r) => r.activity === name);
+const inclText = propClient.inclusions.join(' ');
+const attachCodes = propClient.attachments.map((a) => a.code);
+console.log(`  option C: ${turnkey.name}`);
+console.log(`  scope matrix: foundation ${clientRow('Foundation, ringwall & bund').C}, CP ${clientRow('Cathodic protection').C}, leak ${clientRow('Leak detection & gauging').C}, insulation ${clientRow('Thermal insulation & cladding').C}`);
+if (/foundation/i.test(turnkey.name) || !/client supplies/i.test(turnkey.note)) { console.log('  FAIL turnkey option still claims client scope'); failed++; }
+if (/Ringwall foundation/.test(inclText) || /cathodic protection/.test(inclText)) { console.log('  FAIL inclusions still list client-supplied works'); failed++; }
+if (!propClient.inclusions.some((t) => /Fire water|Fire\/foam/.test(t))) { console.log('  FAIL fire scope dropped from inclusions'); failed++; }
+if (clientRow('Foundation, ringwall & bund').C !== '○' || clientRow('Cathodic protection').C !== '○' || clientRow('Leak detection & gauging').C !== '○') { console.log('  FAIL scope matrix still shows client work as ours'); failed++; }
+if (attachCodes.some((c) => ['APP-30', 'APP-34', 'APP-35'].includes(c))) { console.log('  FAIL client-supplied instruments still in the attachment register'); failed++; }
+if (!propClient.commercialScope.some((r) => r.item === 'Client-supplied services')) { console.log('  FAIL commercial terms do not name the client-supplied services'); failed++; }
+const kept = computeDesign({ ...defaultInput(), fluidId: 'fueloil', volume: 2000, tankType: 'fixed-cone' }).proposal;
+if (kept.options.find((o) => o.id === 'C').name !== 'Turnkey (tank, foundation, bund, systems)') { console.log('  FAIL full-scope turnkey name changed'); failed++; }
+if (!kept.inclusions.some((t) => /Ringwall foundation/.test(t))) { console.log('  FAIL civil inclusion missing when the client does not supply it'); failed++; }
+
+// The backend corrections register always describes the current design.
+const rec = computeDesign({ ...defaultInput(), fluidId: 'water', volume: 500 });
+console.log(`\ncorrections register: ${rec.recommendations.applied} applied, ${rec.recommendations.review} to review`);
+if (!rec.recommendations.rows.some((r) => r.id === 'foam' && r.status === 'applied')) { console.log('  FAIL foam correction missing from the register'); failed++; }
+if (!rec.recommendations.rows.some((r) => r.id === 'material')) { console.log('  FAIL material correction missing from the register'); failed++; }
+
+// Rim seals: every type is offered, the roof picks the recommendation and the
+// override reaches the BOQ rate.
+const efrSeal = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr' });
+const ifrSeal = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, tankType: 'ifr-steel' });
+const aluSeal = computeDesign({ ...defaultInput(), fluidId: 'gasoline', volume: 10000, tankType: 'ifr-alu' });
+const fixedSeal = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, tankType: 'fixed-cone' });
+console.log(`\nrim seals: EFR ${efrSeal.seals.primaryName} + ${efrSeal.seals.secondaryName}`);
+console.log(`rim seals: IFR steel ${ifrSeal.seals.primaryName} | IFR alu ${aluSeal.seals.primaryName} | types ${efrSeal.seals.options.primary.length} primary / ${efrSeal.seals.options.secondary.length} secondary`);
+if (!efrSeal.seals.required || efrSeal.seals.primaryCode !== 'shoe-liquid' || efrSeal.seals.secondaryCode !== 'rim-wiper') { console.log('  FAIL EFR seal not recommended'); failed++; }
+if (!aluSeal.seals.required || aluSeal.seals.primaryCode !== 'full-contact') { console.log('  FAIL aluminium IFR seal not recommended'); failed++; }
+if (ifrSeal.seals.primaryCode !== 'shoe-mech') { console.log('  FAIL steel IFR seal not recommended'); failed++; }
+if (efrSeal.seals.options.primary.length < 4 || efrSeal.seals.options.secondary.length < 3) { console.log('  FAIL seal catalogue too short'); failed++; }
+if (fixedSeal.seals.required || fixedSeal.boq.items.some((i) => i.group === 'Seals')) { console.log('  FAIL fixed roof still carries rim seals'); failed++; }
+const sealOver = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', sealPrimary: 'foam-log', sealSecondary: 'shoe-secondary' });
+const sealLine = (d) => d.boq.items.find((i) => i.code === 'H-01');
+console.log(`rim seals: override -> ${sealOver.seals.primaryName}, BOQ rate ${sealLine(sealOver).rate} vs ${sealLine(efrSeal).rate}`);
+if (!sealOver.seals.overridden || sealOver.seals.primaryCode !== 'foam-log' || sealOver.seals.secondaryCode !== 'shoe-secondary') { console.log('  FAIL seal override not honoured'); failed++; }
+if (!/foam log/i.test(sealLine(sealOver).desc) || sealLine(sealOver).rate <= sealLine(efrSeal).rate) { console.log('  FAIL seal override does not reach the BOQ line and rate'); failed++; }
+if (!efrSeal.boq.items.find((i) => i.code === 'H-02')) { console.log('  FAIL secondary seal line missing'); failed++; }
+const sealReset = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', sealPrimary: 'auto', sealSecondary: 'auto' });
+if (sealReset.seals.overridden) { console.log('  FAIL automatic seal choice flagged as an override'); failed++; }
+
+// Inspection scope: dimensional checks, calibration, settlement survey and the
+// water fill test, with the water supply option between contractor and client.
+const insp = efrSeal.inspection;
+const inspLines = (d) => d.boq.items.filter((i) => /^K-0[12567]$/.test(i.code)).map((i) => i.code);
+console.log(`\ninspection: water ${insp.water.volume} m3 / ${insp.dimensional.points} dim points / ${insp.calibration.steps} cal steps / ${insp.settlement.readings} settlement readings`);
+console.log(`inspection: BOQ lines ${inspLines(efrSeal).join(', ')} | total ${insp.total}`);
+if (!(insp.water.volume > 0) || Math.abs(insp.water.volume - efrSeal.geo.working * 1.02) > 1) { console.log('  FAIL test water volume wrong'); failed++; }
+if (!(insp.dimensional.points > 0) || !(insp.calibration.steps >= 1) || insp.settlement.readings !== insp.settlement.points * insp.settlement.rounds) { console.log('  FAIL inspection quantities wrong'); failed++; }
+if (!['K-01', 'K-05', 'K-06', 'K-07'].every((c) => inspLines(efrSeal).includes(c))) { console.log('  FAIL inspection lines missing from the BOQ'); failed++; }
+// The BOQ line must be the inspection item, not a second copy of its text.
+const boqInsp = efrSeal.boq.items.filter((i) => /^K-0[12567]$/.test(i.code));
+const tieOK = boqInsp.length === insp.items.length && boqInsp.every((line) => {
+  const it = insp.items.find((x) => x.code === line.code);
+  return it && it.desc === line.desc && it.group === line.group && it.qty === line.qty && Math.abs(it.amount - line.amount) < 2;
+});
+if (!tieOK) { console.log('  FAIL BOQ inspection line differs from the inspection module'); failed++; }
+if ('packageTotal' in insp) { console.log('  FAIL duplicate inspection total still present'); failed++; }
+const clientWater = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', clientScope: { testwater: true } });
+const waterLine = (d) => d.boq.items.find((i) => i.code === 'K-01');
+console.log(`inspection: client water -> K-01 ${waterLine(clientWater) ? 'priced' : 'removed'}, excluded ${clientWater.boq.excludedTotal}, total ${efrSeal.boq.total} -> ${clientWater.boq.total}`);
+if (waterLine(clientWater) || clientWater.inspection.waterBy !== 'client') { console.log('  FAIL client test water still priced'); failed++; }
+if (!clientWater.boq.clientScope.some((s) => s.id === 'testwater' && s.amount > 0)) { console.log('  FAIL test water not listed as client scope'); failed++; }
+if (!(clientWater.boq.total < efrSeal.boq.total)) { console.log('  FAIL client test water does not change the price'); failed++; }
+if (!clientWater.boq.items.some((i) => i.code === 'K-02')) { console.log('  FAIL water disposal left the package with the water'); failed++; }
+if (!clientWater.proposal.exclusions.some((e) => /Test water/.test(e))) { console.log('  FAIL proposal does not name client-supplied test water'); failed++; }
+if (!clientWater.proposal.technicalScope.some((s) => /Test water supplied by the client/.test(s.scope))) { console.log('  FAIL proposal testing scope does not state the water source'); failed++; }
+if (clientWater.proposal.matrix.find((r) => r.activity === 'Test water supply').C !== '○') { console.log('  FAIL scope matrix still shows client water as ours'); failed++; }
+if (normalizeInput({ clientScope: { testwater: false } }).clientScope.testwater !== false) { console.log('  FAIL test water scope not normalised'); failed++; }
+if (!insp.notes.some((n) => /chlorides|fresh water/i.test(n))) { console.log('  FAIL water quality note missing'); failed++; }
+
 console.log(failed ? `\n${failed} FAILURES` : '\nALL ENGINE CHECKS PASSED');
 process.exit(failed ? 1 : 0);

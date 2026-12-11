@@ -1,6 +1,6 @@
 // Ancillary systems: civil foundation, dyke/bund, foam & firefighting, cathodic
 // protection, leak detection, rim seals. All quantities feed the BOQ.
-import { SOILS, RATES, buildCoating } from '../data/standards.js';
+import { SOILS, RATES, buildCoating, SEAL_PRIMARY, SEAL_SECONDARY } from '../data/standards.js';
 import { r2 } from './core.js';
 
 export function buildCivil(geo, inp, shell, roof, bottom, loads, anchor) {
@@ -142,13 +142,21 @@ export function buildFire(geo, inp, tt, roof, fluid) {
     monitors = Math.max(1, Math.ceil(D / 30));
   }
 
-  const concPct = String(inp.foamType || 'AFFF 3%').includes('3') ? 3 : 6;
+  const concPct = fluid && fluid.polar ? 6 : String(inp.foamType || 'AFFF 3%').includes('3') ? 3 : 6;
+  // A water-miscible product needs alcohol-resistant foam whatever the sidebar
+  // says: plain AFFF breaks down on ethanol, methanol, glycol and FAME.
+  const polar = !!(fluid && fluid.polar);
+  const foamName = polar ? 'AR-AFFF' : 'AFFF';
   const foamConcentrate = foamSolution * concPct / 100;
   const foamStock = foamConcentrate * foamDuration;                 // litres for one operation
   const monitorFlow = 1200;                                          // L/min per monitor
   const coolingArea = shellArea * (isEfr ? 1.0 : 1.0);
   const coolingRate = 1.0;                                           // L/min/m2 exposed shell
-  const coolingWater = needsFoam ? coolingArea * coolingRate : 0;
+  // A hot product (100 C and above) keeps shell cooling even when it takes no
+  // foam: cooling protects the shell, foam smothers the surface.
+  const hotProduct = (Number(fluid && fluid.tempC) || 30) >= 100;
+  const coolingNeeded = needsFoam || hotProduct;
+  const coolingWater = coolingNeeded ? coolingArea * coolingRate : 0;
   const waterDemand = foamSolution + coolingWater;
   const monitorCount = Math.max(monitors, Math.ceil(waterDemand / monitorFlow));
   const hydrants = Math.max(2, Math.ceil((Math.PI * D * 1.5) / 30));
@@ -156,23 +164,28 @@ export function buildFire(geo, inp, tt, roof, fluid) {
   const pipeLength = Math.PI * (D / 2 + 8) * 2;
   return {
     area: r2(area, 0), foamSolution: r2(foamSolution, 0), foamBasis, foamPct: concPct,
+    foamName, polar,
     foamConcentrate: r2(foamConcentrate, 1), foamStock: r2(foamStock, 0), foamDuration,
     pourers, monitors: monitorCount, coolingWater: r2(coolingWater, 0),
     waterDemand: r2(waterDemand, 0), hydrants, waterStorage: r2(waterStorage, 0),
     pipeLength: r2(pipeLength, 0), sealArea: r2(sealArea, 1), needsFoam,
-    monitorFlow, delugeNozzles: needsFoam ? Math.max(4, Math.ceil(shellArea / 25)) : 0,
+    monitorFlow, delugeNozzles: coolingNeeded ? Math.max(4, Math.ceil(shellArea / 25)) : 0,
     notes: needsFoam
       ? [
         foamBasis,
         `${monitorCount} foam/water monitor(s) at 1200 L/min each, ${hydrants} hydrants on a ${r2(pipeLength, 0)} m ring main.`,
-        `Foam concentrate stock ${r2(foamStock, 0)} L of ${concPct}% AFFF/AR for ${foamDuration} min operation; ${pourers} foam pourer(s)/chamber(s).`,
+        `Foam concentrate stock ${r2(foamStock, 0)} L of ${concPct}% ${foamName} for ${foamDuration} min operation; ${pourers} foam pourer(s)/chamber(s).${polar ? ' Alcohol-resistant foam is required for this water-miscible product.' : ''}`,
         `Fire water demand ${r2(waterDemand, 0)} L/min, storage ${r2(waterStorage, 0)} m3 for 60 min, 2 x 100% pumps.`,
         'Independent high-high level switch with API 2350 overfill protection; foam system interlocked with tank gauging.',
       ]
       : [
         foamBasis,
-        `${hydrants} hydrants on a ${r2(pipeLength, 0)} m ring main. No foam monitors, no deluge ring and no dedicated fire water storage.`,
-        'Fire water comes from the site main; confirm the available pressure and flow with the site fire protection engineer.',
+        hotProduct
+          ? `${hydrants} hydrants on a ${r2(pipeLength, 0)} m ring main, with ${r2(coolingWater, 0)} L/min of shell cooling through ${Math.max(4, Math.ceil(shellArea / 25))} deluge nozzles. No foam: the product takes none.`
+          : `${hydrants} hydrants on a ${r2(pipeLength, 0)} m ring main. No foam monitors, no deluge ring and no dedicated fire water storage.`,
+        hotProduct
+          ? 'Shell cooling keeps the plate temperature down and protects the structure; steam smothering covers the surface.'
+          : 'Fire water comes from the site main; confirm the available pressure and flow with the site fire protection engineer.',
       ],
   };
 }
@@ -350,28 +363,99 @@ export function buildScopePrices(geo, inp, tt, bottom, rates, fluid, mat) {
   };
 }
 
-export function buildSeals(geo, inp, tt, roof) {
+// Rim seals. The roof fixes the family (external, steel internal, aluminium
+// internal) and the product fixes how tight the seal must be. Every type in the
+// catalogue is offered with its own rate, and the engineer can override either
+// stage. The BOQ, the Roof tab, the Systems tab and the proposal read this one
+// object, so the seal named on the page is the seal that is priced.
+export function buildSeals(geo, inp, tt, roof, fluid, rates = {}) {
   const circumference = Math.PI * geo.D;
-  const floating = !tt.fixed || roof.type.startsWith('internal-floating');
+  const length = r2(circumference, 1);
+  const floating = !tt.fixed || String(roof.type || '').startsWith('internal-floating');
   if (!floating) {
-    return { required: false, primary: 0, secondary: 0, circumference: r2(circumference, 1), material: '-', notes: ['Fixed roof tank: no rim seal required.'] };
+    return {
+      required: false, primary: 0, secondary: 0, circumference: length, material: '-', gap: 0,
+      primaryCode: null, secondaryCode: null, primaryName: '-', secondaryName: '-',
+      primaryType: '-', secondaryType: '-', primaryRate: 0, secondaryRate: 0,
+      costs: { primary: 0, secondary: 0, total: 0 },
+      recommendation: { primaryCode: null, secondaryCode: null, text: 'Fixed roof tank: no rim seal required.' },
+      overridden: false, options: { primary: [], secondary: [] },
+      notes: ['Fixed roof tank: no rim seal required.'],
+    };
   }
-  const primary = circumference;
-  const secondary = circumference;
-  const aluSeal = tt.id === 'ifr-alu';
+  const family = /^efr/.test(String(tt.roofShape || '')) ? 'efr' : tt.roofShape === 'alu' ? 'ifr-alu' : 'ifr-steel';
+  const vp = Number(fluid && fluid.vpKPa) || 0;
+  const volatile = vp >= 8;
+  // A liquid-mounted shoe is the proven primary seal on an open external roof.
+  // A steel internal deck takes a mechanical shoe, and an aluminium deck takes
+  // the light full-contact wiper that the deck can carry.
+  const recommendedPrimary = family === 'efr' ? 'shoe-liquid' : family === 'ifr-alu' ? 'full-contact' : 'shoe-mech';
+  // A secondary seal is good practice on every floating roof and mandatory for
+  // a volatile product, so it is recommended unless the engineer removes it.
+  const recommendedSecondary = 'rim-wiper';
+  const chosenPrimary = SEAL_PRIMARY.find((s) => s.id === inp.sealPrimary) || SEAL_PRIMARY.find((s) => s.id === recommendedPrimary);
+  const chosenSecondary = SEAL_SECONDARY.find((s) => s.id === inp.sealSecondary) || SEAL_SECONDARY.find((s) => s.id === recommendedSecondary);
+
+  const optionRows = (list, recommendedId, selectedId) => list.map((s) => {
+    const fits = s.roofs.includes(family);
+    const rate = s.rateKey ? r2(Number(rates[s.rateKey]) || 0, 0) : 0;
+    return {
+      id: s.id, name: s.name, material: s.material, rate, cost: r2(length * rate, 0),
+      fits,
+      status: s.id === recommendedId ? 'Recommended' : s.id === selectedId ? 'Selected' : fits ? 'Acceptable' : 'Not suitable',
+      reason: s.id === recommendedId
+        ? s.note
+        : fits
+          ? `${s.note}${volatile && s.id === 'none' ? ' A volatile product needs a secondary seal.' : ''}`
+          : `${s.note} Not used on this roof family.`,
+    };
+  });
+
+  const primaryRate = chosenPrimary.rateKey ? r2(Number(rates[chosenPrimary.rateKey]) || RATES[chosenPrimary.rateKey] || 0, 0) : 0;
+  const secondaryRate = chosenSecondary.rateKey ? r2(Number(rates[chosenSecondary.rateKey]) || RATES[chosenSecondary.rateKey] || 0, 0) : 0;
+  const primaryCost = r2(length * primaryRate, 0);
+  const secondaryCost = r2(length * secondaryRate, 0);
+  const overridden = chosenPrimary.id !== recommendedPrimary || chosenSecondary.id !== recommendedSecondary;
+
   return {
-    required: true, primary: r2(primary, 1), secondary: r2(secondary, 1),
-    circumference: r2(circumference, 1),
-    material: aluSeal ? 'PTFE / fluoroelastomer wiper, stainless finger plate' : 'Liquid-mounted primary (urethane/PTFE) + secondary wiper seal',
-    primaryType: 'Liquid-mounted (product side) mechanical shoe seal',
-    secondaryType: 'Vapour-mounted wiper / rim-mounted secondary seal',
-    gap: roof.rimSpace, notes: [
-      `Primary seal length ${r2(primary, 0)} m (rim circumference), secondary ${r2(secondary, 0)} m.`,
-      `Rim space ${roof.rimSpace * 1000} mm; seal gap tolerance +100/-0 mm, no gaps > 3 mm over 300 mm.`,
-      'Seal material compatible with stored product; earthing shunts at maximum 3 m spacing.',
-      'Secondary seal mandatory for volatile products (benzene, gasoline, naphtha) per emission regulations.',
+    required: true, primary: length, secondary: chosenSecondary.id === 'none' ? 0 : length,
+    circumference: length, family,
+    primaryCode: chosenPrimary.id, primaryName: chosenPrimary.name,
+    secondaryCode: chosenSecondary.id, secondaryName: chosenSecondary.name,
+    primaryType: chosenPrimary.name, secondaryType: chosenSecondary.name,
+    primaryMaterial: chosenPrimary.material, secondaryMaterial: chosenSecondary.material,
+    material: `${chosenPrimary.material} / ${chosenSecondary.material}`,
+    primaryRate, secondaryRate, primaryRateKey: chosenPrimary.rateKey, secondaryRateKey: chosenSecondary.rateKey, gap: roof.rimSpace,
+    costs: { primary: primaryCost, secondary: secondaryCost, total: r2(primaryCost + secondaryCost, 0) },
+    recommendation: {
+      primaryCode: recommendedPrimary, secondaryCode: recommendedSecondary,
+      primaryName: (SEAL_PRIMARY.find((s) => s.id === recommendedPrimary) || {}).name,
+      secondaryName: (SEAL_SECONDARY.find((s) => s.id === recommendedSecondary) || {}).name,
+      text: `${floatNote(family)} ${volatile ? `The product is volatile (${vp} kPa), so the secondary seal is mandatory.` : 'The product is not volatile, but a secondary seal still cuts rim-space loss.'}`,
+    },
+    overridden,
+    options: {
+      primary: optionRows(SEAL_PRIMARY, recommendedPrimary, chosenPrimary.id),
+      secondary: optionRows(SEAL_SECONDARY, recommendedSecondary, chosenSecondary.id),
+    },
+    notes: [
+      `Primary seal length ${r2(length, 0)} m (rim circumference), secondary ${r2(length, 0)} m.`,
+      `Rim space ${roof.rimSpace * 1000} mm; seal gap tolerance +100/-0 mm, no gaps above 3 mm over 300 mm.`,
+      'Seal material compatible with the stored product; earthing shunts at maximum 3 m spacing.',
+      volatile
+        ? 'Secondary seal mandatory for this volatile product (API 650 App. C, emission regulations).'
+        : 'A secondary seal is recommended on every floating roof; a single seal is acceptable only for a low-vapour-pressure product after review.',
+      'A pontoon or double-deck roof is checked for seal friction and guide-pole load when the seal type is changed.',
     ],
   };
+}
+
+function floatNote(family) {
+  return family === 'efr'
+    ? 'An external floating roof needs a liquid-mounted primary shoe seal.'
+    : family === 'ifr-alu'
+      ? 'An aluminium internal roof needs a light full-contact wiper, not a heavy shoe.'
+      : 'A steel internal roof under a fixed cover takes a mechanical shoe seal.';
 }
 
 export function buildRates(inp) {

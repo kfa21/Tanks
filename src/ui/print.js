@@ -39,10 +39,31 @@ td.num, td.n { text-align: right; }
 .pb { page-break-before: always; }
 .draw { width: 100%; page-break-inside: avoid; margin-bottom: 8px; }
 .draw svg { width: 100%; height: auto; }
+.avoid { page-break-inside: avoid; }
+.tot td { font-weight: 700; }
 .note { font-size: 8px; color: #475569; }
 .sign { display: flex; gap: 30px; margin-top: 40px; }
 .sign div { flex: 1; border-top: 0.8px solid #0f172a; padding-top: 4px; font-size: 9px; }
 `;
+
+// Rim seals, written once for the report and the proposal. The seal names,
+// materials, lengths and tolerances come from the seal object that the Roof tab
+// shows; the rate and the amount come from the priced BOQ lines H-01 and H-02.
+function sealBlock(d) {
+  const s = d.seals;
+  if (!s || !s.required) return '';
+  const boq = d.boq;
+  const h1 = boq.items.find((i) => i.code === 'H-01');
+  const h2 = boq.items.find((i) => i.code === 'H-02');
+  const total = (h1 ? h1.amount : 0) + (h2 ? h2.amount : 0);
+  const rows = [
+    ['Primary', esc(s.primaryName), esc(s.primaryMaterial), `${n1(s.primary)} m`, h1 ? fmtMoney(h1.rate, boq) : '—', h1 ? fmtMoney(h1.amount, boq) : '—'],
+    ['Secondary', h2 ? esc(s.secondaryName) : 'None selected', h2 ? esc(s.secondaryMaterial) : '—', h2 ? `${n1(s.secondary)} m` : '—', h2 ? fmtMoney(h2.rate, boq) : '—', h2 ? fmtMoney(h2.amount, boq) : '—'],
+    ['<b>Total</b>', '', '', `${n1(s.primary + s.secondary)} m`, '', `<b>${fmtMoney(total, boq)}</b>`],
+  ];
+  const note = `Rim gap ${s.gap * 1000} mm; gap tolerance +100/-0 mm, no gaps above 3 mm over 300 mm. ${s.overridden ? 'Manual seal choice, not the recommendation.' : 'Matches the recommended seal for this roof and product.'}`;
+  return `<div class="avoid"><h3>Rim seals</h3>${ptbl(['Stage', 'Seal', 'Material', 'Length', 'Rate', 'Amount'], rows)}<p class="note">${esc(note)}</p></div>`;
+}
 
 function ptbl(head, rows) {
   return `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows
@@ -94,9 +115,10 @@ export function reportHTML(d) {
     ['Area', `${n0(d.roof.plateArea)} m²`, d.bottom.annular ? `${n0(d.bottom.innerArea)} m² + ${n0(d.bottom.annArea)} m²` : `${n0(d.bottom.innerArea)} m²`],
     ['Weight', `${n0(d.roof.weight)} kg`, `${n0(d.bottom.weight)} kg`],
     ['Details', esc(d.roof.description), d.bottom.annular ? `Annular ${d.bottom.wAnn} mm wide, slope ${n2(d.bottom.slopePct)}%` : `${d.bottom.sketchPlates} sketch plates, slope ${n2(d.bottom.slopePct)}%`],
-  ])}`;
+  ])}${sealBlock(d)}`;
 
-  const civilTxt = `<h2>Civil, foundation & bund</h2>${ptbl(['Item', 'Quantity'], [
+  const civilNote = (boq.clientScope || []).some((s) => s.id === 'civil') ? '<p class="note">By the client. The civil quantities below describe the design and are not in this price.</p>' : '';
+  const civilTxt = `<h2>Civil, foundation & bund</h2>${civilNote}${ptbl(['Item', 'Quantity'], [
     ['Ringwall', `${n2(civil.ringW)} m × ${n2(civil.ringH)} m, ${n1(civil.ringVolume)} m³ M30`],
     ['Reinforcement', `${n0(civil.rebarKg)} kg`],
     ['Excavation / backfill', `${n0(civil.excavation)} / ${n0(civil.backfill)} m³`],
@@ -105,7 +127,11 @@ export function reportHTML(d) {
     ['Bund lining', `${n0(d.bund.liningArea)} m²`],
   ])}`;
 
-  const systemsTxt = `<h2>Fire, CP & leak detection</h2>${ptbl(['System', 'Design'], [
+  const clientSystemIds = (boq.clientScope || []).map((s) => s.id);
+  const systemsNote = clientSystemIds.includes('cp')
+    ? '<p class="note">CP is by the client and is not in this price. The CP design below is shown for coordination.</p>'
+    : '';
+  const systemsTxt = `<h2>Fire, CP & leak detection</h2>${systemsNote}${ptbl(['System', 'Design'], [
     ['Foam', fire.needsFoam ? `${n0(fire.foamSolution)} L/min of ${fire.foamPct}% solution, ${n0(fire.foamStock)} L stock` : 'Not required for this product'],
     ['Fire water', `${n0(fire.waterDemand)} L/min, ${n0(fire.waterStorage)} m³ storage`],
     ['CP', `${cp.internalAnodes + cp.externalAnodes} anodes, rectifier ${cp.rectifierA} A / ${cp.rectifierV} V, ${cp.schemeName.toLowerCase()}, ${cp.testPoints} test points`],
@@ -122,7 +148,13 @@ export function reportHTML(d) {
   ])}`;
 
   const boqRows = boq.items.map((i) => [esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty), fmtMoney(i.rate, boq), fmtMoney(i.amount, boq)]);
+  const clientRows = boq.clientScope || [];
+  const clientTxt = clientRows.length
+    ? ptbl(['Client-supplied service — excluded', 'Lines', 'Amount'], clientRows.map((s) => [esc(s.label), s.lines, fmtMoney(s.amount, boq)]))
+      + `<p class="note">${fmtMoney(boq.excludedTotal, boq)} of work above is supplied by the client and is not in the total.</p>`
+    : '';
   const boqTxt = `<h2 class="pb">Bill of Quantities</h2>${ptbl(['Code', 'Description', 'Unit', 'Qty', 'Rate', 'Amount'], boqRows)}
+  ${clientTxt}
   ${ptbl(['Summary', 'Amount'], [
     ['Subtotal', fmtMoney(boq.subtotal, boq)],
     ['Engineering & documentation', fmtMoney(boq.engineering, boq)],
@@ -134,8 +166,21 @@ export function reportHTML(d) {
     ['<b>Total</b>', `<b>${fmtMoney(boq.total, boq)}</b>`],
   ])}`;
 
+  // The inspection scope is the same list that the ITP tab and the BOQ show,
+  // with the priced amounts taken from the BOQ lines for the same codes.
+  const insp = d.inspection;
+  const inspLine = (code) => boq.items.find((i) => i.code === code);
+  const inspTxt = insp ? `${ptbl(['Code', 'Inspection / test item', 'Unit', 'Qty', 'Rate', 'Amount'],
+    insp.items.map((i) => {
+      const line = inspLine(i.code);
+      return line
+        ? [esc(i.code), esc(line.desc), esc(line.unit), n0(line.qty), fmtMoney(line.rate, boq), fmtMoney(line.amount, boq)]
+        : [esc(i.code), esc(i.desc), esc(i.unit), n0(i.qty), '—', 'client scope'];
+    }))}
+    <p class="note">Test water ${n0(insp.water.volume)} m³ supplied by the ${insp.water.by === 'client' ? 'client at the site boundary' : 'contractor'}; fill ${n1(insp.water.fillHours)} h, hold ${insp.water.holdHours} h, drain ${n1(insp.water.drainHours)} h (${insp.water.durationDays} working days). ${insp.dimensional.points} dimensional points, capacity table at ${insp.calibration.steps} steps of 100 mm, settlement at ${insp.settlement.points} points in ${insp.settlement.rounds} rounds.</p>` : '';
   const itpTxt = `<h2 class="pb">Inspection & Test Plan</h2>${ptbl(['No.', 'Activity', 'Reference', 'Acceptance', 'Pt'],
     d.docs.itp.map((r) => [esc(r.no), esc(r.act), esc(r.ref), esc(r.acc), r.pt]))}
+  ${inspTxt}
   <h2>QC / testing plan</h2>${ptbl(['No.', 'Test', 'Standard', 'Stage', 'Acceptance'], d.docs.qc.map((r) => [esc(r.no), esc(r.test), esc(r.std), esc(r.stage), esc(r.acc)]))}`;
 
   const methodTxt = `<h2 class="pb">Construction methodology</h2>${d.docs.methodology.map((s) => `<h3>${esc(s.no)} ${esc(s.title)}</h3>${s.paras.map((p) => `<p>${esc(p)}</p>`).join('')}<ul>${s.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`).join('')}`;
@@ -198,9 +243,9 @@ export function proposalHTML(d) {
 
   const options = `<h2>1. Commercial options</h2>${ptbl(['Option', 'Scope', 'Basis', `Price (${esc(p.currency)})`],
     p.options.map((o) => [`<b>${o.id}</b>`, esc(o.name), esc(o.note), `<b>${M(o.amount)}</b>`]))}
-    <p class="note">Budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the invoice. Option C is the full scope described below.</p>
+    <p class="note">Budgetary, ex-VAT. VAT at ${Math.round((d.boq.taxPct || 0.1) * 100)}% is added on the invoice. ${esc(turnkey.name)} — the scope is set out in section 2.</p>
     <h3>Rate per tonne</h3>${ptbl(['Metric', 'Per tonne of steel'], [
-      ['Overall, all-in (civil, systems, engineering, contingency and tax included)', M(p.rates.overall)],
+      [(d.boq.clientScope || []).length ? 'Overall, all-in — this package, client scope excluded' : 'Overall, all-in (civil, systems, engineering, contingency and tax included)', M(p.rates.overall)],
       ['Mechanical only (civil, electrical and instrumentation excluded)', M(p.rates.mechanical)],
       ['Mechanical, direct cost only', M(p.rates.mechanicalDirect)],
       ['Total fabricated steel', `${n1(p.rates.tonnes)} t`],
@@ -213,7 +258,7 @@ export function proposalHTML(d) {
     <p class="note">The splits behind this build-up are estimating assumptions (see the cost basis table). Adjust them to firm shop and subcontract quotes before issue.</p>`;
 
   const technical = `<h2>2. Technical scope</h2>${ptbl(['Discipline', 'Scope of work', 'Deliverables'],
-    p.technicalScope.map((s) => [esc(s.area), esc(s.scope), esc(s.deliverable)]))}`;
+    p.technicalScope.map((s) => [esc(s.area), esc(s.scope), esc(s.deliverable)]))}${sealBlock(d)}`;
 
   const commercial = `<h2>3. Commercial scope &amp; terms</h2>${ptbl(['Item', 'Basis'], p.commercialScope.map((s) => [esc(s.item), esc(s.detail)]))}`;
 
@@ -352,10 +397,16 @@ export function drawingsHTML(d) {
 
 export function boqHTML(d) {
   const { boq } = d;
+  const clientRows = boq.clientScope || [];
+  const clientTxt = clientRows.length
+    ? ptbl(['Client-supplied service — excluded', 'Lines', 'Amount'], clientRows.map((s) => [esc(s.label), s.lines, fmtMoney(s.amount, boq)]))
+      + `<p class="note">${fmtMoney(boq.excludedTotal, boq)} of work is supplied by the client and is not in the total. Untick a service in the app to bring it back into the price.</p>`
+    : '';
   return `<!doctype html><html><head><meta charset="utf-8"><title>BOQ ${esc(d.inp.docNo)}</title><style>${CSS}</style></head><body>
   <h1>Bill of Quantities</h1>
   <p>${esc(d.inp.projectName)} · ${esc(d.tt.name)} · ${n2(d.geo.D)} × ${n2(d.geo.H)} m · ${esc(d.fluid.name)}</p>
   ${ptbl(['Code', 'Description', 'Unit', 'Qty', 'Rate', 'Amount'], boq.items.map((i) => [esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty), fmtMoney(i.rate, boq), fmtMoney(i.amount, boq)]))}
+  ${clientTxt}
   ${ptbl(['Summary', 'Amount'], [['Subtotal', fmtMoney(boq.subtotal, boq)], ['Engineering', fmtMoney(boq.engineering, boq)], ['Mobilisation', fmtMoney(boq.mobilisation, boq)], ['Contingency', fmtMoney(boq.contingency, boq)], ['Tax', fmtMoney(boq.tax, boq)], ['<b>Total</b>', `<b>${fmtMoney(boq.total, boq)}</b>`], ['Overall rate per tonne', fmtMoney(boq.rates.overall, boq)], ['Mechanical rate per tonne', fmtMoney(boq.rates.mechanical, boq)]])}
   </body></html>`;
 }

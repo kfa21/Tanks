@@ -1,6 +1,8 @@
 // Orchestration: normalise input, run the design, optimise the BOQ.
 import { findFluid } from '../data/fluids.js';
-import { findTankType, findMaterial } from '../data/standards.js';
+import {
+  findTankType, findMaterial, CLIENT_SCOPE, SEAL_PRIMARY, SEAL_SECONDARY,
+} from '../data/standards.js';
 import {
   computeGeometry, buildShell, buildBottom, buildRoof, buildLoads, buildAnchor, buildChecks,
   recommendErection, r2,
@@ -12,6 +14,9 @@ import { buildSchedule } from './schedule.js';
 import { buildLayouts } from './layouts.js';
 import { buildDocs } from './docs.js';
 import { buildProposal } from './proposal.js';
+import { buildMaterialAdvice } from './materials.js';
+import { buildRecommendations } from './recommendations.js';
+import { buildInspection } from './inspection.js';
 import { CITY_IDS } from '../data/cities.js';
 
 export const SCALAR_KEYS = [
@@ -25,7 +30,8 @@ export const SCALAR_KEYS = [
   'propDuty', 'propAssembly', 'propThreshold', 'propScaleCap',
   'courseOverride', 'courseCount', 'courseWidths', 'courseThk',
   'annularPlate', 'tBottomManual', 'tBottom', 'tAnnManual', 'tAnn', 'tRoofManual', 'tRoof',
-  'erectionMethod', 'fabCity', 'siteCity', 'transportMode', 'payRetention', 'autoSet',
+  'erectionMethod', 'fabCity', 'siteCity', 'transportMode', 'payRetention', 'autoSet', 'mix',
+  'sealPrimary', 'sealSecondary',
 ];
 
 export function defaultInput() {
@@ -45,6 +51,8 @@ export function defaultInput() {
     tRoofManual: false, tRoof: 0, erectionMethod: 'auto',
     fabCity: 'manama', siteCity: 'manama', transportMode: 'auto', payRetention: 0, autoSet: '',
     rateFactor: 1, taxPct: 0.10, rtPct: 10, startDate: new Date().toISOString().slice(0, 10), rates: {},
+    mix: false, sealPrimary: 'auto', sealSecondary: 'auto',
+    clientScope: Object.fromEntries(CLIENT_SCOPE.map((s) => [s.id, false])),
   };
 }
 
@@ -112,6 +120,13 @@ export function normalizeInput(raw = {}) {
   inp.tAnn = Math.min(80, Math.max(0, n(inp.tAnn, 0)));
   inp.tRoofManual = !!inp.tRoofManual;
   inp.tRoof = Math.min(40, Math.max(0, n(inp.tRoof, 0)));
+  inp.mix = !!inp.mix;
+  // Seal overrides are checked against the catalogue; 'auto' keeps the roof and
+  // product recommendation. Test water is supplied by the contractor or the client.
+  inp.sealPrimary = SEAL_PRIMARY.some((s) => s.id === inp.sealPrimary) ? inp.sealPrimary : 'auto';
+  inp.sealSecondary = SEAL_SECONDARY.some((s) => s.id === inp.sealSecondary) ? inp.sealSecondary : 'auto';
+  const cs = inp.clientScope && typeof inp.clientScope === 'object' ? inp.clientScope : {};
+  inp.clientScope = Object.fromEntries(CLIENT_SCOPE.map((s) => [s.id, !!cs[s.id]]));
   inp.erectionMethod = ['conventional', 'jacking'].includes(inp.erectionMethod) ? inp.erectionMethod : 'auto';
   inp.fabCity = CITY_IDS.includes(inp.fabCity) ? inp.fabCity : 'manama';
   inp.siteCity = CITY_IDS.includes(inp.siteCity) ? inp.siteCity : 'manama';
@@ -143,16 +158,19 @@ export function computeCore(raw) {
   const fire = buildFire(geo, inp, tt, roof, fluid);
   const cp = buildCP(geo, inp, tt, bottom, fluid, mat);
   const leak = buildLeak(geo, inp, tt, bottom, fluid);
-  const seals = buildSeals(geo, inp, tt, roof);
+  const rates = buildRates(inp);
+  const seals = buildSeals(geo, inp, tt, roof, fluid, rates);
   const venting = buildVenting(geo, tt, inp, fluid);
   const appurts = buildAppurtenances(geo, tt, inp, fluid, venting);
   const roofSel = buildRoofSelection(tt, fluid, roof, geo);
-  const rates = buildRates(inp);
+  const inspection = buildInspection(geo, inp, tt, roof, civil, fluid, mat, rates);
   const scopeCost = buildScopePrices(geo, inp, tt, bottom, rates, fluid, mat);
-  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, erection, loads, anchor, civil, bund, fire, cp, leak, seals, appurts, venting, roofSel, rates, scopeCost };
+  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, erection, loads, anchor, civil, bund, fire, cp, leak, seals, inspection, appurts, venting, roofSel, rates, scopeCost };
   const quantities = buildQuantities(base);
+  const materialAdvice = buildMaterialAdvice(geo, inp, shell, fluid, mat, rates, quantities.paintIntArea);
   const weld = buildWelding(geo, tt, inp, shell, bottom, roof, mat);
   const boq = buildBoq({ ...base, quantities, weld, rates });
+  const recommendations = buildRecommendations({ ...base, quantities, boq, materialAdvice });
   // The package price adds 5% contingency and the VAT rate to the direct lines,
   // so the scope choice moves the price by the same factors.
   const contFactor = 1 + boq.contingency / Math.max(boq.subtotal, 1);
@@ -161,7 +179,7 @@ export function computeCore(raw) {
   const boughtOut = buildBoughtOut({ ...base, quantities, weld, boq });
   const checks = buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, fluid, roofSel);
 
-  return { ...base, quantities, weld, boq, boughtOut, checks };
+  return { ...base, quantities, weld, boq, boughtOut, checks, materialAdvice, recommendations };
 }
 
 export function computeDesign(raw) {
@@ -247,5 +265,6 @@ export function serializeInput(inp) {
   const out = {};
   for (const k of SCALAR_KEYS) if (inp[k] !== undefined) out[k] = inp[k];
   out.rates = inp.rates || {};
+  out.clientScope = { ...(inp.clientScope || {}) };
   return out;
 }
