@@ -5,6 +5,7 @@ import { CITIES, cityLabel } from '../data/cities.js';
 import { transportModes } from '../engine/commercial.js';
 
 export const TABS = [
+  { id: 'farm', label: 'Tank farm' },
   { id: 'design', label: 'Design' },
   { id: 'ai', label: 'AI reader' },
   { id: 'proposal', label: 'Proposal' },

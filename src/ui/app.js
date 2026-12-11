@@ -1,36 +1,40 @@
 // Application shell: state, sidebar inputs, tabs, event wiring, storage, exports.
 import { FLUIDS, findFluid } from '../data/fluids.js';
-import { TANK_TYPES, findTankType, MATERIALS, SOILS, SITE_CLASSES, CURRENCIES, COUNTRIES, PLATE_WIDTHS, PLATE_LENGTHS } from '../data/standards.js';
+import { TANK_TYPES, findTankType, MATERIALS, SOILS, SITE_CLASSES, CURRENCIES, COUNTRIES, PLATE_WIDTHS, PLATE_LENGTHS, CLIENT_SCOPE } from '../data/standards.js';
 import { computeDesign, defaultInput, normalizeInput, optimizeDesign, serializeInput, SCALAR_KEYS } from '../engine/index.js';
 import { TABS, renderView, fmtMoney } from './views.js';
 import { mount3D } from '../render/view3d.js';
 import { mountAI } from './ai.js';
-import { reportHTML, drawingsHTML, boqHTML, proposalHTML, openPrint } from './print.js';
+import { reportHTML, drawingsHTML, boqHTML, proposalHTML, farmHTML as farmReportHTML, openPrint } from './print.js';
+// Farm state and storage are pure, so scripts/farm-test.js checks the same
+// code the page runs.
+import { createTank, addTank as farmAddTank, duplicateTank as farmDuplicateTank, editTank, saveFarm, loadFarm, newTankId } from '../state/farm.js';
 
-const STATE_KEY = 'tankforge.current.v1';
 const PROJ_KEY = 'tankforge.projects.v1';
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+// A farm holds many tanks. Each tank has its own input object and its own
+// design; state.input and state.design always point at the active tank, so the
+// sidebar and the tab pages keep working as before.
 const state = {
+  tanks: [],
+  activeId: '',
   input: null,
-  tab: 'design',
+  tab: 'farm',
   design: null,
+  designs: new Map(),
   opt: null,
   optSig: '',
   view3d: null,
 };
 
-function loadCurrent() {
-  try {
-    const raw = localStorage.getItem(STATE_KEY);
-    if (raw) return { ...defaultInput(), ...JSON.parse(raw) };
-  } catch (e) { /* ignore corrupt storage */ }
-  return defaultInput();
+function activeTank() {
+  return state.tanks.find((t) => t.id === state.activeId) || state.tanks[0];
 }
 
 function saveCurrent() {
-  try { localStorage.setItem(STATE_KEY, JSON.stringify(serializeInput(state.input))); } catch (e) { /* quota */ }
+  saveFarm(localStorage, state.tanks, state.activeId);
 }
 
 function loadProjects() {
@@ -160,6 +164,7 @@ function sidebarHTML(d) {
       ${selectField('Plate length <em>mm</em>', 'plateLength', PLATE_LENGTHS.map((w) => ({ value: w, label: w })), d)}
       ${selectField('Material', 'materialId', MATERIALS.map((m) => ({ value: m.id, label: m.name.replace('ASTM ', '') })), d)}
     </div>
+    <p class="hint">${d.materialAdvice ? `Recommended: <strong>${esc(d.materialAdvice.recommendedName.replace('ASTM ', ''))}</strong> — ${esc(d.materialAdvice.shortWhy)}` : 'Plate grade follows the product and the shell thickness.'}</p>
     <div class="two">
       ${field('Roof slope 1:', 'roofSlope', d, { step: 1, min: 6, max: 40 })}
       ${field('Bottom slope 1:', 'bottomSlope', d, { step: 10, min: 50 })}
@@ -198,6 +203,13 @@ function sidebarHTML(d) {
       ${field('RT vertical <em>%</em>', 'rtPct', d, { step: 5, min: 0, max: 100 })}
     </div>
     <label class="field check"><input type="checkbox" data-check="insulate" ${d.inp.insulate ? 'checked' : ''}> Thermal insulation</label>
+    <label class="field check"><input type="checkbox" data-check="mix" ${d.inp.mix ? 'checked' : ''}> Mixing (side-entry + jet mixer)</label>
+  </div>
+
+  <div class="side-group">
+    <h4>Client supplies</h4>
+    <p class="hint">Tick a service the client supplies. Its BOQ lines leave the price.</p>
+    ${CLIENT_SCOPE.map((s) => `<label class="field check"><input type="checkbox" data-scope="${s.id}" ${d.inp.clientScope[s.id] ? 'checked' : ''}> ${esc(s.short)}</label>`).join('')}
   </div>
 
   <div class="side-group">
@@ -213,6 +225,167 @@ function sidebarHTML(d) {
     </div>
     <p class="hint">Rates are edited directly in the BOQ. Rate factor scales the whole library (e.g. 1.15 for a high-cost region).</p>
   </div>`;
+}
+
+/* --------------------------------------------------------------- tank farm */
+function nextTag() {
+  const nums = state.tanks.map((t) => {
+    const m = /([A-Za-z]+-?)(\d+)$/.exec(String(t.input.tankTag || ''));
+    return m ? Number(m[2]) : 0;
+  });
+  const next = Math.max(0, ...nums) + 1;
+  return `TK-${String(next).padStart(3, '0')}`;
+}
+
+const fnum = (tid, d, label, name, o = {}) => `<label class="field"><span>${label}${o.suffix ? ` <em>${o.suffix}</em>` : ''}</span>
+  <input type="number" data-tf="${tid}::${name}" value="${o.value !== undefined ? o.value : d.inp[name] == null ? '' : d.inp[name]}" step="${o.step || 'any'}" ${o.min !== undefined ? `min="${o.min}"` : ''} ${o.max !== undefined ? `max="${o.max}"` : ''}></label>`;
+
+const fsel = (tid, d, label, name, options) => `<label class="field"><span>${label}</span><select data-tf="${tid}::${name}">
+  ${options.map((o) => `<option value="${esc(o.value)}" ${String(d.inp[name]) === String(o.value) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+</select></label>`;
+
+const fchk = (tid, d, label, name) => `<label class="field check"><input type="checkbox" data-tfc="${tid}::${name}" ${d.inp[name] ? 'checked' : ''}> ${label}</label>`;
+
+// One editable card per tank: the design inputs that matter most, the priced
+// result beside them, and the cost of that tank on its own.
+function farmCard(t, d) {
+  const groups = [...new Set(FLUIDS.map((f) => f.group))];
+  const fluidOpts = groups.map((g) => `<optgroup label="${esc(g)}">${FLUIDS.filter((f) => f.group === g)
+    .map((f) => `<option value="${f.id}" ${d.inp.fluidId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</optgroup>`).join('');
+  const sealPrimary = d.seals && d.seals.required ? [
+    { value: 'auto', label: `Automatic — ${d.seals.recommendation.primaryName}` },
+    ...d.seals.options.primary.map((o) => ({ value: o.id, label: o.name })),
+  ] : [];
+  const sealSecondary = d.seals && d.seals.required ? [
+    { value: 'auto', label: `Automatic — ${d.seals.recommendation.secondaryName}` },
+    ...d.seals.options.secondary.map((o) => ({ value: o.id, label: o.name })),
+  ] : [];
+  return `<section class="card farm-card" data-farm-card="${t.id}">
+    <div class="card-head">
+      <h3>${esc(d.inp.tankTag)} · ${esc(d.fluid.name)}</h3>
+      <div class="farm-actions">
+        <button class="btn ghost" data-action="use-tank" data-tank="${t.id}">Open</button>
+        <button class="btn ghost" data-action="dup-tank" data-tank="${t.id}">Duplicate</button>
+        <button class="btn ghost" data-action="print-tank" data-tank="${t.id}">Print</button>
+        <button class="btn ghost" data-action="del-tank" data-tank="${t.id}">Remove</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <p class="farm-sum">${esc(d.tt.name)} · <b>${d.geo.D.toFixed(2)} × ${d.geo.H.toFixed(2)} m</b> · gross ${Math.round(d.geo.capacity).toLocaleString('en-IN')} m³ · working ${Math.round(d.geo.working).toLocaleString('en-IN')} m³ · steel ${d.quantities.totalSteel.toFixed(1)} t · <b>${fmtMoney(d.boq.total, d.boq)}</b> · ${fmtMoney(d.boq.costPerM3, d.boq)}/m³</p>
+      <div class="farm-group"><h5>Identity</h5><div class="farm-grid">
+        <label class="field"><span>Tank tag</span><input type="text" data-tf="${t.id}::tankTag" value="${esc(d.inp.tankTag)}"></label>
+        <label class="field"><span>Document no.</span><input type="text" data-tf="${t.id}::docNo" value="${esc(d.inp.docNo)}"></label>
+        ${fnum(t.id, d, 'Rev', 'rev')}
+      </div></div>
+      <div class="farm-group"><h5>Product &amp; tank</h5><div class="farm-grid">
+        <label class="field"><span>Stored product</span><select data-tf="${t.id}::fluidId">${fluidOpts}</select></label>
+        ${fsel(t.id, d, 'Tank configuration', 'tankType', TANK_TYPES.map((x) => ({ value: x.id, label: x.name })))}
+        ${fnum(t.id, d, 'Volume required', 'volume', { suffix: 'm³', min: 5, step: 10 })}
+        ${fnum(t.id, d, 'H / D ratio', 'ratio', { min: 0.2, max: 1.2, step: 0.01 })}
+        ${fnum(t.id, d, 'Diameter override', 'overrideD', { suffix: 'm', min: 0, step: 0.5 })}
+        ${fnum(t.id, d, 'Height override', 'overrideH', { suffix: 'm', min: 0, step: 0.5 })}
+        ${fnum(t.id, d, 'Liquid level override', 'overrideLevel', { suffix: 'm', min: 0, step: 0.1 })}
+        ${fsel(t.id, d, 'Course height', 'plateWidth', PLATE_WIDTHS.map((w) => ({ value: w, label: `${w} mm` })))}
+        ${fsel(t.id, d, 'Plate length', 'plateLength', PLATE_LENGTHS.map((w) => ({ value: w, label: `${w} mm` })))}
+        ${fsel(t.id, d, 'Material', 'materialId', MATERIALS.map((m) => ({ value: m.id, label: m.name.replace('ASTM ', '') })))}
+        ${fnum(t.id, d, 'Roof slope 1:', 'roofSlope', { min: 6, max: 40, step: 1 })}
+        ${fnum(t.id, d, 'Bottom slope 1:', 'bottomSlope', { min: 50, step: 10 })}
+      </div></div>
+      <div class="farm-group"><h5>Site &amp; environment</h5><div class="farm-grid">
+        ${fnum(t.id, d, 'Wind', 'windSpeed', { suffix: 'km/h', min: 80, max: 300, step: 5 })}
+        ${fsel(t.id, d, 'Site class', 'siteClass', SITE_CLASSES.map((x) => ({ value: x.id, label: x.name })))}
+        ${fnum(t.id, d, 'Ss (0.2 s)', 'ss', { min: 0, step: 0.01 })}
+        ${fnum(t.id, d, 'S1 (1.0 s)', 's1', { min: 0, step: 0.01 })}
+        ${fnum(t.id, d, 'Importance', 'importance', { step: 0.05 })}
+        ${fsel(t.id, d, 'Soil', 'soil', SOILS.map((x) => ({ value: x.id, label: x.name })))}
+        ${fnum(t.id, d, 'Bearing (0 = auto)', 'soilBearing', { suffix: 'kPa', min: 0, step: 10 })}
+        ${fnum(t.id, d, 'Bund wall', 'bundHeight', { suffix: 'm', min: 0.6, max: 1.8, step: 0.1 })}
+      </div></div>
+      <div class="farm-group"><h5>Systems, roof &amp; testing</h5><div class="farm-grid">
+        ${fsel(t.id, d, 'Foam type', 'foamType', [{ value: 'AFFF 3%', label: 'AFFF 3%' }, { value: 'AR-AFFF 6%', label: 'AR-AFFF 6%' }])}
+        ${fsel(t.id, d, 'Leak scheme', 'leakSystem', [{ value: 'double-bottom', label: 'Double bottom' }, { value: 'inventory', label: 'Inventory / sump' }])}
+        ${fnum(t.id, d, 'CP current', 'cpCurrentDensity', { suffix: 'mA/m²', min: 10, max: 300, step: 10 })}
+        ${fnum(t.id, d, 'RT vertical', 'rtPct', { suffix: '%', min: 0, max: 100, step: 5 })}
+        ${sealPrimary.length ? fsel(t.id, d, 'Primary rim seal', 'sealPrimary', sealPrimary) : ''}
+        ${sealSecondary.length ? fsel(t.id, d, 'Secondary rim seal', 'sealSecondary', sealSecondary) : ''}
+        ${fchk(t.id, d, 'Thermal insulation', 'insulate')}
+        ${fchk(t.id, d, 'Mixing (side-entry + jet mixer)', 'mix')}
+        ${fchk(t.id, d, 'Annular plate ring', 'annularPlate')}
+      </div></div>
+      <div class="farm-group"><h5>Client supplies</h5><div class="farm-grid farm-checks">
+        ${CLIENT_SCOPE.map((s) => `<label class="field check"><input type="checkbox" data-tfs="${t.id}::${s.id}" ${d.inp.clientScope[s.id] ? 'checked' : ''}> ${esc(s.short)}</label>`).join('')}
+      </div></div>
+      <div class="farm-group"><h5>Commercial</h5><div class="farm-grid">
+        ${fsel(t.id, d, 'Country', 'country', COUNTRIES.map((c) => ({ value: c.id, label: c.name })))}
+        ${fsel(t.id, d, 'Currency', 'currency', CURRENCIES.map((c) => ({ value: c.id, label: `${c.id} (${c.symbol.trim()})` })))}
+        ${fnum(t.id, d, 'FX rate', 'fx', { min: 0.0001, step: 0.0001 })}
+        ${fnum(t.id, d, 'Rate factor', 'rateFactor', { min: 0.2, step: 0.05 })}
+        ${fnum(t.id, d, 'Tax', 'taxPctDisplay', { suffix: '%', min: 0, max: 50, step: 1, value: Math.round(d.inp.taxPct * 100) })}
+      </div></div>
+    </div>
+  </section>`;
+}
+
+function farmHTML() {
+  const rows = state.tanks.map((t) => ({ t, d: state.designs.get(t.id) })).filter((x) => x.d);
+  if (!rows.length) return `<div class="view-head"><div><h2>Tank farm</h2><p>No tank yet.</p></div><div class="view-actions"><button class="btn accent" data-action="add-tank">Add tank</button></div></div>`;
+  const total = rows.reduce((a, { d }) => ({
+    gross: a.gross + d.geo.capacity,
+    working: a.working + d.geo.working,
+    steel: a.steel + d.quantities.totalSteel,
+    cost: a.cost + d.boq.total,
+  }), { gross: 0, working: 0, steel: 0, cost: 0 });
+  const boq = rows[0].d.boq;
+  const M = (v) => fmtMoney(v, boq);
+  const table = `<div class="tbl-wrap farm-table"><table>
+    <thead><tr><th>Tank</th><th>Product</th><th>Configuration</th><th>D × H m</th><th>Gross m³</th><th>Working m³</th><th>Steel t</th><th>Package</th><th>Cost / m³</th><th>Share</th></tr></thead>
+    <tbody>${rows.map(({ t, d }) => `<tr class="${t.id === state.activeId ? 'active' : ''}">
+      <td><b>${esc(d.inp.tankTag)}</b></td>
+      <td>${esc(d.fluid.name)}</td>
+      <td>${esc(d.tt.short)}</td>
+      <td>${d.geo.D.toFixed(2)} × ${d.geo.H.toFixed(2)}</td>
+      <td>${Math.round(d.geo.capacity).toLocaleString('en-IN')}</td>
+      <td>${Math.round(d.geo.working).toLocaleString('en-IN')}</td>
+      <td>${d.quantities.totalSteel.toFixed(1)}</td>
+      <td>${M(d.boq.total)}</td>
+      <td>${M(d.boq.costPerM3)}</td>
+      <td>${Math.round((d.boq.total / Math.max(total.cost, 1)) * 100)}%</td>
+    </tr>`).join('')}
+    <tr class="tot"><td><b>Total</b></td><td></td><td></td><td></td><td><b>${Math.round(total.gross).toLocaleString('en-IN')}</b></td><td><b>${Math.round(total.working).toLocaleString('en-IN')}</b></td><td><b>${total.steel.toFixed(1)}</b></td><td><b>${M(total.cost)}</b></td><td>${M(total.cost / Math.max(total.working, 1))}</td><td>100%</td></tr>
+    </tbody></table></div>`;
+  const kpi = (label, value, note = '') => `<div class="kpi"><div class="kpi-label">${esc(label)}</div><div class="kpi-value">${value}</div>${note ? `<div class="kpi-note">${note}</div>` : ''}</div>`;
+  return `
+  <div class="view-head"><div><h2>Tank farm</h2><p>${rows.length} tank${rows.length === 1 ? '' : 's'} in this farm · each tank is designed on its own inputs</p></div>
+    <div class="view-actions">
+      <button class="btn accent" data-action="add-tank">Add tank</button>
+      <button class="btn" data-action="print-farm">Print farm summary</button>
+    </div></div>
+  <div class="kpis">
+    ${kpi('Tanks', rows.length, 'separate design each')}
+    ${kpi('Gross capacity', `${Math.round(total.gross).toLocaleString('en-IN')} m³`, `${Math.round(total.working).toLocaleString('en-IN')} m³ working`)}
+    ${kpi('Total steel', `${total.steel.toFixed(1)} t`, 'all tanks')}
+    ${kpi('Package total', M(total.cost), `${M(total.cost / Math.max(total.working, 1))}/m³`)}
+    ${kpi('Average tank', M(total.cost / rows.length), 'package each')}
+  </div>
+  ${(() => {
+    const pid = rows[0].t.id;
+    const d0 = rows[0].d;
+    return `<section class="card"><div class="card-head"><h3>Project</h3><span class="card-sub">one value for every tank</span></div>
+    <div class="card-body"><div class="farm-grid">
+      <label class="field"><span>Project name</span><input type="text" data-tf="${pid}::projectName" value="${esc(d0.inp.projectName)}"></label>
+      <label class="field"><span>Client</span><input type="text" data-tf="${pid}::client" value="${esc(d0.inp.client)}"></label>
+      <label class="field"><span>Location</span><input type="text" data-tf="${pid}::location" value="${esc(d0.inp.location)}"></label>
+      ${fsel(pid, d0, 'Country', 'country', COUNTRIES.map((c) => ({ value: c.id, label: c.name })))}
+      ${fsel(pid, d0, 'Currency', 'currency', CURRENCIES.map((c) => ({ value: c.id, label: `${c.id} (${c.symbol.trim()})` })))}
+      ${fnum(pid, d0, 'FX rate', 'fx', { min: 0.0001, step: 0.0001 })}
+      ${fnum(pid, d0, 'Tax', 'taxPctDisplay', { suffix: '%', min: 0, max: 50, step: 1, value: Math.round(d0.inp.taxPct * 100) })}
+      ${fnum(pid, d0, 'Rate factor', 'rateFactor', { min: 0.2, step: 0.05 })}
+      <label class="field"><span>Start date</span><input type="date" data-tf="${pid}::startDate" value="${esc(d0.inp.startDate)}"></label>
+    </div></div></section>`;
+  })()}
+  ${table}
+  <p class="hint">Edit any value in a tank card. The active tank is also in the sidebar and in the design tabs. Project name, client, location, country, currency and tax apply to every tank.</p>
+  ${rows.map(({ t, d }) => farmCard(t, d)).join('')}`;
 }
 
 /* ---------------------------------------------------------------- rendering */
@@ -238,6 +411,14 @@ function syncTabsHeight() {
 window.addEventListener('resize', syncTabsHeight);
 
 function renderMain() {
+  const view = document.getElementById('view');
+  if (state.tab === 'farm') {
+    view.innerHTML = farmHTML();
+    if (state.view3d) { state.view3d.dispose(); state.view3d = null; }
+    document.querySelector('.content').scrollTop = 0;
+    syncTabsHeight();
+    return;
+  }
   if (state.tab === 'optimize' && !state.opt) {
     const sig = JSON.stringify(serializeInput(state.design.inp));
     if (sig !== state.optSig) {
@@ -245,7 +426,6 @@ function renderMain() {
       state.optSig = sig;
     }
   }
-  const view = document.getElementById('view');
   view.innerHTML = renderView(state.tab, state.design, state.opt);
   if (state.view3d) { state.view3d.dispose(); state.view3d = null; }
   if (state.tab === 'model3d') {
@@ -268,7 +448,14 @@ function renderMain() {
 }
 
 function recompute() {
-  state.design = computeDesign(state.input);
+  state.input = activeTank().input;
+  state.designs = new Map();
+  for (const t of state.tanks) {
+    try { state.designs.set(t.id, computeDesign(t.input)); }
+    catch (e) { console.error('Tank design failed:', t.input.tankTag, e); }
+  }
+  if (!state.designs.has(state.activeId) && state.tanks.length) state.activeId = state.tanks[0].id;
+  state.design = state.designs.get(state.activeId) || computeDesign(defaultInput());
   state.opt = null;
   state.optSig = '';
   saveCurrent();
@@ -276,6 +463,7 @@ function recompute() {
   renderTabs();
   renderMain();
   renderProjectSelect();
+  renderTankSelect();
 }
 
 /* ------------------------------------------------------------------ events */
@@ -313,47 +501,75 @@ function setField(name, el) {
   if (!isCheck && el.dataset && el.dataset.scale) {
     v = Number(v) * Number(el.dataset.scale);
   }
-  if (name === 'taxPctDisplay') {
-    state.input.taxPct = Math.max(0, Number(v) / 100);
-  } else if (name === 'fluidId') {
-    const f = findFluid(v);
-    state.input.fluidId = f.id;
-    state.input.tankType = f.tankTypes[0];
-    state.input.gManual = false;
-    state.input.caManual = false;
-    state.input.freeboardManual = false;
-    if (!state.input.ratioManual) state.input.ratio = findTankType(f.tankTypes[0]).ratio;
-  } else if (name === 'tankType') {
-    state.input.tankType = v;
-    state.input.freeboardManual = false;
-    if (!state.input.ratioManual) state.input.ratio = findTankType(v).ratio;
-  } else if (name === 'currency') {
-    state.input.currency = v;
-    const c = CURRENCIES.find((x) => x.id === v);
-    if (c) state.input.fx = c.fx;
-  } else if (name === 'country') {
-    state.input.country = v;
-    const c = COUNTRIES.find((x) => x.id === v);
-    if (c) {
-      const cur = CURRENCIES.find((x) => x.id === c.currency);
-      if (cur) { state.input.currency = cur.id; state.input.fx = cur.fx; }
-      state.input.taxPct = c.vat;
-      // Keep the transport plan on the same country as the site.
-      const siteCity = { BH: 'manama', KSA: 'riyadh', UAE: 'dubai', OM: 'muscat', QA: 'doha' }[c.id];
-      if (siteCity) state.input.siteCity = siteCity;
-    }
-  } else {
-    state.input[name] = v;
-  }
+  if (!editTank(state.tanks, state.activeId, name, v)) return;
   recompute();
   if (contentEl) contentEl.scrollTop = scrollTop;
+}
+
+// A change in a farm card edits that tank, not the active one.
+function applyTankField(attr, el) {
+  const [id, name] = String(attr).split('::');
+  const contentEl = document.querySelector('.content');
+  const scrollTop = contentEl ? contentEl.scrollTop : 0;
+  let v = el.type === 'checkbox' ? el.checked : el.value;
+  if (el.type !== 'text' && el.type !== 'date' && el.tagName !== 'SELECT') v = v === '' ? 0 : Number(v);
+  if (!editTank(state.tanks, id, name, v)) return;
+  recompute();
+  if (contentEl) contentEl.scrollTop = scrollTop;
+}
+
+function addTank() {
+  const t = farmAddTank(state.tanks, state.activeId, {
+    tankTag: nextTag(),
+    docNo: `TF-DES-${String(state.tanks.length + 1).padStart(3, '0')}`,
+  });
+  state.activeId = t.id;
+  state.input = t.input;
+  recompute();
+  toast(`Tank ${t.input.tankTag} added`);
+}
+
+function duplicateTank(id) {
+  const src = state.tanks.find((t) => t.id === id);
+  if (!src) return;
+  const copy = farmDuplicateTank(state.tanks, id, { tankTag: nextTag(), docNo: `${src.input.docNo}-A` });
+  if (!copy) return;
+  state.activeId = copy.id;
+  state.input = copy.input;
+  recompute();
+  toast(`Tank ${copy.input.tankTag} copied from ${src.input.tankTag}`);
+}
+
+function deleteTank(id) {
+  if (state.tanks.length <= 1) { toast('Keep at least one tank'); return; }
+  const t = state.tanks.find((x) => x.id === id);
+  if (!t) return;
+  if (!confirm(`Remove tank ${t.input.tankTag}? The design inputs for this tank are lost.`)) return;
+  state.tanks = state.tanks.filter((x) => x.id !== id);
+  if (state.activeId === id) state.activeId = state.tanks[0].id;
+  state.input = activeTank().input;
+  recompute();
+  toast(`Tank ${t.input.tankTag} removed`);
 }
 
 function renderProjectSelect() {
   const sel = document.getElementById('projectSelect');
   if (!sel) return;
   const list = loadProjects();
-  sel.innerHTML = `<option value="">Saved projects (${list.length})</option>` + list.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.tankTag || '')}</option>`).join('');
+  sel.innerHTML = `<option value="">Saved projects (${list.length})</option>` + list.map((p) => {
+    const n = Array.isArray(p.tanks) ? p.tanks.length : 1;
+    return `<option value="${esc(p.id)}">${esc(p.name)} · ${n} tank${n === 1 ? '' : 's'}</option>`;
+  }).join('');
+}
+
+function renderTankSelect() {
+  const sel = document.getElementById('tankSelect');
+  if (!sel) return;
+  sel.innerHTML = state.tanks.map((t) => {
+    const d = state.designs.get(t.id);
+    const label = `${t.input.tankTag || 'Tank'} · ${d ? d.fluid.name : ''}`;
+    return `<option value="${esc(t.id)}" ${t.id === state.activeId ? 'selected' : ''}>${esc(label)}</option>`;
+  }).join('');
 }
 
 function download(filename, text, mime = 'application/json') {
@@ -384,12 +600,12 @@ function boqCSV(d) {
 }
 
 function init() {
-  state.input = loadCurrent();
-  state.design = computeDesign(state.input);
-  renderSidebar();
-  renderTabs();
-  renderMain();
-  renderProjectSelect();
+  const farm = loadFarm(localStorage);
+  state.tanks = farm.tanks;
+  state.activeId = farm.activeId;
+  state.input = activeTank().input;
+  state.tab = 'farm';
+  recompute();
 
   document.getElementById('tabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tab]');
@@ -401,6 +617,23 @@ function init() {
 
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset && t.dataset.tf) { applyTankField(t.dataset.tf, t); return; }
+    if (t.dataset && t.dataset.tfc) {
+      const [id, name] = t.dataset.tfc.split('::');
+      const tank = state.tanks.find((x) => x.id === id);
+      if (tank) { tank.input[name] = t.checked; recompute(); }
+      return;
+    }
+    if (t.dataset && t.dataset.tfs) {
+      const [id, name] = t.dataset.tfs.split('::');
+      const tank = state.tanks.find((x) => x.id === id);
+      if (tank) {
+        tank.input.clientScope = { ...(tank.input.clientScope || {}), [name]: t.checked };
+        recompute();
+        toast(t.checked ? 'Service moved to client scope' : 'Service back in the package');
+      }
+      return;
+    }
     if (t.dataset && t.dataset.courseCount !== undefined) {
       const n = Math.max(1, Math.min(40, Math.round(Number(t.value) || 1)));
       const prevW = state.input.courseWidths || [];
@@ -434,6 +667,13 @@ function init() {
       const next = t.checked ? [...new Set([...current, id])] : current.filter((x) => x !== id);
       state.input.autoSet = next.length ? next.join(',') : 'none';
       recompute();
+      return;
+    }
+    if (t.dataset && t.dataset.scope) {
+      const id = t.dataset.scope;
+      state.input.clientScope = { ...(state.input.clientScope || {}), [id]: t.checked };
+      recompute();
+      toast(t.checked ? 'Service moved to client scope' : 'Service back in the package');
       return;
     }
     if (t.dataset && t.dataset.field) {
@@ -520,6 +760,37 @@ function init() {
         state.input.autoSet = '';
         recompute();
         toast('Recommended automation set applied');
+      } else if (a === 'apply-seals') {
+        state.input.sealPrimary = 'auto';
+        state.input.sealSecondary = 'auto';
+        recompute();
+        toast('Recommended rim seals applied');
+      } else if (a === 'add-tank') {
+        addTank();
+      } else if (a === 'dup-tank') {
+        duplicateTank(t.dataset.tank);
+      } else if (a === 'del-tank') {
+        deleteTank(t.dataset.tank);
+      } else if (a === 'use-tank') {
+        const tank = state.tanks.find((x) => x.id === t.dataset.tank);
+        if (tank) {
+          state.activeId = tank.id;
+          state.input = tank.input;
+          state.tab = 'design';
+          recompute();
+          toast(`Editing ${tank.input.tankTag}`);
+        }
+      } else if (a === 'print-tank') {
+        const d = state.designs.get(t.dataset.tank);
+        if (d) openPrint(reportHTML(d));
+      } else if (a === 'print-farm') {
+        openPrint(farmReportHTML(state.tanks.map((x) => state.designs.get(x.id))));
+        toast('Farm summary opened for printing');
+      } else if (a === 'apply-material') {
+        const rec = state.design.materialAdvice;
+        state.input.materialId = rec.recommended;
+        recompute();
+        toast(`Material set to ${rec.recommendedName.replace('ASTM ', '')}`);
       } else if (a === 'apply-annular') {
         state.input.annularPlate = state.design.bottom.annularRec.recommended;
         recompute();
@@ -556,38 +827,54 @@ function init() {
   document.getElementById('btnSave').addEventListener('click', () => {
     const inp = serializeInput(state.input);
     const list = loadProjects();
-    const id = `${(inp.projectName || 'tank').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${inp.tankTag || 'tk'}`;
-    const rec = { id, name: inp.projectName || 'Untitled', tankTag: inp.tankTag, savedAt: new Date().toISOString(), input: inp };
+    const id = `${(inp.projectName || 'tank').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-farm`;
+    const rec = {
+      id, name: inp.projectName || 'Untitled', savedAt: new Date().toISOString(),
+      tanks: state.tanks.map((t) => ({ id: t.id, input: serializeInput(t.input) })),
+      activeId: state.activeId,
+    };
     const idx = list.findIndex((p) => p.id === id);
     if (idx >= 0) list[idx] = rec; else list.push(rec);
     saveProjects(list);
     renderProjectSelect();
-    toast('Project saved');
+    toast(`Project saved (${state.tanks.length} tank${state.tanks.length === 1 ? '' : 's'})`);
   });
 
   document.getElementById('btnNew').addEventListener('click', () => {
-    if (!confirm('Start a new tank? Unsaved changes in the current design will be lost.')) return;
-    state.input = defaultInput();
-    state.tab = 'design';
+    if (!confirm('Start a new tank farm? All tanks in this workspace are replaced.')) return;
+    const t = createTank({ ...defaultInput(), tankTag: 'TK-001', docNo: 'TF-DES-001' });
+    state.tanks = [t];
+    state.activeId = t.id;
+    state.input = t.input;
+    state.tab = 'farm';
     recompute();
-    toast('New design started');
+    toast('New tank farm started');
   });
 
   document.getElementById('btnExport').addEventListener('click', () => {
+    const summary = state.tanks.map((t) => {
+      const d = state.designs.get(t.id);
+      return d ? {
+        tankTag: d.inp.tankTag, tankType: d.tt.id, fluid: d.fluid.id,
+        D: d.geo.D, H: d.geo.H, gross: d.geo.capacity, working: d.geo.working,
+        steelT: d.quantities.totalSteel, totalCost: d.boq.total, currency: d.boq.currency,
+      } : { tankTag: t.input.tankTag };
+    });
     const payload = {
       app: 'TankForge',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
-      input: serializeInput(state.input),
-      summary: {
-        tankType: state.design.tt.id, fluid: state.design.fluid.id,
-        D: state.design.geo.D, H: state.design.geo.H, gross: state.design.geo.capacity,
-        working: state.design.geo.working, steelT: state.design.quantities.totalSteel,
-        totalCost: state.design.boq.total, currency: state.design.boq.currency,
+      activeId: state.activeId,
+      tanks: state.tanks.map((t) => ({ id: t.id, input: serializeInput(t.input) })),
+      summary,
+      farm: {
+        tanks: state.tanks.length,
+        totalCost: summary.reduce((a, s) => a + (s.totalCost || 0), 0),
+        currency: state.design.boq.currency,
       },
     };
-    download(`${state.design.inp.docNo}-${state.design.inp.tankTag}.json`, JSON.stringify(payload, null, 2));
-    toast('Design JSON exported');
+    download(`${state.design.inp.docNo}-tank-farm.json`, JSON.stringify(payload, null, 2));
+    toast('Tank farm JSON exported');
   });
 
   document.getElementById('btnPrint').addEventListener('click', () => openPrint(reportHTML(state.design)));
@@ -597,10 +884,26 @@ function init() {
     if (!id) return;
     const p = loadProjects().find((x) => x.id === id);
     if (!p) return;
-    state.input = { ...defaultInput(), ...p.input };
+    const saved = Array.isArray(p.tanks) && p.tanks.length ? p.tanks : (p.input ? [{ id: newTankId(), input: p.input }] : []);
+    const tanks = saved.map((t) => ({ id: t.id || newTankId(), input: serializeInput(normalizeInput(t.input)) }));
+    if (!tanks.length) return;
+    state.tanks = tanks;
+    state.activeId = tanks.some((t) => t.id === p.activeId) ? p.activeId : tanks[0].id;
+    state.input = activeTank().input;
+    state.tab = 'farm';
+    recompute();
+    toast(`Loaded ${p.name} (${tanks.length} tank${tanks.length === 1 ? '' : 's'})`);
+  });
+
+  document.getElementById('tankSelect').addEventListener('change', (e) => {
+    const t = state.tanks.find((x) => x.id === e.target.value);
+    if (!t) return;
+    state.activeId = t.id;
+    state.input = t.input;
+    if (state.tab === 'farm') { recompute(); return; }
     state.tab = 'design';
     recompute();
-    toast(`Loaded ${p.name}`);
+    toast(`Editing ${t.input.tankTag}`);
   });
 
   document.getElementById('btnToggleSide').addEventListener('click', () => {

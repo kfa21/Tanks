@@ -411,6 +411,100 @@ export function boqHTML(d) {
   </body></html>`;
 }
 
+// Tank farm summary: one page per view of the whole battery, with a line per
+// tank and a priced detail block for each tank.
+export function farmHTML(designs) {
+  const list = (designs || []).filter(Boolean);
+  if (!list.length) return '<!doctype html><html><body><p>No tanks.</p></body></html>';
+  const first = list[0];
+  const boq = first.boq;
+  const M = (v) => fmtMoney(v, boq);
+  const sum = list.reduce((a, d) => ({
+    gross: a.gross + d.geo.capacity, working: a.working + d.geo.working,
+    steel: a.steel + d.quantities.totalSteel, cost: a.cost + d.boq.total,
+    excl: a.excl + (d.boq.excludedTotal || 0), days: Math.max(a.days, d.schedule.projectDur),
+  }), { gross: 0, working: 0, steel: 0, cost: 0, excl: 0, days: 0 });
+
+  const cover = `<div class="cover">
+    <h1>${esc(first.inp.projectName || 'Tank Farm')}</h1>
+    <div class="sub">Tank farm summary — design, quantities and price</div>
+    <div class="meta">
+      <span>Client: ${esc(first.inp.client || '-')}</span>
+      <span>Location: ${esc(first.inp.location || '-')}</span>
+      <span>Tanks: ${list.length}</span>
+      <span>Currency: ${esc(boq.currency)}</span>
+      <span>Date: ${esc(first.inp.startDate)}</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi">Total tanks<b>${list.length}</b></div>
+      <div class="kpi">Gross capacity<b>${n0(sum.gross)} m³</b></div>
+      <div class="kpi">Working capacity<b>${n0(sum.working)} m³</b></div>
+      <div class="kpi">Total steel<b>${n1(sum.steel)} t</b></div>
+      <div class="kpi">Package total<b>${M(sum.cost)}</b></div>
+      <div class="kpi">Cost / m³<b>${M(sum.cost / Math.max(sum.working, 1))}</b></div>
+      <div class="kpi">Longest programme<b>${sum.days} days</b></div>
+    </div>
+  </div>`;
+
+  const rows = list.map((d) => [
+    esc(d.inp.tankTag), esc(d.fluid.name), esc(d.tt.short),
+    `${n2(d.geo.D)} × ${n2(d.geo.H)}`, n0(d.geo.capacity), n0(d.geo.working),
+    n1(d.quantities.totalSteel), M(d.boq.total), M(d.boq.costPerM3),
+    `${Math.round((d.boq.total / Math.max(sum.cost, 1)) * 100)}%`,
+  ]);
+  rows.push(['<b>Total</b>', '', '', '', `<b>${n0(sum.gross)}</b>`, `<b>${n0(sum.working)}</b>`, `<b>${n1(sum.steel)}</b>`, `<b>${M(sum.cost)}</b>`, M(sum.cost / Math.max(sum.working, 1)), '100%']);
+  const summary = `<h2>1. Farm summary</h2>${ptbl(
+    ['Tank', 'Product', 'Configuration', 'D × H (m)', 'Gross m³', 'Working m³', 'Steel t', 'Package', 'Cost / m³', 'Share'],
+    rows,
+  )}<p class="note">Prices are the package totals of each tank, all in ${esc(boq.currency)}. ${sum.excl > 0 ? `${M(sum.excl)} of client-supplied scope is excluded from these totals.` : 'No client-supplied scope is excluded.'} VAT is included at the tank tax rate.</p>`;
+
+  const detail = list.map((d, i) => {
+    const b = d.boq;
+    return `<div class="avoid"><h3>${esc(d.inp.tankTag)} — ${esc(d.tt.name)}, ${esc(d.fluid.name)}</h3>
+    ${ptbl(['Design item', 'Value'], [
+      ['Nominal size', `${n2(d.geo.D)} m dia × ${n2(d.geo.H)} m high, ${d.geo.nCourses} courses`],
+      ['Plate width / length', `${d.inp.plateWidth} mm / ${d.inp.plateLength} mm`],
+      ['Material', esc(d.mat.name)],
+      ['Corrosion allowance', `${n2(d.inp.ca)} mm`],
+      ['Roof', esc(d.roof.shape)],
+      ['Rim seals', d.seals.required ? `${esc(d.seals.primaryName)} + ${esc(d.seals.secondaryName)}` : 'Not applicable (fixed roof)'],
+      ['Gross / working capacity', `${n0(d.geo.capacity)} / ${n0(d.geo.working)} m³`],
+      ['Total steel', `${n1(d.quantities.totalSteel)} t`],
+      ['Inspection & test scope', d.inspection ? `${M(d.inspection.total)} (water ${n0(d.inspection.water.volume)} m³, ${d.inspection.water.by})` : '—'],
+      ['Programme', `${d.schedule.projectDur} days, ${d.schedule.projectWeeks} weeks`],
+    ])}
+    ${ptbl(['Price build-up', 'Amount'], [
+      ['Direct cost (BOQ subtotal)', M(b.subtotal)],
+      ['Engineering & documentation', M(b.engineering)],
+      ['Mobilisation', M(b.mobilisation)],
+      ['Contingency', M(b.contingency)],
+      [`Tax ${Math.round(b.taxPct * 100)}%`, M(b.tax)],
+      [`<b>Package total — tank ${i + 1}</b>`, `<b>${M(b.total)}</b>`],
+      ['Rate per tonne (all-in)', M(b.rates.overall)],
+      ['Rate per tonne (mechanical)', M(b.rates.mechanical)],
+      ['Cost per m³ working', M(b.costPerM3)],
+    ])}</div>`;
+  }).join('');
+
+  const totals = `<h2 class="pb">3. Farm totals</h2>${ptbl(['Item', 'Amount'], [
+    ['Direct cost, all tanks', M(list.reduce((a, d) => a + d.boq.subtotal, 0))],
+    ['Engineering & documentation', M(list.reduce((a, d) => a + d.boq.engineering, 0))],
+    ['Mobilisation', M(list.reduce((a, d) => a + d.boq.mobilisation, 0))],
+    ['Contingency', M(list.reduce((a, d) => a + d.boq.contingency, 0))],
+    ['Tax', M(list.reduce((a, d) => a + d.boq.tax, 0))],
+    ['<b>Package total, all tanks</b>', `<b>${M(sum.cost)}</b>`],
+    ['Client-supplied scope excluded', M(sum.excl)],
+    ['Overall rate per tonne', M(sum.cost / Math.max(sum.steel, 1))],
+    ['Cost per m³ working', M(sum.cost / Math.max(sum.working, 1))],
+  ])}
+  <div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
+  <p class="note">Generated by TankForge. Each tank is designed on its own inputs. Verify against the governing code edition, the project specification and the geotechnical report before construction.</p>`;
+
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Tank farm summary</title><style>${CSS}</style></head><body>
+  ${cover}${summary}<h2>2. Tank details</h2>${detail}${totals}
+  </body></html>`;
+}
+
 export function openPrint(html) {
   const w = window.open('', '_blank');
   if (!w) {

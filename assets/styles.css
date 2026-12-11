@@ -691,3 +691,41 @@ td.grp {
 .mx.s { color: #b45309; }
 .mx.n { color: #94a3b8; }
 .nw { white-space: nowrap; }
+
+/* ------------------------------------------------------------- tank farm */
+.farm-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.farm-actions .btn { padding: 4px 9px; font-size: 11.5px; }
+.farm-card .card-head { align-items: center; }
+.farm-sum { margin: 0 0 4px; font-size: 12.5px; color: var(--ink-2); }
+.farm-group { margin-top: 12px; }
+.farm-group h5 {
+  margin: 0 0 7px;
+  font-size: 10.5px;
+  letter-spacing: .7px;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 700;
+}
+.farm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 12px; }
+.farm-grid .field { margin-bottom: 7px; }
+.farm-grid .field > span { color: #475569; }
+.farm-grid .field input[type="number"],
+.farm-grid .field input[type="text"],
+.farm-grid .field input[type="date"],
+.farm-grid .field select {
+  background: #fff;
+  border: 1px solid var(--line-2);
+  color: var(--ink);
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.farm-grid .field.check { color: #334155; font-size: 12px; }
+.farm-checks { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.farm-table { max-height: none; margin-bottom: 14px; }
+.farm-table tbody tr.active td { background: #fff7e7; }
+.farm-table tr.tot td { background: #eef2f7; border-top: 2px solid var(--line-2); }
+@media (max-width: 720px) {
+  .farm-grid { grid-template-columns: 1fr 1fr; }
+}
+.farm-actions .btn.ghost { background: #fff; color: var(--ink); border-color: var(--line-2); }
+.farm-actions .btn.ghost:hover { background: #f1f5f9; }
