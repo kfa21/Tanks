@@ -34,7 +34,15 @@ export function sharedValues(input) {
 // farm, so every tank shows the same shared values.
 export function addTank(tanks, activeId, tags = {}) {
   const src = activeOf(tanks, activeId);
-  const base = { ...defaultInput(), ...(src ? sharedValues(src.input) : {}), ...tags };
+  // The site city comes with the country, so a new tank starts on the same
+  // city as the tank it grows from. Without this the transport plan of the new
+  // tank would start from the default city, not from the farm site.
+  const base = {
+    ...defaultInput(),
+    ...(src ? sharedValues(src.input) : {}),
+    ...(src ? { siteCity: src.input.siteCity } : {}),
+    ...tags,
+  };
   const tank = createTank(base);
   tanks.push(tank);
   return tank;

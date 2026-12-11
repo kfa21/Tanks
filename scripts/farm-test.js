@@ -45,6 +45,12 @@ console.log('\n=== Add tank inherits the shared project values');
     const t3 = addTank(tanks, first.id, { tankTag: 'TK-003', docNo: 'TF-DES-003' });
     return SHARED_KEYS.every((k) => t3.input[k] === first.input[k]);
   })());
+  // The site city comes with the country, so the transport plan of a new tank
+  // must start from the farm site and not from the default city.
+  editTank(tanks, first.id, 'country', 'UAE');
+  const t4 = addTank(tanks, first.id, { tankTag: 'TK-004', docNo: 'TF-DES-004' });
+  check('new tank takes the site city of the farm', t4.input.siteCity === 'dubai', t4.input.siteCity);
+  check('new tank takes the country of the farm', t4.input.country === 'UAE');
 }
 
 console.log('\n=== Shared values of the farm are copied from the active tank');
