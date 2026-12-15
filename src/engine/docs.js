@@ -3,7 +3,8 @@
 import { r2, recommendErection } from './core.js';
 
 export function buildDocs(d) {
-  const { geo, tt, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, inspection, quantities, weld, boq, fluid, inp, anchor, loads } = d;
+  const { geo, tt, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, inspection, quantities, weld, boq, fluid, inp, anchor, loads, girder, openings, floating, roofChecks: rc, pressure: pr, materialChecks: mc, hydrotest: hy } = d;
+  const S = loads.seismic;
   const fixed = tt.fixed;
 
   const basis = [
@@ -17,14 +18,14 @@ export function buildDocs(d) {
     {
       h: '2. Codes and standards',
       bullets: [
-        'API 650 - Welded Tanks for Oil Storage (shell, bottom, roof, annular plates, wind and seismic appendices).',
-        'API 653 - Tank Inspection, Repair, Alteration and Reconstruction (in-service and acceptance criteria).',
-        'ASME BPVC Section IX - Welding, Brazing and Fusing Qualifications (WPS/PQR/welder qualification).',
-        'AWS D1.1 - Structural Welding Code (roof framing, stairways, platforms).',
-        'NFPA 11 - Low-, Medium- and High-Expansion Foam Systems; NFPA 30 - Flammable and Combustible Liquids Code.',
-        'API 2350 - Overfill Protection for Storage Tanks in Petroleum Facilities.',
-        'API RP 651 / RP 652 - Cathodic Protection of Aboveground Storage Tank Bottoms / Linings.',
-        'ASCE 7 and API 650 Appendix E - wind and seismic loading (site-specific spectra to be confirmed).',
+        'API 650 14th Edition, August 2025 - Welded Tanks for Oil Storage (shell, bottom, roof, annular plates, shell opening reinforcement, wind and seismic appendices, Annex C floating roofs, Annex F small internal pressures, Annex M elevated temperature, Annex S austenitic stainless steel, 7.3 hydrostatic test).',
+        'API 653 5th Edition, November 2014 with Addenda 1 to 4 (Addendum 4, July 2025) - Tank Inspection, Repair, Alteration and Reconstruction.',
+        'ASME BPVC Section IX, 2025 Edition - Welding, Brazing and Fusing Qualifications (WPS/PQR/welder qualification).',
+        'AWS D1.1 (2020) - Structural Welding Code (roof framing, stairways, platforms).',
+        'NFPA 11 (2024) - Low-, Medium- and High-Expansion Foam Systems; NFPA 30 (2027) - Flammable and Combustible Liquids Code.',
+        'API 2350 5th Edition (2020) - Overfill Protection for Storage Tanks in Petroleum Facilities.',
+        'API RP 651 5th Edition (August 2024) / API RP 652 (December 2025) - Cathodic Protection of Aboveground Storage Tank Bottoms / Linings.',
+        'ASCE 7-22 and API 650 Annex E (14th Edition, 2025) - wind and seismic loading (site-specific spectra to be confirmed).',
         'IS 803 / IS 456 / IS 1786 where Indian codes are invoked for civil works; local statutory rules govern.',
       ],
     },
@@ -34,7 +35,8 @@ export function buildDocs(d) {
         `Stored product: ${fluid.name} (${fluid.group}), relative density G = ${inp.G}, storage temperature ${fluid.tempC} C, flash point ${fluid.flashC === null ? 'not applicable' : fluid.flashC + ' C'}, vapour pressure ${fluid.vpKPa} kPa.`,
         `Design liquid level: ${geo.liquidLevel} m (freeboard ${geo.freeboard} m), design head at base ${r2(loads.designPressure, 1)} kPa.`,
         `Corrosion allowance: ${inp.ca} mm on all product-wetted surfaces (${fluid.corr} corrosivity).`,
-        `Shell material: ${mat.name} (Sd = ${mat.Sd} MPa, St = ${mat.St} MPa); shell plates in ${geo.nCourses} courses, maximum ${shell.maxT} mm.`,
+        `Shell material: ${mat.name}, design metal temperature ${inp.designMetalTemp} °C (${inp.metalTempBasis}). Sd = ${mat.Sd} MPa${mat.annexM ? ` (Annex M M.3.2, factor ${mat.annexM.factor}, down from ${mat.ambientSd} MPa at 93 °C)` : mat.ambientSd && mat.ambientSd !== mat.Sd ? ` (Annex S Table S.2a, down from ${mat.ambientSd} MPa at 40 °C)` : ''}, St = ${mat.St} MPa; shell plates in ${geo.nCourses} courses, maximum ${shell.maxT} mm.`,
+
         `Design wind speed: ${loads.wind.vKmh} km/h (${r2(loads.wind.q, 0)} Pa); seismic: Ss = ${loads.seismic.Ss}, S1 = ${loads.seismic.S1}, site class ${loads.seismic.siteClass}.`,
         `Design internal pressure: atmospheric (vented); design external pressure: wind + partial vacuum as noted.`,
         `Design life: 30 years; corrosion allowance and coating system selected accordingly.`,
@@ -49,8 +51,9 @@ export function buildDocs(d) {
           ['Shell height', `${geo.H} m`, `${geo.nCourses} courses x ${inp.plateWidth} mm plate width`],
           ['Nominal capacity', `${r2(geo.capacity, 0)} m3`, 'π/4 D2 H'],
           ['Working capacity', `${r2(geo.working, 0)} m3`, `HHLL at ${geo.liquidLevel} m`],
-          ['Shell plate thickness', `${shell.courses.map((c) => c.t).join(' / ')} mm (bottom to top)`, 'API 650 5.6.3.2 one-foot method'],
-          ['Bottom / annular', bottom.annular ? `${bottom.tBottom} mm / ${bottom.tAnn} mm x ${bottom.wAnn} mm` : `${bottom.tBottom} mm bottom, sketch plates only (no annular ring)`, 'API 650 5.4 / 5.5'],
+          ['Shell plate thickness', `${shell.courses.map((c) => c.t).join(' / ')} mm (bottom to top)`, `API 650 ${shell.method === 'vdp' ? '5.6.4 variable design point' : '5.6.3.2 one-foot'} method`],
+          ['Wind girders', girder && girder.openTop ? `${girder.top.section.name} top ring${girder.intermediate.n ? `, ${girder.intermediate.n} intermediate ring(s) at ${girder.intermediate.rings.map((r) => `EL +${r.elevation} m`).join(', ')}` : ', no intermediate ring'}` : 'Top stiffener at the roof junction (fixed roof)', girder ? `API 650 5.9.5.3 / 5.9.6: Pwd ${girder.Pwd} kPa, Z required ${girder.top ? girder.top.required : 0} cm3 top` : 'Wind girder check'],
+          ['Bottom / annular', bottom.annular ? `${bottom.tBottom} mm / ${bottom.tAnn} mm x ${bottom.wAnn} mm` : `${bottom.tBottom} mm bottom, sketch plates only (no annular ring)`, `API 650 5.4 / 5.5.1-5.5.3 (5.5.1 material group ${bottom.calc.annular.trigger.group || '-'}: ${bottom.calc.annular.trigger.requiredByCode ? 'annular ring required' : 'not required by 5.5.1'})`],
           ['Roof', roof.shape, tt.desc],
           ['Total steel', `${quantities.totalSteel} t`, `${quantities.steelPerM3} kg per m3 of working capacity`],
           ['Foundation', `Ringwall ${civil.ringW} m wide x ${civil.ringH} m deep`, 'API 650 Appendix B'],
@@ -59,36 +62,148 @@ export function buildDocs(d) {
       },
     },
     {
-      h: '5. Loads and load combinations',
+      h: '5. Shell openings and reinforcement',
+      table: {
+        head: ['Opening', 'Size (NPS)', 'Course', 'd (mm)', 't req. (mm)', 'A req. (mm2)', 'A1 shell', 'A2 neck', 'A3 pad', 'Pad', 'Neck tn / min', 'Pad weld kN', 'Seam mm / req.', 'Result'],
+        rows: (openings ? openings.rows : []).map((o) => [
+          o.code, o.kind === 'manway' || o.kind === 'door' ? `${o.d} mm` : `NPS ${o.nps}`,
+          `C${o.course}`, o.d, o.tReq, o.AReq, o.A1, o.A2, o.A3,
+          o.exempt ? 'exempt' : o.wPad > 0 ? `${o.wPad} x ${o.padT} mm` : 'none',
+          `${o.tn} / ${o.tNeckMin}${o.neckOK ? '' : ` (short ${o.neckShort})`}`,
+          o.wPad > 0 ? `${o.weldCap} / ${o.weldReq}${o.weldOK ? '' : ' short'}` : '-',
+          `${o.seam.horiz} / ${o.seam.reqHoriz}${o.seam.ok ? '' : ' close'}`,
+          o.exempt ? 'NPS 2 exempt' : o.pass && o.neckOK && o.weldOK && o.seam.ok ? 'pass' : 'fail',
+        ]),
+      },
+      bullets: [
+        'Method: API 650 5.7.2 area replacement. A required = d x t, with t the greater of the design and hydrostatic test thickness of the course at the opening (5.6.1.1). A1 is the shell excess over one hole diameter, A2 the neck wall through the shell plus 4tn each side, A3 the pad inside the ±d band.',
+        'The corrosion allowance is deducted from the neck wall before its area is counted, but the nominal neck wall must still meet the table minimum (5.3.2.3). Pads are shell thickness (Table 5.7a) and their width is rounded up to 25 mm.',
+        'Neck minimum (5.7.6.4): Table 5.6a column 3 for pipe nozzles (NPS 2 5.54, NPS 3 7.62, NPS 4 8.56, NPS 6 10.97, NPS 8 to 24 12.7 mm) and Table 5.4a for the 600 mm and 900 mm manholes.',
+        'Pad weld (5.7.2.6 to 5.7.2.8): the attaching weld must carry the force through the pad, A3 x Sd, at 0.60 Sd shear on the throat. The leg is the thinner plate joined (40 mm cap) and only the pad arc outside the vertical tangents to the hole counts (5.7.2.7).',
+        'Weld spacing (5.7.3): a shell over 13 mm, as welded, keeps 8W or 250 mm from the centreline of a butt-welded shell joint; a shell of 13 mm or less keeps 150 mm to a vertical seam and 75 mm or 2.5t to a horizontal seam. The clear distance to the horizontal seams is checked; for vertical seams the plate length must leave room for a compliant layout, because the seam azimuths are set on the shell layout drawing. Post-weld heat treatment is not modelled. Each opening starts at its design elevation and is moved inside the same course to the nearest position that clears both horizontal seams; if no position exists the seam check fails. Openings moved: ' + ((openings ? openings.rows.filter((o) => o.elevMoved) : []).map((o) => o.code + ' ' + (o.elevMoved > 0 ? '+' : '') + o.elevMoved + ' mm to EL ' + o.elev + ' m').join(', ') || 'none') + '.',
+        'Not covered by this calculation: external piping loads (Annex P).',
+      ],
+    },
+    {
+      h: '6. Loads and load combinations',
       bullets: [
         'Dead load: self weight of shell, roof, bottom, appurtenances and insulation.',
         'Live load on roof: 1.2 kN/m2 (or 100 kg concentrated at any point) per API 650 5.2.1.',
         'Product load: hydrostatic head at design liquid level, G = ' + inp.G + '.',
         'Wind load: ' + loads.wind.vKmh + ' km/h, exposure C, external pressure coefficient 0.7, roof uplift included.',
-        'Seismic: API 650 Appendix E screening with SDS = ' + loads.seismic.SDS + ', SD1 = ' + loads.seismic.SD1 + ', importance factor ' + loads.seismic.I + '.',
-        'Thermal: design temperature range -5 C to ' + Math.max(60, fluid.tempC + 15) + ' C, with insulation where required.',
+        'Seismic: API 650 Annex E, E.3 to E.6.2, with Ss = ' + S.Ss + ', S1 = ' + S.S1 + ', site class ' + S.siteClass + ', Fa = ' + S.Fa + ', Fv = ' + S.Fv + ', SDS = ' + S.SDS + ', SD1 = ' + S.SD1 + ', I = ' + S.I + ' (SUG ' + S.SUG + '), Rwi = ' + S.Rwi + ', Rwc = ' + S.Rwc + ', Ai = ' + S.Ai + ', Ac = ' + S.Ac + ', Tc = ' + S.Tc + ' s; Wi = ' + S.Wi + ' kN, Wc = ' + S.Wc + ' kN, V = ' + S.V + ' kN, Mrw = ' + S.Mrw + ' kNm, Ms = ' + S.Ms + ' kNm, J = ' + S.J + ' (' + S.Jcrit + '), sigma_c = ' + S.sigmaC + ' MPa vs Fc = ' + S.Fc + ' MPa.',
+        'Thermal: design metal temperature -5 °C to ' + inp.designMetalTemp + ' °C, with insulation where required.',
         'Test load: hydrostatic test to design liquid level with fresh water, G = 1.0.',
       ],
     },
     {
-      h: '6. Assumptions and exclusions',
+      h: '6b. Seismic design (API 650 Annex E, E.3 to E.6.2)',
+      table: {
+        head: ['Step', 'Value'],
+        rows: [
+          ['Ss, S1; site class (E.3)', `${S.Ss}, ${S.S1}; ${S.siteClass}`],
+          ['Fa, Fv (Tables E.1, E.2)', `${S.Fa}, ${S.Fv}`],
+          ['SMS, SM1; SDS, SD1 (E.4.3, E.4.4)', `${S.SMS}, ${S.SM1}; ${S.SDS}, ${S.SD1}`],
+          ['I, SUG; Rwi, Rwc (Tables E.4, E.5)', `${S.I}, SUG ${S.SUG}; ${S.Rwi}, ${S.Rwc}`],
+          ['Ai; Ks; Tc; Ac (E.4.6.1)', `${S.Ai} (raw ${S.AiRaw}); ${S.Ks}; ${S.Tc} s; ${S.Ac}`],
+          ['Av; Ge', `${S.Av}; ${S.Ge}`],
+          ['Wp; Wi/Wp; Wc/Wp (E.24-E.26)', `${S.Wp} kN; ${S.WiRatio}; ${S.WcRatio}`],
+          ['Wi; Wc; Xi; Xc (E.6.1.1, E.6.1.2)', `${S.Wi} kN; ${S.Wc} kN; ${S.Xi} m; ${S.Xc} m`],
+          ['Ws at Xs; Wr at Xr', `${S.Ws} kN at ${S.Xs} m; ${S.Wr} kN at ${S.Xr} m`],
+          ['Vi; Vc; V (E.6.1-1 to -3)', `${S.Vi} kN; ${S.Vc} kN; ${S.V} kN`],
+          ['Impulsive; convective moment (E.6.1.5)', `${S.momentI} kNm; ${S.momentC} kNm`],
+          ['Mrw; Ms (slab depth ' + S.ds + ' m)', `${S.Mrw} kNm; ${S.Ms} kNm`],
+          ['wt; ta; wa; wint (E.6.2.1.1)', `${S.wt} N/m; ${S.ta} mm; ${S.wa} N/m (cap ${S.waCap}); ${S.wint} N/m`],
+          ['J (E.50); annulus width against 0.035 D (E.6.2.1.1.2)', `${S.J} (${S.Jcrit}); ${S.annulusProvided} m of ${S.Lmax} m`],
+          ['sigma_c; Fc (E.6.2.2)', `${S.sigmaC} MPa; ${S.Fc} MPa (${S.FcCase})`],
+          ['Ringwall line load; Pf (E.6.2.3)', `${S.ringLine} kN/m; ${S.Pf} N/mm`],
+          ['Anchorage (E.6.2.1.1)', S.anchorRequired ? 'Mechanical anchorage required' : 'Self-anchored, no mechanical anchorage required'],
+        ],
+      },
+      bullets: S.basis,
+    },
+    ...(floating ? [{
+      h: '6c. Floating roof (API 650 Annex C, C.3 to C.7)',
+      table: {
+        head: ['Clause', 'Item', 'Required', 'Provided', 'Status', 'Note'],
+        rows: floating.rows.map((r) => [r.clause, r.item, r.required, r.provided, r.status === 'pass' ? 'pass' : r.status === 'fail' ? 'fail' : 'check-not-designed', r.note]),
+      },
+      bullets: floating.basis,
+    }] : []),
+    ...(rc ? [{
+      h: '6d. Roof structure and junctions (API 650 5.10)',
+      table: {
+        head: ['Clause', 'Item', 'Required', 'Provided', 'Status', 'Note'],
+        rows: rc.rows.map((r) => [r.clause, r.item, r.required, r.provided, r.status === 'pass' ? 'pass' : r.status === 'fail' ? 'fail' : 'check-not-designed', r.note]),
+      },
+      bullets: rc.basis,
+    }] : []),
+    ...(pr ? [{
+      h: '6e. Annex F internal pressure - fixed roof only (F.1 to F.7.5)',
+      table: {
+        head: ['Clause', 'Item', 'Required', 'Provided', 'Status', 'Note'],
+        rows: pr.rows.map((r) => [r.clause, r.item, r.required, r.provided, r.status === 'pass' ? 'pass' : r.status === 'fail' ? 'fail' : 'check-not-designed', r.note]),
+      },
+      bullets: pr.basis,
+    }] : [{
+      h: '6e. Annex F internal pressure - fixed roof only (F.1 to F.7.5)',
+      bullets: ['Floating roof tank: Annex F applies to closed-top (fixed roof) tanks only, so the internal pressure checks are switched off.'],
+    }]),
+    ...(mc ? [{
+      h: '6f. Materials and temperature (API 650 5.2, Table 4.4a, 4.2.2, 4.2.10.3, Annex M, Annex S)',
+      table: {
+        head: ['Clause', 'Item', 'Required', 'Provided', 'Status', 'Note'],
+        rows: mc.rows.map((r) => [r.clause, r.item, r.required, r.provided, r.status === 'pass' ? 'pass' : r.status === 'fail' ? 'fail' : 'check-not-designed', r.note]),
+      },
+      bullets: mc.basis,
+    }] : []),
+    ...(hy ? [{
+      h: '6g. Hydrostatic test (API 650 7.3 and F.4.4)',
+      table: {
+        head: ['Item', 'Value'],
+        rows: [
+          ['Test water height (7.3.6.1)', `${hy.level} m; ${hy.levelRule}`],
+          ['Test water volume', `${hy.volume} m3`],
+          ['Test pressure at the shell bottom', `${hy.pBottom} kPa`],
+          ['Bottom course plate', `${hy.tLow} mm nominal`],
+          ['Test stress vs allowable St (7.3.6, 5.6.1.1)', `${hy.stress} MPa vs ${hy.allow} MPa - ${hy.stressOK ? 'pass' : 'fail'}`],
+          ['Settlement points; reading sets (7.3.7.5)', `${hy.points} points; 6 sets`],
+          ['Filling rate (7.3.7.5)', hy.fillRates.basis],
+        ],
+      },
+      bullets: hy.basis.concat(hy.settlement),
+    }] : []),
+    {
+      h: '7. Assumptions and exclusions',
       bullets: [
         'Site is level and free from flooding; geotechnical investigation confirming the assumed bearing capacity is a prerequisite.',
         'No allowance for snow, ice, blast overpressure or site-specific wind tunnel effects unless stated.',
-        'Seismic values are screening-level; a detailed Appendix E analysis is required for final construction in high-seismic zones.',
+        'Seismic design follows API 650 Annex E, E.3 to E.6.2, with Ai on the short-period plateau (SDS I / Rwi), Av = 0.14 Ss and TL = 4 s; the site-specific spectra and the TL map value must be confirmed by the purchaser. Roof landings, compartment flooding and seal gaps need vendor data or site measurement (see 6c).',
         'Electrical, lighting, civil roads, fire station buildings and utility tie-ins beyond the battery limit are excluded.',
         'Statutory approvals, third-party inspection charges and land acquisition are excluded.',
         'Rates are parametric (2026 basis) and must be replaced by vendor quotations before contract award.',
       ],
     },
     {
-      h: '7. Deliverable register',
+      h: '8. Deliverable register',
       table: {
         head: ['Doc. No.', 'Document', 'Status'],
         rows: (d.deliverables || []).map((x) => [x.no, x.title, x.status]),
       },
     },
   ];
+
+  // A held shell changes the status of the whole set, not only the shell page.
+  if (shell.release && shell.release.held) {
+    basis.unshift({
+      h: '0. Document status — NOT FOR CONSTRUCTION',
+      p: ['This set is issued for study only. The shell does not meet API 650 5.6.1.1 or the plate stock limit, so the thicknesses, quantities and prices below must not be used for fabrication.'],
+      bullets: shell.release.reasons.concat([
+        `Correct the course schedule, or obtain an approved plate above the ${shell.release.cap} mm stock cap, and reissue the set before construction.`,
+        'All documents in the register are marked Not for construction until the shell is released.',
+      ]),
+    });
+  }
 
   const itp = [
     { no: 'ITP-01', act: 'Review of design calculations & drawings', ref: 'API 650 5.x, App. B/E/G', insp: 'Document review', freq: '100%', acc: 'Approved for construction, no open comments', pt: 'H', rec: 'Approved calc set + drawing transmittal' },

@@ -6,10 +6,16 @@ import { CURRENCIES, COUNTRIES, findTankType } from '../data/standards.js';
 
 export const FARM_KEY = 'tankforge.farm.v2';
 export const STATE_KEY = 'tankforge.current.v1';
+// A rolling copy of the farm, written before a change that replaces the tanks.
+// It lets an accidental replace or a corrupt main key fall back to the last
+// good farm. A full browser clear removes this key too, so the exported JSON
+// file is the copy that survives a clear.
+export const BACKUP_KEY = 'tankforge.farm.backup.v2';
+export const FILE_APP = 'TankForge';
 
 // Project-wide values: one edit changes every tank, so a farm has one site,
 // one currency and one tax rate.
-export const SHARED_KEYS = ['projectName', 'client', 'location', 'country', 'currency', 'fx', 'taxPct', 'rateFactor', 'startDate'];
+export const SHARED_KEYS = ['projectName', 'client', 'location', 'country', 'currency', 'fx', 'taxPct', 'rateFactor', 'startDate', 'codeEdition', 'rateDate'];
 
 let tankSeq = 0;
 export function newTankId() {
@@ -87,11 +93,11 @@ function applyValue(inp, name, v) {
     inp.gManual = false;
     inp.caManual = false;
     inp.freeboardManual = false;
-    if (!inp.ratioManual) inp.ratio = findTankType(f.tankTypes[0]).ratio;
+    if (!inp.ratioManual && Number(inp.ratio) > 0) inp.ratio = findTankType(f.tankTypes[0]).ratio;
   } else if (name === 'tankType') {
     inp.tankType = v;
     inp.freeboardManual = false;
-    if (!inp.ratioManual) inp.ratio = findTankType(v).ratio;
+    if (!inp.ratioManual && Number(inp.ratio) > 0) inp.ratio = findTankType(v).ratio;
   } else if (name === 'currency') {
     inp.currency = v;
     const c = CURRENCIES.find((x) => x.id === v);
@@ -143,4 +149,72 @@ export function loadFarm(storage) {
   } catch (e) { /* ignore corrupt single tank */ }
   const one = createTank(defaultInput());
   return { tanks: [one], activeId: one.id };
+}
+
+// One farm file, used by the Export button and the backup, so the two cannot
+// drift apart. It holds only what an import needs to rebuild the farm.
+export function farmFile(tanks, activeId) {
+  return {
+    app: FILE_APP,
+    version: 2,
+    savedAt: new Date().toISOString(),
+    activeId,
+    tanks: tanks.map((t) => ({ id: t.id, input: serializeInput(t.input) })),
+  };
+}
+
+// Rebuild the tanks from a parsed file or backup. Returns null when the data
+// holds no usable tank.
+function tanksFromData(data) {
+  const tanks = (data && Array.isArray(data.tanks) ? data.tanks : [])
+    .map((t) => {
+      if (!t || typeof t !== 'object' || !t.input || typeof t.input !== 'object') return null;
+      return { id: t.id || newTankId(), input: serializeInput(normalizeInput(t.input)) };
+    })
+    .filter(Boolean);
+  if (!tanks.length) return null;
+  return { tanks, activeId: tanks.some((t) => t.id === data.activeId) ? data.activeId : tanks[0].id };
+}
+
+// Read an exported farm file. Throws a short message when the text is not a
+// farm file, so the page can show it.
+export function parseFarmFile(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { throw new Error('This file is not valid JSON.'); }
+  const farm = tanksFromData(data);
+  if (!farm) throw new Error('This file has no tanks.');
+  return farm;
+}
+
+// A rolling copy of the farm, written before a change that replaces the tanks.
+// The main save (saveFarm) is unchanged.
+export function saveBackup(storage, tanks, activeId) {
+  try {
+    storage.setItem(BACKUP_KEY, JSON.stringify(farmFile(tanks, activeId)));
+    return true;
+  } catch (e) { return false; }
+}
+
+export function loadBackup(storage) {
+  try {
+    const raw = storage.getItem(BACKUP_KEY);
+    return raw ? tanksFromData(JSON.parse(raw)) : null;
+  } catch (e) { return null; }
+}
+
+// The farm to start with: the main save when it holds tanks, else the backup.
+export function loadFarmWithBackup(storage) {
+  let storedOk = false;
+  const raw = storage.getItem(FARM_KEY);
+  if (raw) {
+    try {
+      const f = JSON.parse(raw);
+      storedOk = Array.isArray(f.tanks) && f.tanks.length > 0;
+    } catch (e) { storedOk = false; }
+  }
+  if (!storedOk) {
+    const backup = loadBackup(storage);
+    if (backup) return { farm: backup, restored: true };
+  }
+  return { farm: loadFarm(storage), restored: false };
 }

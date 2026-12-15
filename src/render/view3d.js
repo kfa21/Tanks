@@ -261,7 +261,15 @@ function buildModel(d, st) {
     ringWall(faces, deckR, R - 0.02, deckY, topY, Math.min(seg, 96), '#f59e0b', '#fbbf24');
     if (shape === 'efr' || shape === 'efr-dd') {
       // top wind girder / open rim
-      ringWall(faces, R - 0.06, R, H - 0.35, H, Math.min(seg, 96), '#9aa9bc', '#c7d0da');
+      ringWall(faces, R - 0.06, R + 0.04, H - 0.35, H, Math.min(seg, 96), '#9aa9bc', '#c7d0da');
+      // intermediate wind girders at their designed elevations
+      const gInt = d.girder && d.girder.intermediate;
+      if (gInt && gInt.n) {
+        for (const r of gInt.rings) {
+          const hh = Math.max(0.12, (r.section.type === 'plate' ? r.section.h : 140) / 1000);
+          ringWall(faces, R - 0.06, R + 0.04, r.elevation - hh / 2, r.elevation + hh / 2, Math.min(seg, 96), '#b45309', '#f59e0b');
+        }
+      }
     }
   }
 

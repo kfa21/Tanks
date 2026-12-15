@@ -44,20 +44,102 @@ export function findTankType(id) {
   return TANK_TYPES.find((t) => t.id === id) || TANK_TYPES[0];
 }
 
-// API 650 Table 5.2a (SI). Sd = design stress, St = hydrostatic test stress (MPa).
+// API 650 14th edition (2025) allowable stresses. Sd = product design stress,
+// St = hydrostatic test stress (MPa). Carbon steels are Table 5.2a rows by
+// metric grade (A573M/A516M 400, 415, 450, 485) for temperatures up to 93 °C.
+// Stainless steels are Annex S Table S.2a: Sd falls with the design metal
+// temperature (40, 90, 150, 200 and 260 °C, interpolated as Note 1 allows),
+// while St is one ambient value per grade. Sd below is the 40 °C column; the
+// engine replaces it at the design metal temperature for stainless.
+// group = API 650 Table 4.4b material group. Section 5.5.1 uses it to decide
+// whether an annular plate is required. Stainless steels belong to Annex S and
+// carry group 'S', outside the carbon steel groups of 5.5.1.
 export const MATERIALS = [
-  { id: 'A283-C', name: 'ASTM A283 Gr C', Fy: 205, Su: 380, Sd: 137, St: 185, minT: 0, note: 'General service, most common for shell/bottom/roof.' },
-  { id: 'A36', name: 'ASTM A36', Fy: 250, Su: 400, Sd: 160, St: 225, minT: 0, note: 'Structural and plate, widely available.' },
-  { id: 'A516-60', name: 'ASTM A516 Gr 60', Fy: 220, Su: 415, Sd: 165, St: 198, minT: -29, note: 'Pressure vessel quality plate.' },
-  { id: 'A516-65', name: 'ASTM A516 Gr 65', Fy: 240, Su: 450, Sd: 175, St: 216, minT: -29, note: 'Higher strength, thick shell courses.' },
-  { id: 'A516-70', name: 'ASTM A516 Gr 70', Fy: 260, Su: 485, Sd: 185, St: 234, minT: -29, note: 'Large tanks / high heads.' },
-  { id: 'A573-58', name: 'ASTM A573 Gr 58', Fy: 220, Su: 400, Sd: 160, St: 198, minT: 0, note: 'Toughness improved carbon plate.' },
-  { id: 'A240-304L', name: 'ASTM A240 Type 304L', Fy: 170, Su: 485, Sd: 137, St: 153, minT: -196, note: 'Stainless: corrosive / food / cryogenic service.' },
-  { id: 'A240-316L', name: 'ASTM A240 Type 316L', Fy: 170, Su: 485, Sd: 137, St: 153, minT: -196, note: 'Stainless: chlorides, chemicals.' },
+  { id: 'A283-C', name: 'ASTM A283 Gr C', Fy: 205, Su: 380, Sd: 137, St: 154, minT: 0, group: 'I', note: 'General service, most common for shell/bottom/roof.' },
+  { id: 'A36', name: 'ASTM A36', Fy: 250, Su: 400, Sd: 160, St: 171, minT: 0, group: 'II', note: 'Structural and plate, widely available.' },
+  { id: 'A516-60', name: 'ASTM A516 Gr 60', Fy: 220, Su: 415, Sd: 147, St: 165, minT: -29, group: 'III', note: 'Pressure vessel quality plate.' },
+  { id: 'A516-65', name: 'ASTM A516 Gr 65', Fy: 240, Su: 450, Sd: 160, St: 180, minT: -29, group: 'IV', note: 'Higher strength, thick shell courses. Group IV as rolled.' },
+  { id: 'A516-70', name: 'ASTM A516 Gr 70', Fy: 260, Su: 485, Sd: 173, St: 195, minT: -29, group: 'IV', note: 'Large tanks / high heads. Group IV as rolled.' },
+  { id: 'A573-58', name: 'ASTM A573 Gr 58', Fy: 220, Su: 400, Sd: 147, St: 165, minT: 0, group: 'III', note: 'Toughness improved carbon plate.' },
+  { id: 'A240-304L', name: 'ASTM A240 Type 304L', Fy: 170, Su: 485, Sd: 145, St: 155, minT: -196, group: 'S', note: 'Stainless: corrosive / food / cryogenic service.' },
+  { id: 'A240-316L', name: 'ASTM A240 Type 316L', Fy: 170, Su: 485, Sd: 145, St: 155, minT: -196, group: 'S', note: 'Stainless: chlorides, chemicals.' },
 ];
 
 export function findMaterial(id) {
   return MATERIALS.find((m) => m.id === id) || MATERIALS[0];
+}
+
+// Annex S Table S.2a (SI) design stress Sd in MPa by maximum design metal
+// temperature. Note 1 of the table allows interpolation between the columns.
+// St is the ambient test stress and does not fall with temperature.
+export const STAINLESS_SD = {
+  'A240-304L': [[40, 145], [90, 132], [150, 119], [200, 109], [260, 101]],
+  'A240-316L': [[40, 145], [90, 131], [150, 117], [200, 107], [260, 99]],
+};
+export const ANNEX_S_MAX_TEMP = 260;   // Annex S scope limit, °C
+export const ANNEX_S_MIN_TEMP = 40;    // first column of Table S.2a, °C
+
+// Sd at a design metal temperature. Below 40 °C the 40 °C column applies, and
+// above 260 °C the table is out of scope; the caller clamps and checks that.
+export function stainlessDesignStress(matId, tempC) {
+  const rows = STAINLESS_SD[matId];
+  if (!rows) return null;
+  const t = Math.min(ANNEX_S_MAX_TEMP, Math.max(ANNEX_S_MIN_TEMP, Number(tempC) || ANNEX_S_MIN_TEMP));
+  if (t <= rows[0][0]) return rows[0][1];
+  for (let i = 1; i < rows.length; i++) {
+    const [t1, s1] = rows[i - 1];
+    const [t2, s2] = rows[i];
+    if (t <= t2) return s1 + ((s2 - s1) * (t - t1)) / (t2 - t1);
+  }
+  return rows[rows.length - 1][1];
+}
+
+// Annex M (tanks above 93 °C, up to 260 °C). Table M.1a gives yield strength
+// reduction factors by temperature and by the minimum yield strength band
+// (< 310, 310 to < 380, 380 MPa and above); the table note allows linear
+// interpolation. M.3.2 then sets the design stress to the lesser of two-thirds
+// the minimum yield strength times the factor, and the Table 5.2a Sd. The
+// hydrostatic test stress St is not reduced by Annex M.
+export const ANNEX_M_MIN_TEMP = 93;
+export const ANNEX_M_MAX_TEMP = 260;
+export const ANNEX_M_FACTORS = {
+  low: [[94, 0.91], [150, 0.88], [200, 0.85], [260, 0.80]],
+  mid: [[94, 0.88], [150, 0.81], [200, 0.75], [260, 0.70]],
+  high: [[94, 0.92], [150, 0.87], [200, 0.83], [260, 0.79]],
+};
+
+// Yield band and factor at a temperature. Below 94 °C the 94 °C factor is held,
+// so a temperature just over 93 °C takes the first column.
+export function annexMFactor(fy, tempC) {
+  const band = fy >= 380 ? 'high' : fy >= 310 ? 'mid' : 'low';
+  const rows = ANNEX_M_FACTORS[band];
+  const t = Math.min(ANNEX_M_MAX_TEMP, Math.max(rows[0][0], Number(tempC) || rows[0][0]));
+  if (t <= rows[0][0]) return { band, factor: rows[0][1] };
+  for (let i = 1; i < rows.length; i++) {
+    const [t1, f1] = rows[i - 1];
+    const [t2, f2] = rows[i];
+    if (t <= t2) return { band, factor: f1 + ((f2 - f1) * (t - t1)) / (t2 - t1) };
+  }
+  return { band, factor: rows[rows.length - 1][1] };
+}
+
+// Annex M design stress for a carbon steel at a temperature above 93 °C.
+// Returns null when Annex M does not apply (at or below 93 °C, or stainless).
+export function annexMDesignStress(mat, tempC) {
+  if (!mat || String(mat.group) === 'S') return null;
+  const t = Number(tempC) || 0;
+  if (t <= ANNEX_M_MIN_TEMP + 1e-9) return null;
+  const { band, factor } = annexMFactor(Number(mat.Fy), t);
+  const yieldBased = (2 / 3) * Number(mat.Fy) * factor;
+  const Sd = Math.min(yieldBased, Number(mat.Sd));
+  return {
+    Sd: Math.round(Sd * 10) / 10,
+    yieldBased: Math.round(yieldBased * 10) / 10,
+    factor: Math.round(factor * 1000) / 1000,
+    band,
+    tableSd: Number(mat.Sd),
+    cappedByTable: Number(mat.Sd) <= yieldBased + 1e-9,
+  };
 }
 
 // Standard plate thicknesses (mm) available from rolling mills.
@@ -199,6 +281,48 @@ export const SITE_CLASSES = [
   { id: 'D', name: 'D - Stiff soil', Fa: [1.6, 1.4, 1.2, 1.1, 1.0], Fv: [2.4, 2.0, 1.8, 1.6, 1.5] },
   { id: 'E', name: 'E - Soft soil', Fa: [2.5, 1.7, 1.2, 0.9, 0.9], Fv: [4.2, 3.3, 2.8, 2.4, 2.4] },
 ];
+
+// The code edition and the date the unit rates were set. Both are stored with
+// each project, so an old file keeps the basis it was made on. The clause
+// numbers moved between editions, so each edition carries its own set and every
+// calculation reads the clause from the project edition.
+export const CODE_EDITIONS = [
+  {
+    id: 'api650-14', label: 'API 650 14th edition (2025)', short: '14th ed. (2025)',
+    ed: '5.6.3.2', vdp: '5.6.4', minThk: 'Table 5.6a', windPressure: '5.2.1 k)',
+    topGirder: '5.9.5.3', intGirder: '5.9.6.1 / 5.9.6.6', girderEffWidth: '5.9.5.5 / 5.9.6.6.2',
+  },
+  {
+    id: 'api650-13', label: 'API 650 13th edition (2020)', short: '13th ed. (2020)',
+    ed: '5.6.3.2', vdp: '5.6.4', minThk: 'Table 5.6a', windPressure: '5.2.1 k)',
+    topGirder: '5.9.5.3', intGirder: '5.9.7.1 / 5.9.7.6', girderEffWidth: '5.9.5.5 / 5.9.7.6',
+  },
+  {
+    id: 'api650-12', label: 'API 650 12th edition (2013)', short: '12th ed. (2013)',
+    ed: '5.6.3.2', vdp: '5.6.4', minThk: 'Table 5.6a', windPressure: '5.2.1 k)',
+    topGirder: '5.9.6.1', intGirder: '5.9.7.1 / 5.9.7.6', girderEffWidth: '5.9.5.5 / 5.9.7.6',
+  },
+];
+
+export const CODE_EDITION = 'API 650 14th edition (2025)';
+export const RATE_SET_DATE = '2026-01-01';
+
+// Accept an edition id or a stored label, so an old saved project keeps its own
+// edition and a new one takes the 14th edition by default.
+export function findCodeEdition(value) {
+  const v = String(value || '').trim();
+  const byId = CODE_EDITIONS.find((e) => e.id === v);
+  if (byId) return byId;
+  const byLabel = CODE_EDITIONS.find((e) => e.label === v);
+  if (byLabel) return byLabel;
+  const num = (v.match(/1[234]\s*th/i) || [])[0];
+  if (num) {
+    const id = `api650-${num.slice(0, 2)}`;
+    const hit = CODE_EDITIONS.find((e) => e.id === id);
+    if (hit) return hit;
+  }
+  return CODE_EDITIONS[0];
+}
 
 // Default unit rates in INR (2026 basis). Editable in the Rates / BOQ tab.
 export const RATES = {

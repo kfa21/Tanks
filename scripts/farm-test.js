@@ -1,9 +1,11 @@
 // Checks for the tank farm state: add, copy, save and reload, edit isolation.
 // Usage: bun scripts/farm-test.js
 import { defaultInput } from '../src/engine/index.js';
+import { CODE_EDITION, RATE_SET_DATE } from '../src/data/standards.js';
 import {
   createTank, addTank, duplicateTank, editTank, saveFarm, loadFarm,
   sharedValues, SHARED_KEYS, FARM_KEY, STATE_KEY,
+  farmFile, parseFarmFile, saveBackup, loadBackup, loadFarmWithBackup, BACKUP_KEY,
 } from '../src/state/farm.js';
 
 let failed = 0;
@@ -27,6 +29,7 @@ const fakeStorage = () => {
 const project = {
   projectName: 'Khalifa Refinery Farm', client: 'BAAPCO', location: 'Hidd',
   country: 'BH', currency: 'USD', fx: 0.0118, taxPct: 0.15, rateFactor: 1.1, startDate: '2026-02-01',
+  codeEdition: CODE_EDITION, rateDate: RATE_SET_DATE,
 };
 
 console.log('\n=== Add tank inherits the shared project values');
@@ -164,6 +167,70 @@ console.log('\n=== Old saved data still loads');
   saveFarm(badActive, two, 'gone');
   const fixed = loadFarm(badActive);
   check('missing active tank falls back to the first', fixed.activeId === two[0].id);
+}
+
+console.log('\n=== Farm file: export, import and backup');
+{
+  const tanks = [
+    createTank({ ...project, tankTag: 'TK-001', volume: 5000 }),
+    createTank({ ...project, tankTag: 'TK-002', fluidId: 'water', tankType: 'fixed-dome', volume: 800 }),
+  ];
+  const activeId = tanks[1].id;
+  const doc = farmFile(tanks, activeId);
+  check('file names the app', doc.app === 'TankForge');
+  check('file holds every tank', doc.tanks.length === 2);
+  check('file keeps the active tank', doc.activeId === activeId);
+
+  const back = parseFarmFile(JSON.stringify(doc));
+  check('import reads every tank', back.tanks.length === 2);
+  check('import keeps the tags', back.tanks.map((t) => t.input.tankTag).join(',') === 'TK-001,TK-002');
+  check('import keeps each product', back.tanks[1].input.fluidId === 'water');
+  check('import keeps the active tank', back.activeId === activeId);
+
+  let badJson = '';
+  try { parseFarmFile('{not json'); } catch (e) { badJson = e.message; }
+  check('broken JSON is refused', badJson.length > 0);
+  let noTanks = '';
+  try { parseFarmFile(JSON.stringify({ input: { tankTag: 'TK-009' } })); } catch (e) { noTanks = e.message; }
+  check('a file without tanks is refused', noTanks.length > 0);
+
+  const storage = fakeStorage();
+  check('backup is written', saveBackup(storage, tanks, activeId) && storage.getItem(BACKUP_KEY) !== null);
+  const bk = loadBackup(storage);
+  check('backup reads back', bk && bk.tanks.length === 2 && bk.activeId === activeId);
+  check('backup keeps the products', bk && bk.tanks[1].input.fluidId === 'water');
+  check('no backup returns null', loadBackup(fakeStorage()) === null);
+  const corrupt = fakeStorage();
+  corrupt.setItem(BACKUP_KEY, '{not json');
+  check('a corrupt backup returns null', loadBackup(corrupt) === null);
+}
+
+console.log('\n=== A missing or corrupt save falls back to the backup');
+{
+  const tanks = [
+    createTank({ ...project, tankTag: 'TK-001' }),
+    createTank({ ...project, tankTag: 'TK-002' }),
+  ];
+  const ok = fakeStorage();
+  saveFarm(ok, tanks, tanks[1].id);
+  saveBackup(ok, tanks, tanks[1].id);
+  const good = loadFarmWithBackup(ok);
+  check('a good main save is used', !good.restored && good.farm.tanks.length === 2);
+
+  const missing = fakeStorage();
+  saveBackup(missing, tanks, tanks[0].id);
+  const fromMissing = loadFarmWithBackup(missing);
+  check('a missing save restores the backup', fromMissing.restored && fromMissing.farm.tanks.length === 2);
+  check('the restored farm keeps its tags', fromMissing.farm.tanks.map((t) => t.input.tankTag).join(',') === 'TK-001,TK-002');
+
+  const broken = fakeStorage();
+  broken.setItem(FARM_KEY, '{not json');
+  saveBackup(broken, tanks, tanks[0].id);
+  const fromBroken = loadFarmWithBackup(broken);
+  check('a corrupt save restores the backup', fromBroken.restored && fromBroken.farm.tanks.length === 2);
+
+  const empty = loadFarmWithBackup(fakeStorage());
+  check('an empty store starts one tank', !empty.restored && empty.farm.tanks.length === 1);
 }
 
 console.log('\n=== Shared value list');

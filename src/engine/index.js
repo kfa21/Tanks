@@ -1,10 +1,11 @@
 // Orchestration: normalise input, run the design, optimise the BOQ.
 import { findFluid } from '../data/fluids.js';
 import {
-  findTankType, findMaterial, CLIENT_SCOPE, SEAL_PRIMARY, SEAL_SECONDARY,
+  findTankType, findMaterial, MATERIALS, CLIENT_SCOPE, SEAL_PRIMARY, SEAL_SECONDARY,
+  CODE_EDITION, RATE_SET_DATE, findCodeEdition,
+  stainlessDesignStress, STAINLESS_SD, ANNEX_S_MAX_TEMP, annexMDesignStress,
 } from '../data/standards.js';
-import {
-  computeGeometry, buildShell, buildBottom, buildRoof, buildLoads, buildAnchor, buildChecks,
+import { computeGeometry, buildShell, buildWindGirder, buildBottom, buildRoof, buildLoads, buildAnchor, buildChecks,
   recommendErection, r2,
 } from './core.js';
 import { buildCivil, buildBund, buildFire, buildCP, buildLeak, buildSeals, buildRates, buildScopePrices } from './systems.js';
@@ -17,12 +18,23 @@ import { buildProposal } from './proposal.js';
 import { buildMaterialAdvice } from './materials.js';
 import { buildRecommendations } from './recommendations.js';
 import { buildInspection } from './inspection.js';
+import { buildResources } from './resources.js';
+import { buildPaintPlan, paintRateFactor } from './painting.js';
+import { buildOpenings } from './openings.js';
+import { buildFloatingChecks } from './floating.js';
+import { buildRoofChecks } from './roofchecks.js';
+import { buildPressure } from './pressure.js';
+import { buildMaterialChecks } from './materialchecks.js';
+import { buildHydrotest } from './hydrotest.js';
+import { buildInsulationPlan } from './insulation.js';
+import { PAINT_CLIENTS } from '../data/paintSpecs.js';
 import { CITY_IDS } from '../data/cities.js';
 
 export const SCALAR_KEYS = [
   'projectName', 'client', 'location', 'country', 'docNo', 'rev', 'tankTag', 'fluidId', 'tankType', 'volume',
+  'codeEdition', 'rateDate',
   'ratio', 'overrideD', 'overrideH', 'overrideLevel', 'plateWidth', 'plateLength', 'materialId',
-  'ca', 'caManual', 'G', 'gManual', 'freeboard', 'freeboardManual', 'ratioManual', 'roofSlope', 'windSpeed', 'ss', 's1',
+  'ca', 'caManual', 'G', 'gManual', 'freeboard', 'freeboardManual', 'ratioManual', 'metalTemp', 'metalTempManual', 'neckSchedule', 'roofSlope', 'windSpeed', 'ss', 's1',
   'siteClass', 'importance', 'soil', 'soilBearing', 'bottomSlope', 'bundHeight', 'foamType',
   'cpCurrentDensity', 'cpScheme', 'leakSystem', 'leakScheme', 'insulate', 'currency', 'fx', 'rateFactor', 'taxPct', 'rtPct', 'startDate',
   'propSupplyShare', 'propAppurtShare', 'propEngShare', 'propMobShare', 'propUplift',
@@ -31,15 +43,19 @@ export const SCALAR_KEYS = [
   'courseOverride', 'courseCount', 'courseWidths', 'courseThk',
   'annularPlate', 'tBottomManual', 'tBottom', 'tAnnManual', 'tAnn', 'tRoofManual', 'tRoof',
   'erectionMethod', 'fabCity', 'siteCity', 'transportMode', 'payRetention', 'autoSet', 'mix',
-  'sealPrimary', 'sealSecondary',
+  'sealPrimary', 'sealSecondary', 'hoursPerDay', 'resOvr', 'paintSpec',
+  'shellMethod', 'girderTop', 'girderInt', 'designPressure',
 ];
 
 export function defaultInput() {
   return {
     projectName: 'Tank Farm Package', client: '', location: 'Sitra', country: 'BH', docNo: 'TF-DES-001', rev: '0', tankTag: 'TK-001',
-    fluidId: 'diesel', tankType: 'fixed-cone', volume: 5000, ratio: 0.5, overrideD: 0, overrideH: 0,
+    codeEdition: CODE_EDITION, rateDate: RATE_SET_DATE,
+    fluidId: 'diesel', tankType: 'fixed-cone', volume: 5000, ratio: 0, overrideD: 0, overrideH: 0,
     overrideLevel: 0, plateWidth: 2000, plateLength: 6000, materialId: 'A283-C',
     ca: 2, caManual: false, G: 0.84, gManual: false, freeboard: 0.3, freeboardManual: false, ratioManual: false,
+    // 0 = automatic: product temperature + 15 °C, at least 40 °C.
+    metalTemp: 0, metalTempManual: false, neckSchedule: 'code',
     roofSlope: 16, windSpeed: 150, ss: 0.36, s1: 0.15, siteClass: 'C', importance: 1.0,
     soil: 'medium', soilBearing: 0, bottomSlope: 120, bundHeight: 1.2, foamType: 'AFFF 3%',
     cpCurrentDensity: 100, cpScheme: 'simplified', leakSystem: 'double-bottom', leakScheme: 'simplified', insulate: false, currency: 'BHD', fx: 0.00444,
@@ -51,7 +67,12 @@ export function defaultInput() {
     tRoofManual: false, tRoof: 0, erectionMethod: 'auto',
     fabCity: 'manama', siteCity: 'manama', transportMode: 'auto', payRetention: 0, autoSet: '',
     rateFactor: 1, taxPct: 0.10, rtPct: 10, startDate: new Date().toISOString().slice(0, 10), rates: {},
-    mix: false, sealPrimary: 'auto', sealSecondary: 'auto',
+    mix: false, sealPrimary: 'auto', sealSecondary: 'auto', hoursPerDay: 12, resOvr: {}, paintSpec: 'auto',
+    // The base code edition, the shell method and the girder choice are stored
+    // with the project, so an old file reopens on the basis it was made with.
+    shellMethod: 'one-foot', girderTop: 'auto', girderInt: 'auto',
+    // Annex F internal design pressure, kPa gauge; 0 = atmospheric tank.
+    designPressure: 0,
     clientScope: Object.fromEntries(CLIENT_SCOPE.map((s) => [s.id, false])),
   };
 }
@@ -67,7 +88,10 @@ export function normalizeInput(raw = {}) {
     return Number.isFinite(x) ? x : d;
   };
   inp.volume = Math.max(5, Math.min(200000, n(inp.volume, 5000)));
-  inp.ratio = Math.min(1.2, Math.max(0.2, n(inp.ratio, tt.ratio)));
+  // Ratio 0 means "find the best H/D": the design then picks the ratio with the
+  // lowest steel, weld and course cost. A diameter or height override wins.
+  const rat = n(inp.ratio, 0);
+  inp.ratio = rat > 0 ? Math.min(1.2, Math.max(0.2, rat)) : 0;
   inp.overrideD = Math.max(0, n(inp.overrideD, 0));
   inp.overrideH = Math.max(0, n(inp.overrideH, 0));
   inp.overrideLevel = Math.max(0, n(inp.overrideLevel, 0));
@@ -133,11 +157,208 @@ export function normalizeInput(raw = {}) {
   inp.transportMode = ['auto', 'road', 'sea', 'air'].includes(inp.transportMode) ? inp.transportMode : 'auto';
   inp.payRetention = Math.min(20, Math.max(0, n(inp.payRetention, 0)));
   inp.autoSet = String(inp.autoSet || '').slice(0, 200);
+  inp.hoursPerDay = Math.min(24, Math.max(4, n(inp.hoursPerDay, 12)));
+  // Code edition and shell method are resolved to a known value, so a stored
+  // label from an older file still opens on the right basis.
+  inp.codeEdition = findCodeEdition(inp.codeEdition).label;
+  inp.shellMethod = inp.shellMethod === 'vdp' ? 'vdp' : 'one-foot';
+  inp.girderTop = inp.girderTop || 'auto';
+  inp.girderInt = inp.girderInt || 'auto';
+  // Annex F design pressure, kPa gauge. Above 18 kPa the F.1.1 check fails.
+  inp.designPressure = Math.min(50, Math.max(0, n(inp.designPressure, 0)));
+  // Coating specification: auto follows the site country, otherwise the client
+  // document the engineer picks in the sidebar.
+  inp.paintSpec = inp.paintSpec === 'auto' || PAINT_CLIENTS.some((c) => c.id === inp.paintSpec) ? inp.paintSpec : 'auto';
+  // Resource overrides: one flat map of row id to the values the engineer typed.
+  const ro = inp.resOvr && typeof inp.resOvr === 'object' && !Array.isArray(inp.resOvr) ? inp.resOvr : {};
+  inp.resOvr = Object.fromEntries(Object.entries(ro).slice(0, 400).map(([k, v]) => {
+    const row = v && typeof v === 'object' ? v : {};
+    const out = {};
+    for (const key of ['qty', 'days', 'hours', 'rate']) {
+      const x = Number(row[key]);
+      if (Number.isFinite(x) && x >= 0) out[key] = x;
+    }
+    return [String(k).slice(0, 24), out];
+  }));
+  inp.codeEdition = String(inp.codeEdition || CODE_EDITION).slice(0, 80);
+  inp.rateDate = String(inp.rateDate || RATE_SET_DATE).slice(0, 40);
   inp.fluidId = fluid.id;
   inp.tankType = tt.id;
   inp.materialId = mat.id;
   inp.ss = inp.ss;
-  return { ...inp, fluid, tt, mat };
+
+  // Design metal temperature. 0 means automatic: the product temperature, and
+  // at least 40 °C, so an ambient stainless tank stays on the 40 °C column.
+  // Annex S covers 260 °C and below.
+  const tempEntered = Math.min(300, Math.max(0, n(inp.metalTemp, 0)));
+  inp.metalTemp = tempEntered;
+  inp.metalTempManual = tempEntered > 0;
+  // The automatic value follows the product without a cap of its own, so a
+  // product above 260 °C shows up and the Annex M / Annex S limit check holds
+  // the package instead of hiding the temperature.
+  const autoTemp = Math.min(300, Math.max(40, Math.round(Number(fluid.tempC))));
+  inp.designMetalTemp = tempEntered > 0 ? tempEntered : autoTemp;
+  inp.metalTempBasis = tempEntered > 0 ? 'engineer input' : `product ${fluid.tempC} °C`;
+  // Nozzle neck wall: the code schedule by default, Schedule 40 on request.
+  inp.neckSchedule = inp.neckSchedule === 'sch40' ? 'sch40' : 'code';
+  // Table S.2a Sd falls with temperature for stainless steel; carbon steel
+  // above 93 °C follows Annex M M.3.2. St stays at the Table 5.2a value.
+  const sdHot = STAINLESS_SD[mat.id] ? stainlessDesignStress(mat.id, inp.designMetalTemp) : null;
+  const annexM = sdHot === null ? annexMDesignStress(mat, inp.designMetalTemp) : null;
+  const sdEff = sdHot !== null ? Math.round(sdHot * 10) / 10
+    : annexM ? annexM.Sd : mat.Sd;
+  const matEff = { ...mat, designTemp: inp.designMetalTemp, ambientSd: mat.Sd, sdAtTemp: sdEff, Sd: sdEff, annexM };
+  return { ...inp, fluid, tt, mat: matEff };
+}
+
+// The best H/D for this volume, plate width and tank type: the ratio with the
+// lowest combined steel weight, weld length and number of courses. It is a
+// relative comparison, so the units are not a price; the design still computes
+// its real cost afterwards.
+const AUTO_RATIOS = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8];
+function bestRatio(inp, tt, fluid, mat) {
+  let best = null;
+  for (const ratio of AUTO_RATIOS) {
+    const trial = { ...inp, ratio, overrideD: 0, overrideH: 0 };
+    const geo = computeGeometry(trial, tt, fluid);
+    const shell = buildShell(geo, trial, mat);
+    const bottom = buildBottom(geo, trial, mat, shell);
+    const roof = buildRoof(tt, geo, trial, mat, shell);
+    const weld = buildWelding(geo, tt, trial, shell, bottom, roof, mat);
+    const kg = shell.shellWeight + bottom.weight + roof.weight;
+    const score = kg + weld.totalLength * 25 + geo.nCourses * 180;
+    if (!best || score < best.score) best = { ratio, score };
+  }
+  return best ? best.ratio : tt.ratio;
+}
+
+// The package price has two halves: material and vendor supply from the BOQ
+// (each all-in rate less its labour, plant and consumable share) and the
+// construction build-up from the manpower, plant, consumable, temporary and NDT
+// pages. An edit on any of those pages moves this total, so there is no second
+// estimate beside it.
+// What a gap between the two halves means, discipline by discipline. These
+// lines are shown beside the check so a flagged row has a reason, not a
+// mystery.
+const DISC_NOTE = {
+  mechanical: 'The shop line is plate rolling, shop welding and vendor assembly. It stays in the rate and the site crew cannot price it, so the ratio here compares the site crew with the site part only.',
+  civil: 'Concrete, rebar and lining supply stay in the material half. The build-up prices the placing, fixing and masonry crew, so the strip sits below the supply.',
+  electrical: 'The electrician hours are split in the build-up by the scope they serve: fire water, cathodic protection and site power. This row compares the CP hours with the CP lines, so the two sides measure the same work.',
+  instrument: 'The instrument crew serves gauges, switches and the leak sensors. A small strip and a small crew can still differ by a wide ratio, because the amounts are small.',
+};
+
+export function pricePackage(boq, resources, geo) {
+  const supply = r2(boq.supplySubtotal, 0);
+  const works = r2(resources.total, 0);
+  const direct = r2(supply + works, 0);
+  const engineering = r2(boq.engineering, 0);
+  const mobilisation = r2(boq.mobilisation, 0);
+  const contingency = r2(direct * 0.05, 0);
+  const taxable = r2(direct + engineering + mobilisation + contingency, 0);
+  const tax = r2(taxable * boq.taxPct, 0);
+  const total = r2(taxable + tax, 0);
+  const tonnes = Number(boq.rates && boq.rates.tonnes) || 0;
+  const rpt = (v) => (tonnes > 0 ? r2(v / tonnes, 0) : 0);
+
+  // Discipline split: supply by line, then the resource crew of that discipline.
+  // Site management and shared cost follow the supply share of each line.
+  const disc = { mechanical: 0, civil: 0, electrical: 0, instrument: 0 };
+  for (const row of boq.items) disc[row.discipline] += row.supplyAmount;
+  // A row serves the scope it names, else the scope of its discipline.
+  const key = { Mechanical: 'mechanical', Civil: 'civil', 'Electrical & instrument': 'electrical', 'NDT & QC': 'mechanical' };
+  let shared = 0;
+  for (const row of [...resources.manpower, ...resources.plant]) {
+    const k = row.serves || key[row.discipline];
+    // 'shared' work (site power and lighting) follows the supply share of every
+    // line, so it goes to the shared pool and not to one discipline.
+    if (k && k !== 'shared' && disc[k] !== undefined) disc[k] += row.amount; else shared += row.amount;
+  }
+  // Consumables and NDT are mechanical work; temporary materials serve every
+  // discipline, so they follow the supply share of each line.
+  disc.mechanical += resources.consumablesTotal + resources.ndtTotal;
+  shared += resources.temporaryTotal;
+  const supplyBase = Math.max(supply, 1);
+  for (const row of boq.items) disc[row.discipline] += shared * (row.supplyAmount / supplyBase);
+  const indirects = engineering + mobilisation + contingency;
+  const mechShare = disc.mechanical / Math.max(direct, 1);
+  const mechAllIn = (disc.mechanical + indirects * mechShare) * (1 + boq.taxPct);
+
+  // The labour and plant that the strip removed from each BOQ group, set against
+  // the resource cost that serves it, so the two halves can be compared.
+  const worksByDisc = { mechanical: 0, civil: 0, electrical: 0, instrument: 0 };
+  const shopByDisc = { mechanical: 0, civil: 0, electrical: 0, instrument: 0 };
+  const supplyByDisc = { mechanical: 0, civil: 0, electrical: 0, instrument: 0 };
+  for (const row of boq.items) {
+    worksByDisc[row.discipline] = (worksByDisc[row.discipline] || 0) + row.worksAmount;
+    shopByDisc[row.discipline] = (shopByDisc[row.discipline] || 0) + (row.shopAmount || 0);
+    supplyByDisc[row.discipline] = (supplyByDisc[row.discipline] || 0) + row.supplyAmount;
+  }
+  const groups = [...new Set(boq.items.map((i) => i.group))].map((g) => {
+    const rows = boq.items.filter((i) => i.group === g);
+    return {
+      group: g,
+      share: rows[0] ? rows[0].worksShare : 0,
+      shopShare: rows[0] ? (rows[0].shopShare || 0) : 0,
+      allIn: r2(rows.reduce((a, i) => a + i.amount, 0), 0),
+      works: r2(rows.reduce((a, i) => a + i.worksAmount, 0), 0),
+      shop: r2(rows.reduce((a, i) => a + (i.shopAmount || 0), 0), 0),
+      site: r2(rows.reduce((a, i) => a + (i.siteWorksAmount || 0), 0), 0),
+      supply: r2(rows.reduce((a, i) => a + i.supplyAmount, 0), 0),
+      lines: rows.length,
+    };
+  }).sort((a, b) => b.works - a.works);
+  const disciplines = boq.discipline.map((row) => {
+    const stripped = r2(worksByDisc[row.id] || 0, 0);
+    const shop = r2(shopByDisc[row.id] || 0, 0);
+    const site = r2(stripped - shop, 0);
+    const resource = r2((disc[row.id] || 0) - (supplyByDisc[row.id] || 0), 0);
+    return {
+      id: row.id, label: row.label, stripped, shop, site, resource,
+      difference: r2(resource - site, 0),
+      ratio: site > 0 ? r2(resource / site, 2) : 0,
+      note: DISC_NOTE[row.id] || '',
+    };
+  });
+  const shopTotal = r2(groups.reduce((a, g) => a + g.shop, 0), 0);
+
+  const priceBasis = [
+    { id: 'supply', label: 'Materials & vendor supply — BOQ rates with labour and plant removed', amount: supply },
+    { id: 'labour', label: 'Manpower — man-hours at the site city rate', amount: resources.labour },
+    { id: 'plant', label: 'Plant & equipment', amount: resources.equipment },
+    { id: 'cons', label: 'Consumables', amount: resources.consumablesTotal },
+    { id: 'temp', label: 'Temporary materials', amount: resources.temporaryTotal },
+    { id: 'ndt', label: 'NDT', amount: resources.ndtTotal },
+  ];
+  return {
+    supplySubtotal: supply,
+    resourcesTotal: works,
+    worksSubtotal: r2(boq.worksSubtotal, 0),
+    direct, contingency, taxable, tax, total,
+    priceBasis,
+    worksCheck: {
+      groups, disciplines, shopTotal,
+      siteTotal: r2(r2(boq.worksSubtotal, 0) - shopTotal, 0),
+      strippedTotal: r2(boq.worksSubtotal, 0), resourceTotal: r2(resources.total, 0),
+    },
+    costPerM3: r2(total / Math.max((geo && geo.working) || 1, 1), 0),
+    discipline: boq.discipline.map((row) => ({
+      ...row,
+      amount: r2(disc[row.id] || 0, 0),
+      share: r2((disc[row.id] || 0) / Math.max(direct, 1), 3),
+    })),
+    rates: {
+      ...boq.rates,
+      overall: rpt(total),
+      overallDirect: rpt(direct),
+      mechanical: rpt(mechAllIn),
+      mechanicalDirect: rpt(disc.mechanical),
+      civil: rpt(disc.civil),
+      instrument: rpt(disc.instrument),
+      mechAllocated: r2(mechAllIn, 0),
+      mechanicalShare: r2(mechShare, 3),
+      perM3: r2(total / Math.max((geo && geo.working) || 1, 1), 0),
+    },
+  };
 }
 
 export function computeCore(raw) {
@@ -146,12 +367,21 @@ export function computeCore(raw) {
   const tt = inp.tt;
   const mat = inp.mat;
 
-  const geo = computeGeometry(inp, tt, fluid);
+  // With diameter, height and H/D all left at zero the design finds the best
+  // H/D itself. A manual diameter or height wins, and so does a ratio above 0.
+  const auto = !(Number(inp.ratio) > 0) && !(Number(inp.overrideD) > 0) && !(Number(inp.overrideH) > 0);
+  // The chosen ratio is passed to the geometry, not written into the input, so
+  // the saved tank keeps 0 = automatic and a new volume finds its own optimum.
+  const autoRatioVal = auto ? bestRatio(inp, tt, fluid, mat) : 0;
+  const geo = computeGeometry(inp, tt, fluid, autoRatioVal);
   const shell = buildShell(geo, inp, mat);
   const bottom = buildBottom(geo, inp, mat, shell);
   const roof = buildRoof(tt, geo, inp, mat, shell);
   const erection = recommendErection(geo, inp);
-  const loads = buildLoads(geo, inp, mat, shell, roof, bottom, fluid);
+  // The wind girder design reads the chosen shell thicknesses, so it comes after
+  // the shell and before the loads that print it.
+  const girder = buildWindGirder(geo, inp, mat, shell, tt);
+  const loads = buildLoads(geo, inp, mat, shell, roof, bottom, fluid, girder);
   const anchor = buildAnchor(geo, loads, shell, roof, bottom, inp);
   const civil = buildCivil(geo, inp, shell, roof, bottom, loads, anchor);
   const bund = buildBund(geo, inp);
@@ -160,31 +390,88 @@ export function computeCore(raw) {
   const leak = buildLeak(geo, inp, tt, bottom, fluid);
   const rates = buildRates(inp);
   const seals = buildSeals(geo, inp, tt, roof, fluid, rates);
+  // Annex C checks for an external floating roof, C.3 to C.7.
+  const floating = buildFloatingChecks({ roof, geo, inp, fluid, seals });
   const venting = buildVenting(geo, tt, inp, fluid);
   const appurts = buildAppurtenances(geo, tt, inp, fluid, venting);
+  // Shell opening reinforcement reads the chosen shell courses and the
+  // appurtenance register, so it comes after both.
+  const openings = buildOpenings(geo, inp, mat, shell, appurts);
   const roofSel = buildRoofSelection(tt, fluid, roof, geo);
   const inspection = buildInspection(geo, inp, tt, roof, civil, fluid, mat, rates);
   const scopeCost = buildScopePrices(geo, inp, tt, bottom, rates, fluid, mat);
-  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, erection, loads, anchor, civil, bund, fire, cp, leak, seals, inspection, appurts, venting, roofSel, rates, scopeCost };
+  // Build 3: roof and junctions (5.10), Annex F internal pressure (fixed roof
+  // only), materials and temperature (5.2, Annex M, Annex S), hydrotest (7.3).
+  const roofChecks = buildRoofChecks({ roof, geo, inp, mat, shell, tt, loads });
+  const pressure = buildPressure({ roof, geo, inp, mat, shell, bottom, loads, roofChecks });
+  const materialChecks = buildMaterialChecks({ geo, inp, mat, shell, roof, bottom, tt, fluid });
+  const hydrotest = buildHydrotest({ geo, inp, mat, shell, roof, bottom, tt, pressure });
+  const base = { inp, fluid, tt, mat, geo, shell, bottom, roof, erection, loads, girder, anchor, civil, bund, fire, cp, leak, seals, floating, inspection, appurts, openings, venting, roofSel, roofChecks, pressure, materialChecks, hydrotest, rates, scopeCost };
   const quantities = buildQuantities(base);
   const materialAdvice = buildMaterialAdvice(geo, inp, shell, fluid, mat, rates, quantities.paintIntArea);
   const weld = buildWelding(geo, tt, inp, shell, bottom, roof, mat);
-  const boq = buildBoq({ ...base, quantities, weld, rates });
+  // The picked client coating system scales the two surface-protection rates
+  // before the BOQ is built, so the plan page and the price use one system.
+  const paintFactor = paintRateFactor(inp, fluid, mat);
+  const boqBuilt = buildBoq({ ...base, quantities, weld, rates, paintFactor });
+  // The construction programme and the resource build-up are part of the price,
+  // so they are computed here, before the package total.
+  const schedule = buildSchedule({ ...base, quantities, weld }, inp);
+  const resources = buildResources({ ...base, quantities, weld, boq: boqBuilt, schedule });
+  const boq = { ...boqBuilt, ...pricePackage(boqBuilt, resources, geo) };
   const recommendations = buildRecommendations({ ...base, quantities, boq, materialAdvice });
   // The package price adds 5% contingency and the VAT rate to the direct lines,
   // so the scope choice moves the price by the same factors.
-  const contFactor = 1 + boq.contingency / Math.max(boq.subtotal, 1);
+  const contFactor = 1 + boq.contingency / Math.max(boq.direct, 1);
   scopeCost.packageDelta = r2(scopeCost.delta * contFactor * (1 + boq.taxPct), 0);
   scopeCost.packageTotal = { simplified: r2(scopeCost.simplified.total * contFactor * (1 + boq.taxPct), 0), full: r2(scopeCost.full.total * contFactor * (1 + boq.taxPct), 0) };
   const boughtOut = buildBoughtOut({ ...base, quantities, weld, boq });
-  const checks = buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, fluid, roofSel);
+  const checks = buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, fluid, roofSel, girder, openings, floating, { roofChecks, pressure, materialChecks });
 
-  return { ...base, quantities, weld, boq, boughtOut, checks, materialAdvice, recommendations };
+  // Code-permitted material by default: when the chosen grade is not permitted
+  // at the required thickness (4.2.2) or at the design metal temperature
+  // (M.1.1 / S.1.2), pick the lowest-cost grade that passes all material checks
+  // and state the change and the clause in the note. An explicit permitted
+  // grade is never changed.
+  if (!inp._matAutoTried) {
+    const bad = materialChecks.rows.find((r) => r.status === 'fail' && ['4.2.2', 'M.1.1', 'S.1.2'].includes(r.clause));
+    if (bad) {
+      let best = null;
+      for (const m of MATERIALS) {
+        if (m.id === mat.id) continue;
+        let c = null;
+        try { c = computeCore(normalizeInput({ ...inp, materialId: m.id, _matAutoTried: true })); } catch (e) { c = null; }
+        if (!c || !c.materialChecks.ok) continue;
+        if (!best || c.boq.total < best.boq.total) best = c;
+      }
+      if (best) {
+        const from = mat.name, to = best.mat.name;
+        const why = bad.clause === '4.2.2'
+          ? `The chosen grade ${from} is not permitted at this thickness: ${bad.provided} exceeds its 4.2.2 limit (${bad.required}). The engine switched the shell to ${to}, the lowest-cost grade that meets 4.2.2 and Table 4.4a at every thickness and at the design metal temperature.`
+          : `The chosen grade ${from} is not permitted at the design metal temperature ${inp.designMetalTemp} °C (${bad.clause}). The engine switched the shell to ${to}, the lowest-cost grade that passes the material and temperature checks.`;
+        const note = `${why} Recheck the material selection and the package price before order.`;
+        const auto = { from, fromId: mat.id, to, toId: best.mat.id, clause: bad.clause, note };
+        best.materialChecks.rows.unshift({
+          clause: '4.2.2 / Table 4.4a', item: 'Automatic material selection',
+          required: 'chosen grade permitted at the required thickness and design metal temperature',
+          provided: `${to} selected (was ${from})`, status: 'pass', note,
+        });
+        best.checks.push({ item: 'Automatic material selection (4.2.2 / Table 4.4a)', required: 'chosen grade permitted at the required thickness', provided: `${to} selected (was ${from})`, ok: true, note });
+        best.materialAuto = auto;
+        const ma = best.materialAdvice;
+        if (ma) { ma.autoSelected = auto; ma.ok = true; ma.overridden = false; ma.current = best.mat.id; ma.currentName = best.mat.name; ma.why = note; }
+        if (best.inp) { if (best.inp._matAutoTried) delete best.inp._matAutoTried; best.inp.materialId = mat.id; }
+        return best;
+      }
+    }
+  }
+
+  return { ...base, quantities, weld, boq, boughtOut, checks, materialAdvice, recommendations, schedule, resources };
 }
 
 export function computeDesign(raw) {
   const core = computeCore(raw);
-  const schedule = buildSchedule(core, core.inp);
+  const { schedule, resources } = core;
   const layouts = buildLayouts(core);
   const deliverables = [
     { no: 'D-01', title: 'Design basis & calculation report', status: 'Issued' },
@@ -206,10 +493,14 @@ export function computeDesign(raw) {
     { no: 'D-17', title: 'Leak detection scheme', status: 'Issued' },
     { no: 'D-18', title: '3D model views', status: 'Issued' },
     { no: 'D-19', title: 'O&M / as-built dossier outline', status: 'Issued' },
-  ];
+  ].map((x) => ({ ...x, status: core.shell.release.held ? 'Not for construction' : x.status }));
   const docs = buildDocs({ ...core, schedule, layouts, deliverables });
   const proposal = buildProposal({ ...core, schedule, layouts, deliverables });
-  return { ...core, schedule, layouts, docs, deliverables, proposal };
+  // The painting plan reads the priced BOQ lines I-01 / I-02, so it comes after
+  // the package price and cannot quote a different coating cost.
+  const paintPlan = buildPaintPlan({ ...core, resources });
+  const insulationPlan = buildInsulationPlan({ ...core });
+  return { ...core, schedule, resources, layouts, docs, deliverables, proposal, paintPlan, insulationPlan };
 }
 
 export function optimizeDesign(raw) {

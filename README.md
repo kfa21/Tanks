@@ -33,6 +33,7 @@ design report.
   every course** individually. Widths define the shell height, and each manual thickness is still checked
   against the one-foot method and the Table 5.6a minimum.
 - **API 650 §5.6.3.2 one-foot method** shell course thickness, hydrostatic-test check, Table 5.6a
+- **Shell release gate** a manual plate below the required thickness, or a course above the 60 mm plate stock cap, marks every output NOT FOR CONSTRUCTION and fails the shell release check
   minimum thickness, standard mill plate selection, corrosion allowance.
 - Bottom, annular ring (width from Table 5.4 practice), roof plate and roof structure design, with
   **manual thickness override** for the bottom, annular and roof plates.
@@ -105,6 +106,9 @@ bun tools/serve.js 5173        # or: bun run serve
 Any static server works (`python -m http.server`, `npx serve`, IIS, nginx). Opening `index.html`
 directly from disk will not work because browsers block ES modules on `file://` — use the desktop app or
 a server.
+
+Saved projects stay in the browser. To keep them in your own account and open them on another PC, follow
+[SETUP.md](SETUP.md) — it is optional, and the app works offline without it.
 
 ### Publish on GitHub Pages
 
@@ -207,11 +211,13 @@ weights, so a retrained model can be published by pushing the JSON alone.
 
 | Item | Basis |
 | --- | --- |
-| Shell thickness | API 650 §5.6.3.2 one-foot method: `t = 4.9·D·(H−0.3)·G/Sd + CA`; test `t = 4.9·D·(H−0.3)/St + CA` |
-| Allowable stresses | API 650 Table 5.2a values for A283-C, A36, A516-60/65/70, A573-58, 304L, 316L — **verify against the edition in force** |
+| Shell thickness | API 650 §5.6.3.2 one-foot method: `t = 4.9·D·(H−0.3)·G/Sd + CA`; test `t = 4.9·D·(H−0.3)/St`. §5.6.1.1: plate = greater of design + CA and test, and not less than Table 5.6a |
+| Allowable stresses | API 650 14th edition Table 5.2a (metric grades) for A283-C, A36, A516-60/65/70 and A573-58; Annex S Table S.2a for 304L and 316L at the design metal temperature (40, 90, 150, 200, 260 °C, interpolated) — **verify against the edition in force** |
+| Design metal temperature | Input in °C, 0 = auto (product temperature, not below 40 °C). Stainless Sd follows Table S.2a; above 260 °C Annex S does not apply. Carbon steel above 93 °C follows Annex M M.3.2: Sd = min(2/3 × Fy × factor, Table 5.2a Sd), factor from Table M.1a by yield band and temperature. St is not reduced. Above 260 °C Annex M does not apply and the package is held |
 | Minimum thickness | API 650 Table 5.6a by diameter, plus corrosion allowance |
-| Bottom / annular | API 650 §5.4 and §5.5 / Table 5.4 practice, 50 mm projection outside the shell |
-| Roof | API 650 §5.10 and Appendix G; fixed-roof plates minimum 4.8 mm + CA, floating decks 4.8 mm nominal (App. C.3.3.2); structural kg/m² allowances |
+| Shell openings | API 650 §5.7.2 area replacement: A req = d × t, with t the greater of the design + CA and test thickness at the opening. A1 shell excess over one hole diameter, A2 neck wall less CA through the shell plus 4tn each side, A3 pad inside the ±d band. NPS 2 and smaller exempt. Pads are shell thickness (Table 5.7a), width rounded to 25 mm. Also checked: neck minimum (§5.7.6.4, Table 5.6a column 3 for pipe nozzles, Table 5.4a for 600/900 mm manholes), pad attaching weld strength (§5.7.2.6–5.7.2.8, 0.60 Sd shear on the throat) and weld spacing to shell seams (§5.7.3) |
+| Bottom / annular | API 650 §5.4 and §5.5 / Table 5.4 practice, 50 mm projection outside the shell; §5.5.1 annular trigger tests the bottom-course material group (IV, IVA, V, VI) with the 160 / 171 MPa stress carve-out (S.3.1.3 for stainless); thickness from Table 5.1a (14th edition, checked), greater of the product and test cases per §5.5.3 |
+| Roof | API 650 §5.10; fixed-roof plates 5 mm nominal + CA (§5.10.2.2, 4.8 mm only with purchaser approval per §5.3.5), floating decks 4.8 mm nominal (App. C.3.3.2); structural kg/m² allowances |
 | Wind | `q = 0.613·V²`, Cf 0.7, overturning vs. dead-weight resisting moment |
 | Seismic | Appendix E screening: Fa/Fv by site class, SDS/SD1, impulsive + convective base shear |
 | Foundation | API 650 Appendix B ringwall; ring carries shell/roof, product carried by the subgrade |

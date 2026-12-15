@@ -9,8 +9,9 @@
     "start": "bun tools/serve.js 5173",
     "build:desktop": "bun desktop/build.js",
     "train:ai": "bun scripts/train-ai.js",
-    "test": "bun scripts/selftest.js && bun scripts/farm-test.js && bun scripts/print-test.js",
+    "test": "bun scripts/selftest.js && bun scripts/farm-test.js && bun scripts/print-test.js && bun scripts/store-test.js",
     "test:farm": "bun scripts/farm-test.js",
+    "test:store": "bun scripts/store-test.js",
     "test:ai": "bun scripts/ai-test.js"
   },
   "keywords": ["api-650", "storage-tank", "boq", "estimation", "construction"],

@@ -34,19 +34,52 @@ body {
 }
 
 /* ---------------------------------------------------------------- top bar */
+/* The header is two bands: the brand and the account on top, the project and
+   tank selectors with the file actions below. The colour step and the amber rule
+   make the two bands read as different levels. */
 .topbar {
-  height: 62px;
-  flex: 0 0 62px;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
   background: linear-gradient(180deg, #0b1220, #0e1726);
   color: #e2e8f0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 18px;
-  gap: 16px;
   border-bottom: 1px solid #1e293b;
   z-index: 20;
 }
+
+.topbar-main {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 20px;
+}
+
+.topbar-sub {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 20px;
+  background: #101b2d;
+  border-top: 1px solid #1e293b;
+  box-shadow: inset 0 3px 0 -1px rgba(245, 158, 11, .6);
+}
+
+.tb-field { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.tb-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+  color: #f59e0b;
+}
+.tb-sep { width: 1px; align-self: stretch; margin: 8px 2px; background: #24354f; }
+.tb-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-left: auto; }
+.topbar-sub .select { max-width: 240px; padding: 5px 9px; background: #16233a; border-color: #2b3b55; }
+.topbar-sub .btn { padding: 5px 11px; font-size: 12px; }
 
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .logo { width: 38px; height: 38px; flex: 0 0 38px; }
@@ -55,6 +88,111 @@ body {
 .brand-text span { font-size: 11px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .top-actions { display: flex; align-items: center; gap: 8px; }
+
+/* Cloud sync: one plain status word beside the sign-in button. */
+.sync-state {
+  font-size: 11px;
+  color: #94a3b8;
+  max-width: 172px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sync-state.on { color: #6ee7b7; }
+.sync-state.off { color: #fbbf24; }
+
+/* Sign-in and merge prompts sit over the workspace, not inside it. */
+.signin-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(11, 18, 32, .5);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 96px 16px 16px;
+}
+.signin-wrap[hidden] { display: none; }
+.signin-card {
+  width: min(400px, 100%);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.signin-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.signin-head h3 { margin: 0; font-size: 15px; }
+.signin-close {
+  appearance: none; border: 0; background: transparent; color: var(--muted);
+  font-size: 20px; line-height: 1; padding: 0 4px; cursor: pointer;
+}
+.signin-close:hover { color: var(--ink); }
+.signin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.signin-actions .btn { background: var(--ink); color: #fff; }
+.signin-actions .btn:hover { background: var(--ink-2); }
+.signin-actions .btn.accent { background: var(--accent); color: #1a1206; }
+.signin-actions .btn.accent:hover { background: #fbbf24; }
+
+/* Account line: plan and status, small and quiet. */
+.account-line {
+  margin: 0 0 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #94a3b8;
+}
+.account-line.warn { color: #b45309; }
+.account-line b { color: inherit; font-weight: 700; }
+
+/* Authenticator app setup: the QR code and the secret to type. */
+.totp-qr {
+  align-self: center;
+  background: #fff;
+  padding: 8px;
+  border-radius: 8px;
+  line-height: 0;
+}
+.totp-qr svg, .totp-qr img { width: 148px; height: 148px; display: block; }
+.totp-secret { margin: 0; text-align: center; }
+.totp-secret code {
+  font-size: 12px;
+  letter-spacing: .5px;
+  word-break: break-all;
+  color: #0f172a;
+  background: #e2e8f0;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+/* Admin tab. */
+.admin-edit .admin-notes { grid-column: 1 / -1; }
+.admin-actions { margin-top: 10px; }
+.admin-actions .btn { background: var(--ink); color: #fff; border-color: var(--ink); }
+/* The table rows are white, so the dark ghost button style is unreadable there. */
+.btn.ghost.adm-btn { background: #fff; color: var(--ink); border-color: #cbd5e1; }
+.btn.ghost.adm-btn:hover { background: #f1f5f9; }
+.admin-actions .btn.accent { background: var(--accent); color: #1a1206; }
+
+/* Code basis banner: the edition, the rate-set date and the disclaimer. */
+.basis-banner {
+  flex: 0 0 auto;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 6px 18px;
+  background: #fff7ed;
+  border-bottom: 1px solid #fed7aa;
+  color: #7c2d12;
+  font-size: 11.5px;
+}
+.basis-tag {
+  font-weight: 700; text-transform: uppercase; letter-spacing: .4px;
+  font-size: 10px; background: var(--accent); color: #1a1206;
+  padding: 2px 6px; border-radius: 5px;
+}
+.basis-sep { color: #d97706; }
+.basis-note { color: #92400e; }
 
 .select {
   background: #16233a;
@@ -249,12 +387,36 @@ body.side-hidden .sidebar { display: none; }
   background: rgba(244, 246, 249, .96);
   backdrop-filter: blur(6px);
   display: flex;
-  flex-wrap: wrap;
-  gap: 0 2px;
-  padding: 8px 16px 0;
+  flex-direction: column;
+  padding: 0;
   border-bottom: 1px solid var(--line-2);
   flex: 0 0 auto;
 }
+/* Row 1: categories. Row 2: the pages of the open category. */
+.tab-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px 16px 0;
+  border-bottom: 1px solid var(--line-2);
+  background: #e9eef5;
+}
+.tab-group {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 7px 13px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  color: #475569;
+  cursor: pointer;
+  border-radius: 7px 7px 0 0;
+  white-space: nowrap;
+}
+.tab-group:hover { color: var(--ink); background: #dde5ef; }
+.tab-group.active { color: var(--ink); background: rgba(244, 246, 249, .96); box-shadow: inset 0 -2px 0 var(--accent); }
+.tab-pages { display: flex; flex-wrap: wrap; gap: 0 2px; padding: 2px 16px 0; }
 .tab {
   appearance: none;
   border: none;
@@ -591,7 +753,7 @@ td.grp {
 }
 
 @media print {
-  .topbar, .sidebar, .tabs, .view-actions { display: none !important; }
+  .basis-banner, .topbar, .sidebar, .tabs, .view-actions { display: none !important; }
   body { overflow: visible; background: #fff; }
   .workspace { display: block; }
   .card, .kpi { box-shadow: none; break-inside: avoid; }
@@ -696,7 +858,31 @@ td.grp {
 .farm-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .farm-actions .btn { padding: 4px 9px; font-size: 11.5px; }
 .farm-card .card-head { align-items: center; }
+.farm-headline { padding: 0 16px 10px; }
+.farm-card.closed { border-left: 4px solid var(--accent); }
 .farm-sum { margin: 0 0 4px; font-size: 12.5px; color: var(--ink-2); }
+
+/* Editable resource cells sit on white cards. */
+.inp.res {
+  width: 74px;
+  background: #fff;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  color: var(--ink);
+  padding: 3px 6px;
+  font-size: 12px;
+  text-align: right;
+}
+.inp.res:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+table.num td .inp.res { margin-left: auto; }
+.panel-sub {
+  margin: 14px 0 8px;
+  font-size: 10.5px;
+  letter-spacing: .7px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.panel-sub:first-child { margin-top: 0; }
 .farm-group { margin-top: 12px; }
 .farm-group h5 {
   margin: 0 0 7px;

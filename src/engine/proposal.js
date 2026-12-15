@@ -81,12 +81,15 @@ export function buildProposal(ctx) {
   const scaleCap = fact('propScaleCap', 0.05, 0, 0.5);
 
   const group = (g) => boq.items.filter((i) => i.group === g).reduce((a, i) => a + i.amount, 0);
-  const steelwork = group('Tank steelwork');
-  const appurtValue = group('Appurtenances');
-  const sealValue = group('Seals');
-  const systems = group('Fire & foam') + group('Cathodic protection') + group('Leak detection');
-  const civilCost = group('Civil & foundation');
-  const bundCost = group('Dyke / bund');
+  // The build-up reads the supply part of each group, so it adds up to the
+  // direct cost (supply plus construction resources) and not to an all-in subtotal.
+  const supplyGroup = (g) => boq.items.filter((i) => i.group === g).reduce((a, i) => a + (i.supplyAmount ?? i.amount), 0);
+  const steelwork = supplyGroup('Tank steelwork');
+  const appurtValue = supplyGroup('Appurtenances');
+  const sealValue = supplyGroup('Seals');
+  const systems = supplyGroup('Fire & foam') + supplyGroup('Cathodic protection') + supplyGroup('Leak detection');
+  const civilCost = supplyGroup('Civil & foundation');
+  const bundCost = supplyGroup('Dyke / bund');
   const engineering = boq.engineering;
   const mobilisation = boq.mobilisation;
   const contingency = boq.contingency;
@@ -110,14 +113,18 @@ export function buildProposal(ctx) {
     : 'Hydrostatic test to design liquid level, settlement readings, gauge calibration and drying.';
 
   // ---------------------------------------------------------------- options
-  const otherItems = Math.max(0, boq.subtotal - steelwork - appurtValue - sealValue - civilCost - bundCost - systems);
+  // The reference total for the build-up is the direct cost: material and vendor
+  // supply plus the construction resources. The package total must not read a
+  // subtotal that still carries labour inside it.
+  const direct = Number(boq.direct) || boq.subtotal;
+  const otherItems = Math.max(0, direct - steelwork - appurtValue - sealValue - civilCost - bundCost - systems);
   const aSteel = steelwork * supplyShare;
   const aApp = (appurtValue + sealValue) * appurtShare;
   const aEng = engineering * engShare;
   const aBase = aSteel + aApp + aEng;
   const bMob = mobilisation * mobShare;
   const bBase = steelwork + appurtValue + sealValue + otherItems + engineering + bMob;
-  const cBase = boq.subtotal + engineering + mobilisation + contingency;
+  const cBase = direct + engineering + mobilisation + contingency;
   const optA = aBase * (1 + uplift);
   const optB = bBase * (1 + uplift);
   const optC = cBase;
@@ -164,6 +171,7 @@ export function buildProposal(ctx) {
   const technicalScope = [
     { area: 'Design & engineering', scope: 'API 650 design basis, shell/bottom/roof calculations, wind and seismic screening, GA and plate layouts, 3D model, MTO.', deliverable: 'D-01 to D-07, D-18' },
     { area: 'Materials & fabrication', scope: `${tonnes} t of plate and structural steel, mill certificates EN 10204 3.1, rolling, fit-up, welding to qualified WPS/PQR (ASME IX).`, deliverable: 'D-03, D-05, D-08' },
+    { area: 'Shell & wind design', scope: `${shell.methodLabel} shell method (${inp.codeEdition}), plate ${shell.courses.map((c) => c.t).join('/')} mm bottom to top. Top wind girder ${ctx.girder && ctx.girder.top ? `${ctx.girder.top.section.name}, Z ${ctx.girder.top.provided} cm³ against ${ctx.girder.top.required} required` : 'at the roof junction'}${ctx.girder && ctx.girder.intermediate.n ? `; ${ctx.girder.intermediate.n} intermediate ring(s)` : ''}.`, deliverable: 'D-01, D-02' },
     { area: 'Erection', scope: `${geo.nCourses} shell courses, ${tt.short} roof, appurtenances and internals, plumbness and roundness survey.`, deliverable: 'D-02, D-11' },
     { area: 'Welding & NDT', scope: `RT/UT/PT to the ITP, vacuum box on bottom laps, weld maps and welder records.`, deliverable: 'D-08, D-09' },
     { area: 'Surface protection', scope: `${boq.coating ? boq.coating.text : 'Blast Sa 2.5 with internal lining and external epoxy/PU system'} Stripe coats and DFT records.${insulationClient ? ' Thermal insulation and cladding by the client.' : insulationIncluded ? ' Thermal insulation and aluminium cladding included.' : ''}`, deliverable: 'ITP item 14' },
@@ -422,6 +430,7 @@ export function buildProposal(ctx) {
     fx,
     usdRate: BHD_TO_USD,
     validityDays: VALIDITY_DAYS,
+    hold: shell.release || null,
     tank: {
       type: tt.name,
       D: r2(D, 2),

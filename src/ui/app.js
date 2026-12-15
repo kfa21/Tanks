@@ -1,16 +1,21 @@
 // Application shell: state, sidebar inputs, tabs, event wiring, storage, exports.
 import { FLUIDS, findFluid } from '../data/fluids.js';
-import { TANK_TYPES, findTankType, MATERIALS, SOILS, SITE_CLASSES, CURRENCIES, COUNTRIES, PLATE_WIDTHS, PLATE_LENGTHS, CLIENT_SCOPE } from '../data/standards.js';
+import { TANK_TYPES, findTankType, MATERIALS, SOILS, SITE_CLASSES, CURRENCIES, COUNTRIES, PLATE_WIDTHS, PLATE_LENGTHS, CLIENT_SCOPE, CODE_EDITIONS } from '../data/standards.js';
+import { GIRDER_SECTIONS } from '../data/girders.js';
 import { computeDesign, defaultInput, normalizeInput, optimizeDesign, serializeInput, SCALAR_KEYS } from '../engine/index.js';
-import { TABS, renderView, fmtMoney } from './views.js';
+import { TABS, TAB_GROUPS, renderView, fmtMoney } from './views.js';
+import { PAINT_CLIENTS } from '../data/paintSpecs.js';
 import { mount3D } from '../render/view3d.js';
 import { mountAI } from './ai.js';
-import { reportHTML, drawingsHTML, boqHTML, proposalHTML, farmHTML as farmReportHTML, openPrint } from './print.js';
+import { reportHTML, drawingsHTML, boqHTML, proposalHTML, hydrotestHTML, farmHTML as farmReportHTML, openPrint } from './print.js';
 // Farm state and storage are pure, so scripts/farm-test.js checks the same
 // code the page runs.
-import { createTank, addTank as farmAddTank, duplicateTank as farmDuplicateTank, editTank, saveFarm, loadFarm, newTankId } from '../state/farm.js';
-
-const PROJ_KEY = 'tankforge.projects.v1';
+import { createTank, addTank as farmAddTank, duplicateTank as farmDuplicateTank, editTank, newTankId, farmFile, parseFarmFile } from '../state/farm.js';
+// All saved-project storage and the optional cloud sync live behind this one
+// module. The page never reads a project key or calls the network itself.
+import { store } from '../state/store.js';
+// The admin tab is plain HTML; the database decides who may use it.
+import { adminHTML, readAccountForm } from './admin.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -27,6 +32,15 @@ const state = {
   opt: null,
   optSig: '',
   view3d: null,
+  projects: [],
+  isAdmin: false,
+  adminAccounts: [],
+  adminMembers: [],
+  adminEdit: null,
+  totp: null,
+  totpSetup: null,
+  // Tank farm cards: only the tanks in this set show their input fields.
+  farmOpen: new Set(),
 };
 
 function activeTank() {
@@ -34,15 +48,7 @@ function activeTank() {
 }
 
 function saveCurrent() {
-  saveFarm(localStorage, state.tanks, state.activeId);
-}
-
-function loadProjects() {
-  try { return JSON.parse(localStorage.getItem(PROJ_KEY)) || []; } catch (e) { return []; }
-}
-
-function saveProjects(list) {
-  try { localStorage.setItem(PROJ_KEY, JSON.stringify(list)); } catch (e) { /* quota */ }
+  store.saveWorking(state.tanks, state.activeId);
 }
 
 /* ------------------------------------------------------- desktop download */
@@ -133,21 +139,49 @@ function sidebarHTML(d) {
   </div>
 
   <div class="side-group">
+    <h4>Design basis</h4>
+    <label class="field"><span>Code edition</span><select data-field="codeEdition">
+      ${CODE_EDITIONS.map((e) => `<option value="${esc(e.label)}" ${d.inp.codeEdition === e.label ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}
+    </select></label>
+    <label class="field"><span>Shell method</span><select data-field="shellMethod">
+      <option value="one-foot" ${d.inp.shellMethod === 'one-foot' ? 'selected' : ''}>One-foot method — 5.6.3.2</option>
+      <option value="vdp" ${d.inp.shellMethod === 'vdp' ? 'selected' : ''}>Variable design point — 5.6.4</option>
+    </select></label>
+    ${selectField('Nozzle neck wall', 'neckSchedule', [
+      { value: 'code', label: 'Code minimum — Sch 80 to NPS 8, plate above' },
+      { value: 'sch40', label: 'Schedule 40 — below 5.7.6.4' },
+    ], d)}
+    <div class="two">
+      <label class="field"><span>Top girder</span><select data-field="girderTop">
+        <option value="auto" ${d.inp.girderTop === 'auto' ? 'selected' : ''}>Auto (lightest that passes)</option>
+        ${GIRDER_SECTIONS.map((s) => `<option value="${s.id}" ${d.inp.girderTop === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+      </select></label>
+      <label class="field"><span>Int. girder</span><select data-field="girderInt">
+        <option value="auto" ${d.inp.girderInt === 'auto' ? 'selected' : ''}>Auto</option>
+        ${GIRDER_SECTIONS.map((s) => `<option value="${s.id}" ${d.inp.girderInt === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+      </select></label>
+    </div>
+    <p class="hint">The edition sets the clause numbers in the report. The shell method and the girder choice are stored with the project.</p>
+  </div>
+
+  <div class="side-group">
     <h4>Product &amp; tank</h4>
     <label class="field"><span>Stored product</span><select data-field="fluidId">${fluidOpts}</select></label>
     <label class="field"><span>Tank configuration</span><select data-field="tankType">
       ${TANK_TYPES.map((t) => `<option value="${t.id}" ${d.inp.tankType === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
     </select></label>
     <label class="field"><span>Volume required <em>m³</em></span><input type="number" data-field="volume" value="${d.inp.volume}" min="5" step="10"></label>
-    <label class="field"><span>H/D ratio <b class="ratio-val" id="ratioVal">${Number(d.inp.ratio).toFixed(2)}</b></span>
-      <input type="range" data-range="ratio" min="0.25" max="0.85" step="0.01" value="${d.inp.ratio}">
+    <label class="field"><span>H/D ratio <em>0 = auto</em></span>
+      <input type="number" data-field="ratio" value="${d.inp.ratio}" min="0" max="1.2" step="0.05">
     </label>
     <div class="two">
       ${autoField('Density G', 'G', 'gManual', d, { step: '0.01' })}
       ${autoField('Corrosion allow. <em>mm</em>', 'ca', 'caManual', d, { step: '0.5' })}
     </div>
     ${autoField('Freeboard <em>m</em>', 'freeboard', 'freeboardManual', d, { step: '0.05' })}
-    <p class="hint">Volume and H/D set the diameter automatically. Enter a diameter or height below to override.</p>
+    ${field('Design metal temp <em>°C, 0 = auto</em>', 'metalTemp', d, { step: 5, min: 0, max: 300 })}
+    <p class="hint">${inp.designMetalTemp} °C (${esc(inp.metalTempBasis)}). Stainless shells read S<sub>d</sub> from Annex S Table S.2a at this temperature; 0 takes the product temperature, not below 40 °C.</p>
+    <p class="hint">${d.geo.ratioAuto ? `Automatic: H/D ${d.geo.ratioActual} gives the lowest steel, weld and course cost for this volume.` : 'Manual H/D.'} Type a diameter or height under Geometry overrides to fix one of them.</p>
   </div>
 
   <div class="side-group">
@@ -168,6 +202,10 @@ function sidebarHTML(d) {
     <div class="two">
       ${field('Roof slope 1:', 'roofSlope', d, { step: 1, min: 6, max: 40 })}
       ${field('Bottom slope 1:', 'bottomSlope', d, { step: 10, min: 50 })}
+    </div>
+    <div class="two">
+      ${field('Internal pressure <em>kPa</em>', 'designPressure', d, { step: '0.5', min: 0, max: 18 })}
+      <span class="hint">Annex F, fixed roof only; 0 = atmospheric</span>
     </div>
     <button class="link" data-action="clear-overrides">Reset diameter / height overrides</button>
   </div>
@@ -202,6 +240,7 @@ function sidebarHTML(d) {
       ${field('CP current <em>mA/m²</em>', 'cpCurrentDensity', d, { step: 10, min: 10, max: 300 })}
       ${field('RT vertical <em>%</em>', 'rtPct', d, { step: 5, min: 0, max: 100 })}
     </div>
+    ${selectField('Paint spec', 'paintSpec', [{ value: 'auto', label: 'Auto (client name, then country)' }, ...PAINT_CLIENTS.map((c) => ({ value: c.id, label: `${c.short}${c.verified ? '' : ' (indicative)'}` }))], d)}
     <label class="field check"><input type="checkbox" data-check="insulate" ${d.inp.insulate ? 'checked' : ''}> Thermal insulation</label>
     <label class="field check"><input type="checkbox" data-check="mix" ${d.inp.mix ? 'checked' : ''}> Mixing (side-entry + jet mixer)</label>
   </div>
@@ -224,6 +263,12 @@ function sidebarHTML(d) {
       ${field('Tax <em>%</em>', 'taxPctDisplay', d, { step: 1, min: 0, max: 50, value: Math.round(d.inp.taxPct * 100) })}
     </div>
     <p class="hint">Rates are edited directly in the BOQ. Rate factor scales the whole library (e.g. 1.15 for a high-cost region).</p>
+  </div>
+
+  <div class="side-group">
+    <h4>Site resources</h4>
+    ${field('Shift hours <em>h / day</em>', 'hoursPerDay', d, { step: 1, min: 4, max: 24 })}
+    <p class="hint">Manpower and plant in Manpower &amp; equipment use this shift length. Site rates follow the city and country. Each row can be overridden.</p>
   </div>`;
 }
 
@@ -260,18 +305,20 @@ function farmCard(t, d) {
     { value: 'auto', label: `Automatic — ${d.seals.recommendation.secondaryName}` },
     ...d.seals.options.secondary.map((o) => ({ value: o.id, label: o.name })),
   ] : [];
-  return `<section class="card farm-card" data-farm-card="${t.id}">
+  const open = state.farmOpen.has(t.id);
+  return `<section class="card farm-card ${open ? 'open' : 'closed'}" data-farm-card="${t.id}">
     <div class="card-head">
       <h3>${esc(d.inp.tankTag)} · ${esc(d.fluid.name)}</h3>
       <div class="farm-actions">
+        <button class="btn ghost" data-action="toggle-card" data-tank="${t.id}" aria-expanded="${open}">${open ? 'Collapse' : 'Expand'}</button>
         <button class="btn ghost" data-action="use-tank" data-tank="${t.id}">Open</button>
         <button class="btn ghost" data-action="dup-tank" data-tank="${t.id}">Duplicate</button>
         <button class="btn ghost" data-action="print-tank" data-tank="${t.id}">Print</button>
         <button class="btn ghost" data-action="del-tank" data-tank="${t.id}">Remove</button>
       </div>
     </div>
-    <div class="card-body">
-      <p class="farm-sum">${esc(d.tt.name)} · <b>${d.geo.D.toFixed(2)} × ${d.geo.H.toFixed(2)} m</b> · gross ${Math.round(d.geo.capacity).toLocaleString('en-IN')} m³ · working ${Math.round(d.geo.working).toLocaleString('en-IN')} m³ · steel ${d.quantities.totalSteel.toFixed(1)} t · <b>${fmtMoney(d.boq.total, d.boq)}</b> · ${fmtMoney(d.boq.costPerM3, d.boq)}/m³</p>
+    <div class="farm-headline"><p class="farm-sum">${esc(d.tt.name)} · <b>${d.geo.D.toFixed(2)} × ${d.geo.H.toFixed(2)} m</b> · gross ${Math.round(d.geo.capacity).toLocaleString('en-IN')} m³ · working ${Math.round(d.geo.working).toLocaleString('en-IN')} m³ · steel ${d.quantities.totalSteel.toFixed(1)} t · <b>${fmtMoney(d.boq.total, d.boq)}</b> · ${fmtMoney(d.boq.costPerM3, d.boq)}/m³</p></div>
+    <div class="card-body" ${open ? '' : 'hidden'}>
       <div class="farm-group"><h5>Identity</h5><div class="farm-grid">
         <label class="field"><span>Tank tag</span><input type="text" data-tf="${t.id}::tankTag" value="${esc(d.inp.tankTag)}"></label>
         <label class="field"><span>Document no.</span><input type="text" data-tf="${t.id}::docNo" value="${esc(d.inp.docNo)}"></label>
@@ -393,10 +440,88 @@ function renderSidebar() {
   document.getElementById('sidebarBody').innerHTML = sidebarHTML(state.design);
 }
 
+// The banner shows the code edition and rate-set date stored with the active
+// project, so old work shows the basis it was made on.
+function renderBasis(d) {
+  const code = document.getElementById('basisCode');
+  const rate = document.getElementById('basisRate');
+  if (code) code.textContent = d.inp.codeEdition || 'API 650';
+  if (rate) rate.textContent = d.inp.rateDate || '—';
+}
+
+// The bar has two rows: the categories, then the pages of the open category.
+// The Admin page sits with the overview pages, so it is not in the way.
+function activeGroupId() {
+  const g = TAB_GROUPS.find((x) => x.tabs.includes(state.tab));
+  return g ? g.id : TAB_GROUPS[0].id;
+}
+
 function renderTabs() {
   const bar = document.getElementById('tabs');
-  bar.innerHTML = TABS.map((t) => `<button class="tab ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}">${esc(t.label)}</button>`).join('');
+  const gid = activeGroupId();
+  const group = TAB_GROUPS.find((g) => g.id === gid) || TAB_GROUPS[0];
+  const pages = group.tabs.filter((id) => TABS.some((t) => t.id === id));
+  const adminPage = state.isAdmin && gid === TAB_GROUPS[0].id;
+  bar.innerHTML = `
+    <div class="tab-groups">${TAB_GROUPS.map((g) => `<button class="tab-group ${g.id === gid ? 'active' : ''}" data-group="${g.id}">${esc(g.label)}</button>`).join('')}</div>
+    <div class="tab-pages">${pages.map((id) => {
+      const t = TABS.find((x) => x.id === id);
+      return `<button class="tab ${state.tab === id ? 'active' : ''}" data-tab="${id}">${esc(t.label)}</button>`;
+    }).join('')}${adminPage ? `<button class="tab ${state.tab === 'admin' ? 'active' : ''}" data-tab="admin">Admin</button>` : ''}</div>`;
   syncTabsHeight();
+}
+
+// A plain sentence for a licence that blocks cloud save and the AI reader.
+function licenceText() {
+  const l = store.getLicence();
+  if (!l || !l.reason) return '';
+  return `${l.reason} Cloud save and the AI reader are off. You can still view, edit on this machine and print.`;
+}
+
+// Plan and status, small and quiet, in the sidebar footer.
+function renderAccountLine() {
+  const el = document.getElementById('accountLine');
+  const btn = document.getElementById('btnAccount');
+  const user = store.currentUser();
+  if (btn) btn.hidden = !user;
+  if (!el) return;
+  const l = store.getLicence();
+  if (!user || !l || !l.account) { el.hidden = true; el.textContent = ''; return; }
+  const a = l.account;
+  const status = String(a.status).replace('_', ' ');
+  el.textContent = l.canSave
+    ? `Plan: ${a.plan} · ${status}${l.role === 'admin' ? ' · admin' : ''}`
+    : licenceText();
+  el.className = `account-line${l.canSave ? '' : ' warn'}`;
+  el.hidden = false;
+}
+
+function renderAdmin(view) {
+  view.innerHTML = adminHTML({
+    accounts: state.adminAccounts, members: state.adminMembers, edit: state.adminEdit,
+  });
+  document.querySelector('.content').scrollTop = 0;
+  syncTabsHeight();
+}
+
+async function refreshAdmin() {
+  try {
+    const d = await store.adminData();
+    state.adminAccounts = d.accounts || [];
+    state.adminMembers = d.members || [];
+  } catch (err) {
+    toast(err.message || 'Could not load the accounts', 'warn');
+  }
+  if (state.tab === 'admin') renderMain();
+}
+
+async function initLicence() {
+  const l = await store.loadLicence();
+  state.isAdmin = !!(l && l.role === 'admin');
+  renderAccountLine();
+  renderTabs();
+  if (state.tab === 'admin' && !state.isAdmin) { state.tab = 'farm'; renderMain(); }
+  else if (state.tab === 'admin') await refreshAdmin();
 }
 
 // The tab bar wraps to as many rows as the window needs. Publish its height so
@@ -412,6 +537,15 @@ window.addEventListener('resize', syncTabsHeight);
 
 function renderMain() {
   const view = document.getElementById('view');
+  if (state.tab === 'admin' && state.isAdmin) { renderAdmin(view); return; }
+  if (state.tab === 'ai' && !store.canSync()) {
+    view.innerHTML = `<div class="view-head"><div><h2>AI reader</h2><p>Read-only</p></div></div>
+      <section class="card"><div class="card-body"><p>${esc(licenceText())}</p></div></section>`;
+    if (state.view3d) { state.view3d.dispose(); state.view3d = null; }
+    document.querySelector('.content').scrollTop = 0;
+    syncTabsHeight();
+    return;
+  }
   if (state.tab === 'farm') {
     view.innerHTML = farmHTML();
     if (state.view3d) { state.view3d.dispose(); state.view3d = null; }
@@ -426,7 +560,15 @@ function renderMain() {
       state.optSig = sig;
     }
   }
-  view.innerHTML = renderView(state.tab, state.design, state.opt);
+  const rel = state.design.shell && state.design.shell.release;
+  const holdBanner = rel && rel.held
+    ? `<section class="card" style="border:2px solid #b91c1c;background:#fef2f2;margin-bottom:14px"><div class="card-body">
+        <h3 style="margin:0 0 4px;color:#b91c1c">${esc(rel.title)}</h3>
+        <p style="margin:0">${rel.reasons.map(esc).join(' ')}</p>
+        <p class="muted small" style="margin:6px 0 0">The package is shown for study only. Correct the shell schedule, or approve a plate above the ${rel.cap} mm stock cap, before any output is used for fabrication.</p>
+      </div></section>`
+    : '';
+  view.innerHTML = holdBanner + renderView(state.tab, state.design, state.opt);
   if (state.view3d) { state.view3d.dispose(); state.view3d = null; }
   if (state.tab === 'model3d') {
     const canvas = document.getElementById('canvas3d');
@@ -464,6 +606,7 @@ function recompute() {
   renderMain();
   renderProjectSelect();
   renderTankSelect();
+  renderBasis(state.design);
 }
 
 /* ------------------------------------------------------------------ events */
@@ -502,6 +645,7 @@ function setField(name, el) {
     v = Number(v) * Number(el.dataset.scale);
   }
   if (!editTank(state.tanks, state.activeId, name, v)) return;
+  if (name === 'ratio') state.input.ratioManual = Number(v) > 0;
   recompute();
   if (contentEl) contentEl.scrollTop = scrollTop;
 }
@@ -555,11 +699,17 @@ function deleteTank(id) {
 function renderProjectSelect() {
   const sel = document.getElementById('projectSelect');
   if (!sel) return;
-  const list = loadProjects();
+  const list = state.projects;
   sel.innerHTML = `<option value="">Saved projects (${list.length})</option>` + list.map((p) => {
-    const n = Array.isArray(p.tanks) ? p.tanks.length : 1;
-    return `<option value="${esc(p.id)}">${esc(p.name)} · ${n} tank${n === 1 ? '' : 's'}</option>`;
+    const n = Number(p.tanks) || 0;
+    const tag = p.source === 'cloud' ? ' · cloud' : '';
+    return `<option value="${esc(p.id)}">${esc(p.name)} · ${n} tank${n === 1 ? '' : 's'}${tag}</option>`;
   }).join('');
+}
+
+async function refreshProjects() {
+  try { state.projects = await store.list(); } catch (e) { state.projects = store.localProjects(); }
+  renderProjectSelect();
 }
 
 function renderTankSelect() {
@@ -586,8 +736,13 @@ function download(filename, text, mime = 'application/json') {
 
 function boqCSV(d) {
   const rows = [['Code', 'Group', 'Description', 'Unit', 'Qty', 'Rate', 'Amount']];
-  d.boq.items.forEach((i) => rows.push([i.code, i.group, i.desc, i.unit, i.qty, i.rate, i.amount]));
-  rows.push([], ['Subtotal', '', '', '', '', '', d.boq.subtotal]);
+  d.boq.items.forEach((i) => rows.push([i.code, i.group, i.desc, i.unit, i.qty, i.supplyRate ?? i.rate, i.supplyAmount ?? i.amount]));
+  rows.push([], ['Price basis', '', '', '', '', '', '']);
+  rows.push(['BOQ lines at all-in rates (reference)', '', '', '', '', '', d.boq.subtotal]);
+  rows.push(['Less labour, plant, consumables & NDT', '', '', '', '', '', -d.boq.worksSubtotal]);
+  rows.push(['Materials & vendor supply', '', '', '', '', '', d.boq.supplySubtotal]);
+  (d.boq.priceBasis || []).filter((x) => x.id !== 'supply').forEach((x) => rows.push([x.label, '', '', '', '', '', x.amount]));
+  rows.push(['Direct cost', '', '', '', '', '', d.boq.direct]);
   rows.push(['Engineering', '', '', '', '', '', d.boq.engineering]);
   rows.push(['Mobilisation', '', '', '', '', '', d.boq.mobilisation]);
   rows.push(['Contingency', '', '', '', '', '', d.boq.contingency]);
@@ -599,19 +754,376 @@ function boqCSV(d) {
   }).join(',')).join('\r\n');
 }
 
+/* ------------------------------------------------------------ accounts UI */
+const MERGED_KEY = 'tankforge.merged.v1';
+
+function syncText(s) {
+  const user = store.currentUser();
+  if (!user) return s === 'offline' ? 'Offline — saved on this machine' : 'Not signed in';
+  if (s === 'saving') return 'Saving…';
+  if (s === 'saved') return 'Saved';
+  if (s === 'offline') return 'Offline — saved on this machine';
+  return `Signed in as ${user.email}`;
+}
+
+function renderSync(s) {
+  const el = document.getElementById('syncState');
+  const btn = document.getElementById('btnSignIn');
+  if (btn) btn.textContent = store.currentUser() ? 'Sign out' : 'Sign in';
+  if (!el) return;
+  el.textContent = syncText(s);
+  el.className = `sync-state${store.currentUser() ? ' on' : ''}${s === 'offline' ? ' off' : ''}`;
+}
+
+function showSignIn(open) {
+  const p = document.getElementById('signInPanel');
+  if (!p) return;
+  p.hidden = !open;
+  if (open) {
+    const user = store.currentUser();
+    const email = document.getElementById('signInEmail');
+    if (email && user) email.value = user.email;
+  }
+}
+
+function showMfa(open) {
+  const p = document.getElementById('mfaPanel');
+  if (!p) return;
+  p.hidden = !open;
+  if (open) {
+    const code = document.getElementById('mfaCode');
+    if (code) { code.value = ''; setTimeout(() => code.focus(), 40); }
+  }
+}
+
+function showAccount(open) {
+  const p = document.getElementById('accountPanel');
+  if (!p) return;
+  p.hidden = !open;
+  if (open) renderAccountPanel();
+}
+
+// Account panel: the plan in one line, then the authenticator setting.
+async function renderAccountPanel() {
+  const info = document.getElementById('accountInfo');
+  if (info) info.textContent = 'Loading…';
+  let l = store.getLicence();
+  if (!l) l = await store.loadLicence();
+  if (info) {
+    info.textContent = l && l.account
+      ? `${l.account.name} · plan ${l.account.plan} · ${String(l.account.status).replace('_', ' ')}${l.reason ? ` — ${l.reason}` : ''}`
+      : 'No account row was found for this user.';
+  }
+  state.totp = null;
+  state.totpSetup = null;
+  try {
+    const list = await store.listTotp();
+    state.totp = list[0] || null;
+  } catch (e) { state.totp = null; }
+  const off = document.getElementById('totpOff');
+  const on = document.getElementById('totpOn');
+  const setup = document.getElementById('totpSetup');
+  if (off) off.hidden = !!state.totp;
+  if (on) on.hidden = !state.totp;
+  if (setup) setup.hidden = true;
+}
+
+function showTotpSetup(started) {
+  state.totpSetup = started;
+  const setup = document.getElementById('totpSetup');
+  const qr = document.getElementById('totpQr');
+  const secret = document.getElementById('totpSecret');
+  if (secret) secret.textContent = started.secret || '';
+  if (qr) {
+    const code = String(started.qr || '');
+    if (/^data:image/i.test(code)) qr.innerHTML = `<img alt="Authenticator QR code" src="${esc(code)}">`;
+    else qr.innerHTML = code || '<span class="hint">Use the secret below.</span>';
+  }
+  if (setup) setup.hidden = false;
+  const off = document.getElementById('totpOff');
+  const on = document.getElementById('totpOn');
+  if (off) off.hidden = true;
+  if (on) on.hidden = true;
+}
+
+async function submitMfa() {
+  const el = document.getElementById('mfaCode');
+  const btn = document.getElementById('btnDoMfa');
+  if (btn) btn.disabled = true;
+  try {
+    await store.verifyMfa(el ? el.value : '');
+    showMfa(false);
+    renderSync();
+    await refreshProjects();
+    await initLicence();
+    askMerge();
+    toast('Signed in');
+  } catch (err) {
+    toast(err.message || 'That code is not right.', 'warn');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function showMerge(open) {
+  const p = document.getElementById('mergePanel');
+  if (!p) return;
+  p.hidden = !open;
+  if (!open) return;
+  const n = store.localCount();
+  const t = document.getElementById('mergeText');
+  if (t) t.textContent = `This machine has ${n} local project${n === 1 ? '' : 's'}. Keep both copies, or replace the cloud copy with this machine's version?`;
+}
+
+// Ask once per machine, and only when this machine already has local projects.
+function askMerge() {
+  if (!store.currentUser() || !store.canSync() || !store.localCount()) return;
+  let asked = false;
+  try { asked = localStorage.getItem(MERGED_KEY) === '1'; } catch (e) { /* ignore */ }
+  if (!asked) showMerge(true);
+}
+
+async function chooseMerge(mode) {
+  showMerge(false);
+  try { localStorage.setItem(MERGED_KEY, '1'); } catch (e) { /* ignore */ }
+  const n = await store.mergeLocal(mode);
+  if (!n) { toast('Could not upload the local projects — check the connection', 'warn'); return; }
+  toast(`${n} local project${n === 1 ? '' : 's'} uploaded`);
+  await refreshProjects();
+}
+
+async function signOutNow() {
+  await store.signOut();
+  state.isAdmin = false;
+  state.adminEdit = null;
+  state.totp = null;
+  state.totpSetup = null;
+  if (state.tab === 'admin') state.tab = 'farm';
+  showAccount(false);
+  showMfa(false);
+  renderSync();
+  renderAccountLine();
+  renderTabs();
+  renderMain();
+  await refreshProjects();
+  toast('Signed out — projects stay on this machine');
+}
+
+function initAccounts() {
+  renderSync();
+  store.onStatus((p) => renderSync(p.state));
+  refreshProjects();
+
+  const btn = document.getElementById('btnSignIn');
+  if (btn) btn.addEventListener('click', () => {
+    if (store.currentUser()) { signOutNow(); return; }
+    if (!store.enabled) { toast('Cloud sync is not set up — see SETUP.md', 'warn'); return; }
+    showSignIn(true);
+  });
+
+  const close = document.querySelector('[data-close="signInPanel"]');
+  if (close) close.addEventListener('click', () => showSignIn(false));
+
+  // One path for both buttons: sign in, or make the account first. Errors come
+  // back from the store in plain words, for example "Wrong email or password.".
+  async function submitAuth(mode) {
+    const email = (document.getElementById('signInEmail') || {}).value || '';
+    const password = (document.getElementById('signInPassword') || {}).value || '';
+    const signInBtn = document.getElementById('btnDoSignIn');
+    const signUpBtn = document.getElementById('btnDoSignUp');
+    if (!email.trim()) { toast('Enter your email', 'warn'); return; }
+    if (!password) { toast('Enter your password', 'warn'); return; }
+    if (signInBtn) signInBtn.disabled = true;
+    if (signUpBtn) signUpBtn.disabled = true;
+    try {
+      const user = mode === 'signup'
+        ? await store.signUp(email, password)
+        : await store.signIn(email, password);
+      const pass = document.getElementById('signInPassword');
+      if (pass) pass.value = '';
+      // A user with an authenticator app must type the code before the app is
+      // usable. The password step alone is not a session here.
+      if (user && user.mfa) {
+        showSignIn(false);
+        showMfa(true);
+        return;
+      }
+      showSignIn(false);
+      renderSync();
+      await refreshProjects();
+      await initLicence();
+      askMerge();
+      toast(mode === 'signup' ? 'Account created — signed in' : 'Signed in');
+    } catch (err) {
+      toast(err.message || 'Could not sign in. Try again.', 'warn');
+    } finally {
+      if (signInBtn) signInBtn.disabled = false;
+      if (signUpBtn) signUpBtn.disabled = false;
+    }
+  }
+
+  const signInBtn = document.getElementById('btnDoSignIn');
+  if (signInBtn) signInBtn.addEventListener('click', () => submitAuth('signin'));
+  const signUpBtn = document.getElementById('btnDoSignUp');
+  if (signUpBtn) signUpBtn.addEventListener('click', () => submitAuth('signup'));
+  const pw = document.getElementById('signInPassword');
+  if (pw) pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAuth('signin'); });
+
+  const both = document.getElementById('btnMergeBoth');
+  if (both) both.addEventListener('click', () => chooseMerge('both'));
+  const replace = document.getElementById('btnMergeReplace');
+  if (replace) replace.addEventListener('click', () => chooseMerge('replace-cloud'));
+
+  /* -------- authenticator code at sign-in -------- */
+  const mfaBtn = document.getElementById('btnDoMfa');
+  if (mfaBtn) mfaBtn.addEventListener('click', submitMfa);
+  const mfaCode = document.getElementById('mfaCode');
+  if (mfaCode) mfaCode.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitMfa(); });
+  const mfaCancel = document.getElementById('btnCancelMfa');
+  if (mfaCancel) mfaCancel.addEventListener('click', async () => {
+    showMfa(false);
+    await store.signOut();
+    renderSync();
+    toast('Sign-in cancelled');
+  });
+
+  /* -------- account panel and 2FA -------- */
+  const accountBtn = document.getElementById('btnAccount');
+  if (accountBtn) accountBtn.addEventListener('click', () => showAccount(true));
+  const accountClose = document.querySelector('[data-close="accountPanel"]');
+  if (accountClose) accountClose.addEventListener('click', () => showAccount(false));
+
+  const totpStart = document.getElementById('btnTotpStart');
+  if (totpStart) totpStart.addEventListener('click', async () => {
+    totpStart.disabled = true;
+    try {
+      const started = await store.startTotp();
+      showTotpSetup(started);
+    } catch (err) {
+      toast(err.message || 'Could not start 2FA. Try again.', 'warn');
+    } finally { totpStart.disabled = false; }
+  });
+
+  const totpConfirm = document.getElementById('btnTotpConfirm');
+  if (totpConfirm) totpConfirm.addEventListener('click', async () => {
+    if (!state.totpSetup) return;
+    const code = (document.getElementById('totpCode') || {}).value || '';
+    totpConfirm.disabled = true;
+    try {
+      await store.confirmTotp(state.totpSetup.id, code);
+      toast('2FA is on — add the same secret to a second device');
+      await renderAccountPanel();
+      renderAccountLine();
+    } catch (err) {
+      toast(err.message || 'That code is not right.', 'warn');
+    } finally { totpConfirm.disabled = false; }
+  });
+
+  const totpCancel = document.getElementById('btnTotpCancel');
+  if (totpCancel) totpCancel.addEventListener('click', () => renderAccountPanel());
+
+  const totpOff = document.getElementById('btnTotpOff');
+  if (totpOff) totpOff.addEventListener('click', async () => {
+    if (!state.totp) return;
+    if (!confirm('Turn off 2FA? The password alone will sign in again.')) return;
+    totpOff.disabled = true;
+    try {
+      await store.removeTotp(state.totp.id);
+      toast('2FA is off');
+      await renderAccountPanel();
+    } catch (err) {
+      toast(err.message || 'Could not turn off 2FA.', 'warn');
+    } finally { totpOff.disabled = false; }
+  });
+
+  /* -------- admin tab -------- */
+  document.addEventListener('click', async (e) => {
+    const t = e.target.closest('[data-adm]');
+    if (!t) return;
+    const action = t.dataset.adm;
+    if (action === 'new') {
+      state.adminEdit = { id: '', plan: 'trial', status: 'active', seats: 1 };
+      renderMain();
+      return;
+    }
+    if (action === 'cancel') { state.adminEdit = null; renderMain(); return; }
+    if (action === 'reload') { await refreshAdmin(); return; }
+    if (action === 'edit') {
+      const account = state.adminAccounts.find((x) => x.id === t.dataset.id);
+      if (account) { state.adminEdit = { ...account }; renderMain(); }
+      return;
+    }
+    if (action === 'save-account') {
+      const row = readAccountForm(document);
+      const id = t.dataset.id;
+      t.disabled = true;
+      try {
+        if (id) await store.updateAccount(id, row);
+        else await store.createAccount(row);
+        state.adminEdit = null;
+        toast('Account saved');
+        await refreshAdmin();
+        await initLicence();
+      } catch (err) {
+        toast(err.message || 'Could not save the account', 'warn');
+        t.disabled = false;
+      }
+      return;
+    }
+    if (action === 'save-member') {
+      const userId = t.dataset.user;
+      const roleEl = document.querySelector(`[data-mrole="${userId}"]`);
+      const acctEl = document.querySelector(`[data-macct="${userId}"]`);
+      t.disabled = true;
+      try {
+        await store.updateMember(userId, {
+          role: roleEl ? roleEl.value : 'client',
+          account_id: acctEl ? acctEl.value : undefined,
+        });
+        toast('Member saved');
+        await refreshAdmin();
+      } catch (err) {
+        toast(err.message || 'Could not save the member', 'warn');
+        t.disabled = false;
+      }
+    }
+  });
+}
+
 function init() {
-  const farm = loadFarm(localStorage);
+  // Start from the main save, or from the backup when the main save is missing
+  // or unreadable.
+  const { farm, restored } = store.loadWorking();
   state.tanks = farm.tanks;
   state.activeId = farm.activeId;
   state.input = activeTank().input;
   state.tab = 'farm';
+  state.farmOpen = new Set([state.activeId]);
   recompute();
+  if (restored) toast('Farm restored from its backup copy');
 
   document.getElementById('tabs').addEventListener('click', (e) => {
+    // A category button opens the first page of that category.
+    const g = e.target.closest('[data-group]');
+    if (g) {
+      const group = TAB_GROUPS.find((x) => x.id === g.dataset.group);
+      const first = group && group.tabs[0];
+      if (first) {
+        state.tab = first;
+        renderTabs();
+        renderMain();
+      }
+      return;
+    }
     const b = e.target.closest('[data-tab]');
     if (!b) return;
     state.tab = b.dataset.tab;
     renderTabs();
+    if (state.tab === 'admin') {
+      renderMain();
+      refreshAdmin();
+      return;
+    }
     renderMain();
   });
 
@@ -674,6 +1186,22 @@ function init() {
       state.input.clientScope = { ...(state.input.clientScope || {}), [id]: t.checked };
       recompute();
       toast(t.checked ? 'Service moved to client scope' : 'Service back in the package');
+      return;
+    }
+    // A resource cell: store the typed value with the tank and rebuild the
+    // totals. The rate is kept in the rate-library currency, like the BOQ.
+    if (t.dataset && t.dataset.res) {
+      const [id, key] = String(t.dataset.res).split(':');
+      let v = Number(t.value);
+      if (!Number.isFinite(v) || v < 0) v = 0;
+      if (key === 'rate') v = v / (state.design.boq.fx || 1);
+      const ovr = { ...(state.input.resOvr || {}) };
+      ovr[id] = { ...(ovr[id] || {}), [key]: v };
+      state.input.resOvr = ovr;
+      const box = document.querySelector('.content');
+      const keep = box ? box.scrollTop : 0;
+      recompute();
+      if (box) box.scrollTop = keep;
       return;
     }
     if (t.dataset && t.dataset.field) {
@@ -765,6 +1293,23 @@ function init() {
         state.input.sealSecondary = 'auto';
         recompute();
         toast('Recommended rim seals applied');
+      } else if (a === 'toggle-card') {
+        const id = t.dataset.tank;
+        if (state.farmOpen.has(id)) state.farmOpen.delete(id);
+        else state.farmOpen.add(id);
+        renderMain();
+      } else if (a === 'clear-res') {
+        state.input.resOvr = {};
+        recompute();
+        toast('Resource overrides cleared');
+      } else if (a === 'csv-temp') {
+        const rows = [['Code', 'Discipline', 'Item', 'Unit', 'Qty', 'Rate', 'Amount']];
+        for (const x of state.design.resources.temporary) rows.push([x.id, x.discipline, x.desc, x.unit, x.qty, x.rate, x.amount]);
+        download(`${state.design.inp.docNo}-temporary-materials.csv`, rows.map((row) => row.map((c) => {
+          const s = String(c == null ? '' : c);
+          return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        }).join(',')).join('\r\n'), 'text/csv');
+        toast('Temporary materials CSV downloaded');
       } else if (a === 'add-tank') {
         addTank();
       } else if (a === 'dup-tank') {
@@ -797,6 +1342,8 @@ function init() {
         toast(state.design.bottom.annular ? 'Annular ring applied' : 'Sketch plates applied — no annular ring');
       } else if (a === 'print') {
         openPrint(reportHTML(state.design));
+      } else if (a === 'print-hydrotest') {
+        openPrint(hydrotestHTML(state.design));
       } else if (a === 'print-drawings') {
         openPrint(drawingsHTML(state.design));
       } else if (a === 'print-boq') {
@@ -824,71 +1371,88 @@ function init() {
     }
   });
 
-  document.getElementById('btnSave').addEventListener('click', () => {
-    const inp = serializeInput(state.input);
-    const list = loadProjects();
-    const id = `${(inp.projectName || 'tank').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-farm`;
-    const rec = {
-      id, name: inp.projectName || 'Untitled', savedAt: new Date().toISOString(),
-      tanks: state.tanks.map((t) => ({ id: t.id, input: serializeInput(t.input) })),
-      activeId: state.activeId,
-    };
-    const idx = list.findIndex((p) => p.id === id);
-    if (idx >= 0) list[idx] = rec; else list.push(rec);
-    saveProjects(list);
-    renderProjectSelect();
+  document.getElementById('btnSave').addEventListener('click', async () => {
+    const name = state.input.projectName || 'Untitled';
+    try {
+      await store.save({ id: store.currentProjectId(), name, doc: farmFile(state.tanks, state.activeId) });
+    } catch (err) {
+      toast(err.message || 'Could not save the project', 'warn');
+      return;
+    }
+    await refreshProjects();
+    if (store.currentUser() && !store.canSync()) {
+      toast(`Saved on this machine only. ${licenceText()}`, 'warn');
+      return;
+    }
     toast(`Project saved (${state.tanks.length} tank${state.tanks.length === 1 ? '' : 's'})`);
   });
 
   document.getElementById('btnNew').addEventListener('click', () => {
     if (!confirm('Start a new tank farm? All tanks in this workspace are replaced.')) return;
+    store.backupWorking(state.tanks, state.activeId);
     const t = createTank({ ...defaultInput(), tankTag: 'TK-001', docNo: 'TF-DES-001' });
     state.tanks = [t];
     state.activeId = t.id;
     state.input = t.input;
     state.tab = 'farm';
+    store.setCurrentProjectId(null);
     recompute();
     toast('New tank farm started');
   });
 
+  // One file holds the whole farm. Import reads the same file, so Export is
+  // also the backup that survives a cleared browser or moves the farm to
+  // another machine.
   document.getElementById('btnExport').addEventListener('click', () => {
-    const summary = state.tanks.map((t) => {
-      const d = state.designs.get(t.id);
-      return d ? {
-        tankTag: d.inp.tankTag, tankType: d.tt.id, fluid: d.fluid.id,
-        D: d.geo.D, H: d.geo.H, gross: d.geo.capacity, working: d.geo.working,
-        steelT: d.quantities.totalSteel, totalCost: d.boq.total, currency: d.boq.currency,
-      } : { tankTag: t.input.tankTag };
-    });
-    const payload = {
-      app: 'TankForge',
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      activeId: state.activeId,
-      tanks: state.tanks.map((t) => ({ id: t.id, input: serializeInput(t.input) })),
-      summary,
-      farm: {
-        tanks: state.tanks.length,
-        totalCost: summary.reduce((a, s) => a + (s.totalCost || 0), 0),
-        currency: state.design.boq.currency,
-      },
-    };
-    download(`${state.design.inp.docNo}-tank-farm.json`, JSON.stringify(payload, null, 2));
+    download(`${state.design.inp.docNo}-tank-farm.json`, JSON.stringify(farmFile(state.tanks, state.activeId), null, 2));
     toast('Tank farm JSON exported');
   });
 
-  document.getElementById('btnPrint').addEventListener('click', () => openPrint(reportHTML(state.design)));
+  document.getElementById('btnImport').addEventListener('click', () => {
+    const input = document.getElementById('fileImport');
+    if (input) input.click();
+  });
 
-  document.getElementById('projectSelect').addEventListener('change', (e) => {
+  document.getElementById('fileImport').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    let text = '';
+    try { text = await file.text(); }
+    catch (err) { toast('Could not read the file', 'warn'); return; }
+    let farm;
+    try { farm = parseFarmFile(text); }
+    catch (err) { toast(err.message || 'This file is not a tank farm', 'warn'); return; }
+    if (!confirm(`Import ${farm.tanks.length} tank${farm.tanks.length === 1 ? '' : 's'}? This replaces the tanks in this workspace.`)) return;
+    store.backupWorking(state.tanks, state.activeId);
+    state.tanks = farm.tanks;
+    state.activeId = farm.activeId;
+    state.input = activeTank().input;
+    state.tab = 'farm';
+    store.setCurrentProjectId(null);
+    recompute();
+    // The imported farm becomes a saved project, so it appears in the list and
+    // reaches the cloud when signed in.
+    try {
+      await store.save({ id: null, name: state.input.projectName || 'Imported farm', doc: farmFile(state.tanks, state.activeId) });
+      await refreshProjects();
+    } catch (err) { /* the working copy is already saved */ }
+    toast(`Imported ${farm.tanks.length} tank${farm.tanks.length === 1 ? '' : 's'}`);
+  });
+
+  document.getElementById('btnPrint').addEventListener('click', () => openPrint(reportHTML(state.design)));
+  document.getElementById('btnHydro').addEventListener('click', () => openPrint(hydrotestHTML(state.design)));
+
+  document.getElementById('projectSelect').addEventListener('change', async (e) => {
     const id = e.target.value;
     if (!id) return;
-    const p = loadProjects().find((x) => x.id === id);
-    if (!p) return;
-    const saved = Array.isArray(p.tanks) && p.tanks.length ? p.tanks : (p.input ? [{ id: newTankId(), input: p.input }] : []);
-    const tanks = saved.map((t) => ({ id: t.id || newTankId(), input: serializeInput(normalizeInput(t.input)) }));
+    const p = await store.load(id);
+    if (!p || !p.doc) { toast('This project could not be opened', 'warn'); return; }
+    const tanks = p.doc.tanks.map((t) => ({ id: t.id || newTankId(), input: serializeInput(normalizeInput(t.input)) }));
     if (!tanks.length) return;
+    store.backupWorking(state.tanks, state.activeId);
     state.tanks = tanks;
-    state.activeId = tanks.some((t) => t.id === p.activeId) ? p.activeId : tanks[0].id;
+    state.activeId = tanks.some((t) => t.id === p.doc.activeId) ? p.doc.activeId : tanks[0].id;
     state.input = activeTank().input;
     state.tab = 'farm';
     recompute();
@@ -910,7 +1474,10 @@ function init() {
     document.body.classList.toggle('side-hidden');
   });
 
+  initAccounts();
   initDownload();
+  // Plan, status and the admin tab appear after the first licence read.
+  initLicence();
 }
 
 document.addEventListener('DOMContentLoaded', init);

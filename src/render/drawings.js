@@ -32,6 +32,9 @@ function titleBlock(d, title, sub, h) {
     <text x="830" y="${y2 + 44}" class="tbsmall">Dwg: ${esc(inp.docNo || '')}  Rev ${esc(inp.rev || '0')}</text>
     <text x="1060" y="${y2 + 20}" class="tbsmall">Date: ${fmtDate(inp.startDate)}</text>
     <text x="1060" y="${y2 + 44}" class="tbsmall">NTS | mm</text>
+    ${d.shell && d.shell.release && d.shell.release.held
+      ? `<text x="1180" y="${y1 + 20}" text-anchor="end" font-size="12" font-weight="700" fill="#b91c1c">NOT FOR CONSTRUCTION</text>`
+      : ''}
   </g>`;
 }
 
@@ -130,7 +133,18 @@ export function elevationSVG(d) {
     }
     if (roof.type === 'external-floating') {
       deck += `<line x1="${cx - halfW}" y1="${topY}" x2="${cx + halfW}" y2="${topY}" class="ln" stroke-dasharray="6 4"/>
-        <text x="${cx}" y="${topY - 8}" class="note" text-anchor="middle">Open top - rim + wind girder</text>`;
+        <text x="${cx}" y="${topY - 8}" class="note" text-anchor="middle">Open top - rim + top wind girder</text>`;
+    }
+  }
+
+  // Intermediate wind girders, at their real elevations on the shell.
+  let girderMarks = '';
+  const gd = d.girder;
+  if (gd && gd.openTop && gd.intermediate && gd.intermediate.n) {
+    for (const r of gd.intermediate.rings) {
+      const gy = yb - r.elevation * k;
+      girderMarks += `<line x1="${cx - halfW - 6}" y1="${gy}" x2="${cx + halfW + 6}" y2="${gy}" stroke="#b45309" stroke-width="3"/>`
+        + `<text x="${cx + halfW + 10}" y="${gy + 4}" class="note">WG${r.no} EL +${f2(r.elevation)} (${esc(r.section.name)})</text>`;
     }
   }
 
@@ -248,6 +262,7 @@ export function elevationSVG(d) {
   ${courseLines}
   ${roofPath}
   ${deck}
+  ${girderMarks}
   ${noz}
   ${roofAtt}
   ${pipeSvg}
@@ -386,7 +401,10 @@ export function planSVG(d) {
     `Roof: ${roof.shape}`, `Roof plates: ${f0(roof.plateArea)} m2`, `Deck t: ${roof.deckT} mm`,
     `Nozzle count: ${nozList.reduce((x, a) => x + a.qty, 0)}`])}
   ${tag(880, 340, ['ORIENTATION', '0 deg = north / stair side', 'Nozzle angles from GA drawing',
-    'Minimum spacing between nozzles: 3 x shell t', 'Check nozzle reinforcement per API 650 5.7'])}
+    'Minimum spacing between nozzles: 3 x shell t',
+    d.openings && d.openings.rows.length
+      ? `Reinforcement: API 650 5.7.2 area check, ${d.openings.checked} openings, ${d.openings.pads} pad(s); see nozzle schedule`
+      : 'Reinforcement not calculated in this issue'])}
   <text x="40" y="700" class="note">Plan view. Nozzle orientations are indicative; confirm against piping and instrumentation drawings before fabrication.</text>`;
 
   return sheet(d, 'PLAN - TANK & ROOF', `${roof.shape}`, body);

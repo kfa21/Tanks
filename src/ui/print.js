@@ -1,22 +1,29 @@
 // Print-ready report and drawing set generator (opens the browser print dialog).
 import * as DW from '../render/drawings.js';
 import { fmtMoney } from './views.js';
+import { findCodeEdition } from '../data/standards.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const n0 = (v) => Math.round(Number(v) || 0).toLocaleString('en-IN');
 const n1 = (v) => (Number(v) || 0).toFixed(1);
 const n2 = (v) => (Number(v) || 0).toFixed(2);
+const n3 = (v) => (Number(v) || 0).toFixed(3);
+const n4 = (v) => (Number(v) || 0).toFixed(4);
 
 const CSS = `
-@page { size: A4; margin: 14mm 12mm; }
+@page { size: A4; margin: 20mm 12mm 22mm; }
 @media screen { body { padding: 22px 26px; max-width: 940px; margin: 0 auto; } }
-@page land { size: A4 landscape; margin: 9mm; }
-@page land3 { size: A3 landscape; margin: 9mm; }
+@page land { size: A4 landscape; margin: 16mm 9mm 16mm; }
+@page land3 { size: A3 landscape; margin: 16mm 9mm 16mm; }
 .land { page: land; }
 .land3 { page: land3; }
 @media print {
-  .land .draw svg { max-height: 160mm; }
-  .land3 .draw svg { max-height: 255mm; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; }
+  h2, h3 { page-break-after: avoid; }
+  .cover { page-break-inside: avoid; }
+  .land .draw svg { max-height: 150mm; }
+  .land3 .draw svg { max-height: 245mm; }
 }
 * { box-sizing: border-box; }
 body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10px; color: #111827; line-height: 1.45; margin: 0; }
@@ -45,6 +52,34 @@ td.num, td.n { text-align: right; }
 .sign { display: flex; gap: 30px; margin-top: 40px; }
 .sign div { flex: 1; border-top: 0.8px solid #0f172a; padding-top: 4px; font-size: 9px; }
 `;
+
+const DISCLAIMER = 'This is an estimating and proposal tool, not a design of record. All values must be checked by a qualified engineer against the API 650 edition in force.';
+
+const cssText = (s) => String(s).replace(/"/g, '\\"').replace(/\n/g, ' ');
+
+// A held shell must be visible on every printed and exported output.
+function holdBox(d) {
+  const r = d.shell && d.shell.release;
+  if (!r || !r.held) return '';
+  return `<div style="border:2px solid #b91c1c;background:#fef2f2;color:#7f1d1d;padding:8px 10px;margin:10px 0;page-break-inside:avoid">
+    <b>${esc(r.title)}</b><br>${r.reasons.map(esc).join('<br>')}<br>
+    <span style="font-size:8px">The package is shown for study only. Correct the shell schedule, or approve a plate above the ${r.cap} mm stock cap, before any output is used for fabrication.</span></div>`;
+}
+
+// The code basis, the disclaimer and the check line sit in the page margins,
+// so they repeat on every printed page of every document. The basis is read
+// from the project, so an old file shows the edition and rates it was made on.
+function printBasisCSS(d) {
+  const head = cssText(`TankForge · ${d.inp.codeEdition || 'API 650'} · Rates set ${d.inp.rateDate || '—'}`);
+  const foot = cssText(`${DISCLAIMER}\\A Checked by: ______, qualified engineer, date ______.`);
+  const margins = `
+  @top-left { content: "${head}"; font-size: 7.2pt; color: #475569; }
+  @bottom-left { content: "${foot}"; font-size: 6.8pt; line-height: 1.35; color: #475569; white-space: pre; }`;
+  return `
+@page {${margins} }
+@page land {${margins} }
+@page land3 {${margins} }`;
+}
 
 // Rim seals, written once for the report and the proposal. The seal names,
 // materials, lengths and tolerances come from the seal object that the Roof tab
@@ -93,6 +128,7 @@ export function reportHTML(d) {
       <div class="kpi">Mechanical / tonne<b>${fmtMoney(boq.rates.mechanical, boq)}</b></div>
       <div class="kpi">Programme<b>${schedule.projectDur} days</b></div>
     </div>
+    ${holdBox(d)}
   </div>`;
 
   const designBasis = d.docs.basis.map((s) => `
@@ -104,10 +140,115 @@ export function reportHTML(d) {
   const checks = `<h2>Compliance & screening checks</h2>${ptbl(['Check', 'Required', 'Provided', 'Status', 'Note'],
     d.checks.map((c) => [esc(c.item), esc(c.required), esc(c.provided), c.ok ? 'PASS' : 'CHECK', `<span class="note">${esc(c.note)}</span>`]))}`;
 
-  const shellTable = `<h2>Shell course schedule</h2>${ptbl(
-    ['Course', 'Elev.', 'Height', 'H', 't design', 't test', 't req.', 't min', 't provided', 'Governed by', 'Plates', 'Weight kg'],
-    shell.courses.map((c) => [c.no, n2(c.elevBottom), n2(c.height), n2(c.Hx), n2(c.tDesign), n2(c.tTest), n2(c.tReq), n2(c.tMin), `<b>${c.t}</b>`, esc(c.governedBy), c.nPlates, n0(c.weight)]),
-  )}<p class="note">API 650 §5.6.3.2 one-foot method. D and H in metres, stress in MPa, thickness in mm, corrosion allowance added.</p>`;
+  const shellEd = findCodeEdition(d.inp.codeEdition);
+  const shellTable = `<h2>Shell course schedule</h2>
+  <p><b>Method in use:</b> ${esc(shell.methodLabel)} method, API 650 §${shell.method === 'vdp' ? esc(shellEd.vdp) : esc(shellEd.ed)}. Both methods are shown for comparison. D and H in metres, stress in MPa, thickness in mm, corrosion allowance added.</p>
+  ${ptbl(
+    ['Course', 'Elev.', 'Design point', 'Height', 'H', 't design', 't test', 't design + CA', 'Table 5.6a min + CA', 't provided', 'Governed by', 'Plates', 'Weight kg'],
+    shell.courses.map((c) => [c.no, n2(c.elevBottom), n2(c.designPoint), n2(c.height), n2(c.Hx), n2(c.tDesign), n2(c.tTest), n2(c.tReq), n2(c.tMin), `<b>${c.t}</b>`, esc(c.governedBy), c.nPlates, n0(c.weight)]),
+  )}
+  <h3>Both shell methods</h3>${ptbl(['Course', 't one-foot (mm)', 't variable point (mm)', 'Governing method', 'Weight one-foot (kg)', 'Weight variable (kg)'],
+    shell.courses.map((c) => [c.no, c.tOneFoot, c.tVdp, esc(c.governs), n0(c.weightOneFoot), n0(c.weightVdp)]))}
+  <h3>Variable design point iteration (5.6.4)</h3>${ptbl(['Course', 'Clause', 'x (mm)', 'Iterations', 't one-foot (mm)', 't variable (mm)', 'Detail'],
+    shell.courses.map((c) => [c.no, c.vdp ? c.vdp.clause : '-', c.vdp ? n1(c.vdp.x) : '-', c.vdp ? c.vdp.iterations : '-', c.tOneFoot, c.tVdp,
+      `<span class="note">${esc(c.vdp && c.vdp.note ? c.vdp.note : 'x iterated per 5.6.4.6 to 5.6.4.8')}</span>`]))}
+  <p class="note">Shell steel: ${n0(shell.oneFoot.shellWeight)} kg by the one-foot method, ${n0(shell.vdp.shellWeight)} kg by the variable design point method (${n0(shell.savingKg)} kg difference). The variable method is the full 5.6.4 procedure iterated to convergence: 5.6.4.4 bottom course capped at the one-foot value, 5.6.4.5 second course ratio, 5.6.4.6 to 5.6.4.8 upper courses (K = tL/tu, C = K^0.5 (K-1)/(1+K^1.5), x = min(0.61 sqrt(r tu) + 320 C H, 1000 C H, 1.22 sqrt(r tu))). Applicability 5.6.4.1: L = sqrt(500 D t) = ${n0(shell.vdp.info.L)} mm, L/H = ${n1(shell.vdp.info.LH)} against the limit ${n1(shell.vdp.info.limit)} - ${shell.vdp.info.applies51 ? 'permitted' : 'not permitted'}.</p>`;
+
+  const G = d.girder;
+  const girderTxt = G && G.openTop ? `<h2>Wind girders</h2>
+  <p>API 650 §${esc(shellEd.topGirder)} (top ring) and §${esc(shellEd.intGirder)} (intermediate rings). Design wind speed ${G.V} km/h (3-second gust, §${esc(shellEd.windPressure)}).</p>
+  ${ptbl(['Item', 'Value'], [
+    ['Pwv', `${n2(G.Pwv)} kPa = 1.48 x (${G.V}/190)^2`],
+    ['Pwd', `${n2(G.Pwd)} kPa = Pwv + 0.24 kPa inward drag`],
+    ['Fy', `${G.Fy} MPa = lesser of the material yield and 210 MPa`],
+    ['Z required', `6 H D^2 / (0.5 Fy) x (Pwd / 1.72) cm3, D capped at 61 m for the top ring`],
+    ['Maximum unstiffened height H1', `${n2(G.spacing.H1)} m = 9.47 t (t/D)^1.5 (1.72/Pwd), t = ${n2(G.spacing.tThin)} mm (nominal less CA, 5.9.6.1 Note 1)`],
+    ['Transformed shell height', `${n2(G.spacing.Htr)} m, each course x (t uniform / t actual)^2.5`],
+  ])}
+  ${ptbl(['Ring', 'HL (m)', 'Z required (cm3)', 'Section', 'Band (mm)', 'Z provided (cm3)', 'Joint clear (mm)', 'Check', 'Weight (kg)'], [
+    ['Top', n2(G.top.cover), n1(G.top.required), G.top.section.name, `${G.top.band} (${G.top.bandBasis})`, n1(G.top.provided), 'n/a', G.top.pass ? 'pass' : 'FAIL', n0(G.top.weight)],
+    ...G.intermediate.rings.map((r) => [`Intermediate ${r.no}, EL +${n2(r.elevation)} m${r.jointMoved ? ' (moved below joint)' : ''}`, n2(r.h1), n1(r.required), r.section.name, `${r.band} (${r.bandBasis})`, n1(r.provided), `${n0(r.jointGap)} of 150`, r.pass && r.jointOK ? 'pass' : 'FAIL', n0(r.weight)]),
+  ])}
+  <p class="note">Z is the composite of the ring and the shell band that acts with it: the larger of 16t and 13.4 sqrt(D t) each side for an intermediate ring (5.9.6.6.2), on the lower side only at the top edge (5.9.5.5), about the combined centroid. H1 uses the nominal thickness less the corrosion allowance, the conservative corroded condition of 5.9.6.1 Note 1. Largest transformed gap ${n2(G.spacing.maxGap)} m of H1 ${n2(G.spacing.H1)} m.${G.intermediate.added > 0 ? ` ${G.intermediate.added} ring(s) were added because the 5.9.6.5 joint clearance would otherwise break H1.` : ''} ${esc(G.basis.join(' '))}</p>` : '';
+
+  // Seismic design, Annex E E.3 to E.6.2, with every intermediate value.
+  const S = d.loads.seismic;
+  const seismicTxt = `<h2 class="pb">Seismic design (API 650 Annex E, E.3 to E.6.2)</h2>
+  ${ptbl(['Step (clause)', 'Value'], [
+    ['Ss, S1; site class (E.3)', `${S.Ss}, ${S.S1}; ${esc(S.siteClass)}`],
+    ['Fa, Fv (Tables E.1, E.2)', `${n2(S.Fa)}, ${n2(S.Fv)}`],
+    ['SMS = Fa Ss; SM1 = Fv S1 (E.4.3)', `${n3(S.SMS)}; ${n3(S.SM1)}`],
+    ['SDS = 2/3 SMS; SD1 = 2/3 SM1 (E.4.4)', `${n3(S.SDS)}; ${n3(S.SD1)}`],
+    ['TL (E.4.6.1)', `${S.TL} s`],
+    ['I; SUG (Table E.5)', `${S.I}; ${esc(S.SUG)}`],
+    ['Rwi; Rwc (Table E.4, self-anchored)', `${S.Rwi}; ${S.Rwc}`],
+    ['Ai = SDS I / Rwi; minimum 0.007 (E.4.6.1-1/-2)', `${n4(S.AiRaw)} -> ${n4(S.Ai)}`],
+    ['Ks = 0.578 / sqrt(tanh(3.68 H/D)); Tc = 1.8 Ks sqrt(D) (E.4.5.2)', `${n3(S.Ks)}; ${n2(S.Tc)} s`],
+    ['K; Ac = K SD1 I / (Tc Rwc) (E.4.6.1-4)', `${S.K}; ${n4(S.Ac)}`],
+    ['Av = 0.14 Ss; Ge = G (1 - 0.4 Av)', `${n4(S.Av)}; ${n3(S.Ge)}`],
+    ['Wp = product weight', `${n0(S.Wp)} kN`],
+    ['D/H; Wi/Wp; Wc/Wp (E.24-E.26)', `${n3(S.DH)}; ${n3(S.WiRatio)}; ${n3(S.WcRatio)}`],
+    ['Wi; Wc', `${n0(S.Wi)} kN; ${n0(S.Wc)} kN`],
+    ['Xi/H; Xc/H; Xi; Xc (E.27-E.29)', `${n3(S.XiRatio)}; ${n3(S.XcRatio)}; ${n2(S.Xi)} m; ${n2(S.Xc)} m`],
+    ['Ws at Xs; Wr at Xr; Wf', `${n0(S.Ws)} kN at ${n2(S.Xs)} m; ${n0(S.Wr)} kN; ${S.Wf}`],
+    ['Vi = Ai (Ws + Wr + Wf + Wi); Vc = Ac Wc; V (E.6.1-1 to -3)', `${n0(S.Vi)} kN; ${n0(S.Vc)} kN; ${n0(S.V)} kN`],
+    ['Impulsive moment Ai (Wi Xi + Ws Xs + Wr Xr); convective Ac Wc Xc (E.6.1.5-1)', `${n0(S.momentI)} kNm; ${n0(S.momentC)} kNm`],
+    ['Mrw = sqrt(impulsive^2 + convective^2); Ms (slab depth ' + S.ds + ' m)', `${n0(S.Mrw)} kNm; ${n0(S.Ms)} kNm`],
+    ['wt = (Ws + Wr) / (pi D); ta; Fty', `${n0(S.wt)} N/m; ${n1(S.ta)} mm; ${S.Fty} MPa`],
+    ['wa = 99 ta sqrt(Fy H Ge) (cap 201.1 H D Ge); wint = 99 ta sqrt(Ge H) (E.6.2.1.1.1)', `${n0(S.waRaw)} N/m (cap ${n0(S.waCap)}) -> ${n0(S.wa)} N/m; ${n0(S.wint)} N/m`],
+    ['Denominator D^2 (wt (1 + 0.4 Av) + wa - 0.4 wint)', `${n0(S.denom)} N m`],
+    ['J = Mrw / denominator (E.50)', `${n3(S.J)} - ${esc(S.Jcrit)}`],
+    ['Annulus width provided; limit 0.035 D (E.6.2.1.1.2)', `${n2(S.annulusProvided)} m; ${n2(S.Lmax)} m`],
+    ['ts = bottom course less CA; G H D^2 / t^2', `${n2(S.ts)} mm; ${n1(S.ghd)}`],
+    ['sigma_c (E.54 or E.56); Fc (E.6.2.2.3)', `${n2(S.sigmaC)} MPa; ${n2(S.Fc)} MPa (${esc(S.FcCase)})`],
+    ['Ringwall line load at the compressed toe; Pf = sigma_c ts (E.6.2.3)', `${n1(S.ringLine)} kN/m; ${n1(S.Pf)} N/mm`],
+    ['Anchorage (E.6.2.1.1)', S.anchorRequired ? 'Mechanical anchorage required' : 'Self-anchored, no mechanical anchorage required'],
+  ])}
+  <p class="note">${esc(S.basis.join(' '))}</p>`;
+
+  const FL = d.floating;
+  const floatingTxt = FL ? `<h2>Floating roof - API 650 Annex C (C.3 to C.7)</h2>
+  ${ptbl(['Clause', 'Item', 'Required', 'Provided', 'Status', 'Note'], FL.rows.map((r) => [esc(r.clause), esc(r.item), esc(r.required), esc(r.provided), r.status === 'pass' ? 'PASS' : r.status === 'fail' ? 'FAIL' : 'CHECK-NOT-DESIGNED', `<span class="note">${esc(r.note)}</span>`]))}
+  <p class="note">${esc(FL.basis.join(' '))}</p>` : '';
+
+  // Build 3: roof and junctions (5.10), Annex F pressure (fixed roof only),
+  // materials and temperature (5.2, Annex M, Annex S), hydrostatic test (7.3).
+  const RC = d.roofChecks, PR = d.pressure, MC = d.materialChecks, HY = d.hydrotest;
+  const clauseTbl = (rows) => ptbl(['Clause', 'Item', 'Required', 'Provided', 'Status', 'Note'],
+    (rows || []).map((r) => [esc(r.clause), esc(r.item), esc(r.required), esc(r.provided),
+      r.status === 'pass' ? 'PASS' : r.status === 'fail' ? 'FAIL' : 'CHECK-NOT-DESIGNED', `<span class="note">${esc(r.note)}</span>`]));
+  const roofTxt = RC ? `<h2>Roof structure & junctions - API 650 5.10</h2>${clauseTbl(RC.rows)}
+  <p class="note">${esc(RC.basis.join(' '))}</p>` : '';
+  const pressureTxt = PR ? `<h2 class="pb">Annex F internal pressure - fixed roof (F.1 to F.7.5)</h2>
+  ${ptbl(['Item (clause)', 'Value'], [
+    ['Design pressure Pi (F.1.1)', `${PR.Pi} kPa`],
+    ['P from compression ring A (F.4.1)', `${PR.P_ring} kPa; A corroded ${PR.A_corr} mm2, required ${PR.A_req} mm2, nominal ${PR.A_nom} mm2`],
+    ['Pmax from uplift (F.4.2)', `${PR.P_uplift} kPa (Fp 0.4; DLR ${PR.DLR} N, DLS ${PR.DLS} N)`],
+    ['Pf (F.7); 0.8 Pf (F.4.3)', `${PR.Pf} kPa; ${PR.P_limit} kPa`],
+    ['Pressure force on roof; roof uplift (F.1.2)', `${PR.FpForce} kN; ${PR.roofUplift} kPa${PR.lightRoof ? ' (below roof plate weight)' : ''}`],
+    ['Shell base uplift (F.1.2 / F.1.3)', PR.selfWeighted ? 'F.1.2 met: no anchors for pressure' : `${PR.shellUplift} kN: F.1.3, F.8 anchors required`],
+    ['Effective head H_eff (F.2.1)', `${PR.H_eff} m (extra ${PR.headExtra} m)`],
+    ['Roof plate under pressure (F.6.1 / F.6.2)', `${PR.tPressReq} mm required (P = ${PR.pEff} kPa, E = ${PR.E}, Sd = ${PR.Sd} MPa)`],
+  ])}
+  ${clauseTbl(PR.rows)}
+  <p class="note">${esc(PR.basis.join(' '))}</p>` : `<h2 class="pb">Annex F internal pressure (F.1 to F.7.5)</h2>
+  <p class="note">Floating roof tank: Annex F applies to closed-top (fixed roof) tanks only. This check section is switched off for a floating roof.</p>`;
+  const materialTxt = MC ? `<h2>Material &amp; temperature rules - 5.2, Annex M, Annex S</h2>${clauseTbl(MC.rows)}
+  <p class="note">${esc(MC.basis.join(' '))}</p>` : '';
+  const hydroTxt = HY ? `<div class="pb"><h2>Hydrostatic test sheet - API 650 7.3</h2>
+  ${ptbl(['Item (clause)', 'Value'], [
+    ['Test water height (7.3.6.1)', `${n2(HY.level)} m - ${esc(HY.levelRule)}`],
+    ['Test water volume', `${n0(HY.volume)} m3`],
+    ['Test pressure at shell bottom', `${n1(HY.pBottom)} kPa = 9.81 x ${n2(HY.level)} m`],
+    ['Bottom course plate', `${HY.tLow} mm nominal`],
+    ['Hydrostatic test stress in bottom course (7.3.6, 5.6.1.1)', `${n2(HY.stress)} MPa = 4.9 x ${n2(geo.D)} x (${n2(HY.level)} - 0.3) / ${HY.tLow}, against St ${n1(HY.allow)} MPa: ${HY.stressOK ? 'PASS' : 'FAIL'}`],
+    ['Settlement points (7.3.7.5)', `${HY.points} points at <= 10 m spacing (minimum 8), six reading sets`],
+    ['Filling rate (7.3.7.5)', esc(HY.fillRates.basis)],
+    ['Roof test', HY.annexF ? `F.4.4 air test at ${n2(PR ? PR.Pi : 0)} kPa` : HY.isFixed ? '7.3.8' : '7.3.7.7 rim gap'],
+  ])}
+  <h3>Settlement and readings</h3><ul>${HY.settlement.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+  <h3>Test sequence</h3>${ptbl(['No.', 'Activity', 'Clause', 'Detail'], HY.steps.map((s) => [s.no, esc(s.act), esc(s.ref), `<span class="note">${esc(s.detail)}</span>`]))}
+  <p class="note">${esc(HY.basis.join(' '))}</p></div>` : '';
 
   const roofBottom = `<h2>Roof & bottom</h2>${ptbl(['Parameter', 'Roof', 'Bottom / annular'], [
     ['Type', esc(d.roof.shape), d.bottom.annular ? 'Flat / cone up to sump + annular ring' : 'Flat / cone up to sump, sketch plates (no annular ring)'],
@@ -147,6 +288,107 @@ export function reportHTML(d) {
     ['WPS', weld.wps.map((w) => w.no).join(', ')],
   ])}`;
 
+  // The four construction resource pages: manpower and equipment, materials and
+  // temporary works, consumables, and NDT. They print the same rows and amounts
+  // as the pages, and the price in the BOQ summary comes from them.
+  const R = d.resources || null;
+  const rm = (v) => fmtMoney(v, boq);
+  const byDisc = (rows) => {
+    const map = new Map();
+    for (const row of rows) {
+      const k = row.discipline || 'Other';
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(row);
+    }
+    return [...map.entries()];
+  };
+  const byDiscTables = (rows, head, rowOf) => byDisc(rows)
+    .map(([dsc, list]) => `<h3>${esc(dsc)}</h3>${ptbl(head, list.map(rowOf))}`).join('');
+  const scopeTbl = (rows, total) => ptbl(['Scope', 'Lines', 'Amount', 'Share'], [
+    ...rows.map((s) => [esc(s.label), s.rows, rm(s.amount), `${Math.round(s.share * 100)}%`]),
+    ['<b>Total</b>', '', `<b>${rm(total)}</b>`, '100%'],
+  ]);
+  const manpowerTxt = R ? `<h2 class="pb">Manpower &amp; equipment</h2>
+  <p>${n0(R.manhours)} man-hours and ${n0(R.plantHours)} plant hours at ${R.hoursPerDay} h per shift, at ${esc(R.city.label)} rates (index ${R.city.index.toFixed(2)}, ${esc(R.city.source)} source). A crew is the man-hours of the trade divided by its working days and shift hours.</p>
+  ${scopeTbl(R.scopes, R.total)}
+  <h3>Manpower</h3>
+  ${byDiscTables(R.manpower, ['Trade', 'Crew', 'Days', 'h / day', 'Rate / h', 'Man-hours', 'Amount'], (x) => [
+    `<b>${esc(x.trade)}</b><br><span class="note">${esc(x.note || '')}</span>`, x.qty, x.days, x.hours, rm(x.rate), n0(x.qty * x.days * x.hours), rm(x.amount)])}
+  <h3>Plant &amp; equipment</h3>
+  ${byDiscTables(R.plant, ['Item', 'Specification', 'Qty', 'Days', 'h / day', 'Rate / h', 'Amount'], (x) => [
+    `<b>${esc(x.item)}</b><br><span class="note">${esc(x.note || '')}</span>`, esc(x.spec), x.qty, x.days, x.hours, rm(x.rate), rm(x.amount)])}` : '';
+  const tempTxt = R ? `<h2 class="pb">Materials &amp; temporary works</h2>
+  ${ptbl(['Permanent material', 'Quantity', 'Basis'], [
+    ['Shell plates', `${n2(d.quantities.shellT)} t`, `${d.shell.courses.length} courses`],
+    ['Bottom plates', `${n2(d.quantities.bottomT)} t`, `${d.bottom.tBottom} mm${d.bottom.annular ? ` + ${d.bottom.tAnn} mm annular` : ', sketch plates'}`],
+    ['Roof plates & framing', `${n2(d.quantities.roofT)} t`, esc(d.roof.shape)],
+    ['Total steel', `${n1(d.quantities.totalSteel)} t`, `${n1(d.quantities.steelPerM3)} kg / m³ working`],
+    ['Internal / external surface', `${n0(d.quantities.paintIntArea)} / ${n0(d.quantities.paintExtArea)} m²`, 'blast, paint and lining areas'],
+    ['Anchor bolts & chairs', `${n0(d.anchor.weight)} kg`, d.anchor.required ? `${d.anchor.n} × ${d.anchor.dia}` : 'not required'],
+  ])}
+  <h3>Temporary materials &amp; site provision</h3>
+  ${byDiscTables(R.temporary, ['Item', 'Unit', 'Qty', 'Rate', 'Amount'], (x) => [
+    `<b>${esc(x.desc)}</b><br><span class="note">${esc(x.note || '')}</span>`, esc(x.unit), n1(x.qty), rm(x.rate), rm(x.amount)])}
+  <p class="tot">Temporary materials total <b>${rm(R.temporaryTotal)}</b> for the programme.</p>` : '';
+  const consTxt = R ? `<h2 class="pb">Consumables</h2>
+  <p>${n0(d.weld.consumablesKg)} kg of weld consumables, gases, cutting and grinding discs, blast media and site supplies. Total <b>${rm(R.consumablesTotal)}</b>.</p>
+  ${byDiscTables(R.consumables, ['Item', 'Unit', 'Qty', 'Rate', 'Amount'], (x) => [
+    `<b>${esc(x.desc)}</b><br><span class="note">${esc(x.note || '')}</span>`, esc(x.unit), n2(x.qty), rm(x.rate), rm(x.amount)])}` : '';
+  const ndtTxt = R ? `<h2 class="pb">Non-destructive testing</h2>
+  <p>Method, extent and price of every test. Total <b>${rm(R.ndtTotal)}</b>; ${n1(d.weld.rtLength)} m of radiography and ${n1(d.weld.utLength + d.weld.ptLength)} m of UT / PT / MT.</p>
+  ${ptbl(['Method', 'Unit', 'Qty', 'Rate', 'Amount'], R.ndt.map((x) => [
+    `<b>${esc(x.desc)}</b><br><span class="note">${esc(x.note || '')}</span>`, esc(x.unit), n1(x.qty), rm(x.rate), rm(x.amount)]))}
+  <h3>NDT crew &amp; plant</h3>
+  ${ptbl(['Resource', 'Crew / qty', 'Days', 'Rate / h', 'Amount'], [
+    ...R.manpower.filter((x) => x.discipline === 'NDT & QC').map((x) => [esc(x.trade), x.qty, x.days, rm(x.rate), rm(x.amount)]),
+    ...R.plant.filter((x) => x.discipline === 'NDT & QC').map((x) => [esc(x.item), x.qty, x.days, rm(x.rate), rm(x.amount)]),
+  ])}` : '';
+
+  // Painting and blasting, then the thermal insulation. Both sections read the
+  // same plan objects and the same BOQ lines as the pages.
+  const PP = d.paintPlan || null;
+  const coatTbl = (rows, area) => ptbl(['Coat', 'Product', 'DFT µm', 'Area m²', 'Paint litres'], [
+    ...rows.map((c) => [c.no, esc(c.product), c.dft, n0(c.area), n0(c.litres)]),
+    ['<b>Total</b>', '', `<b>${rows.reduce((a, c) => a + c.dft, 0)}</b>`, n0(area), `<b>${n0(rows.reduce((a, c) => a + c.litres, 0))}</b>`],
+  ]);
+  const paintingTxt = PP ? `<h2 class="pb">Painting &amp; blasting</h2>
+  <p>${esc(PP.spec.name)} — ${esc(PP.spec.reference)}.${PP.spec.verified ? '' : ' <b>Indicative:</b> the client schedule could not be verified; this plan uses ISO 12944 C5-M practice.'}</p>
+  ${ptbl(['Item', 'Detail'], [
+    ['Selected by', PP.spec.pickedBy === 'client name' ? 'Automatic, from the client name' : PP.spec.pickedBy === 'country' ? 'Automatic, from the site country' : 'Picked by the engineer'],
+    ['Blast grade', esc(PP.blast.grade)],
+    ['Anchor profile', esc(PP.blast.profile)],
+    ['Soluble salt limit', esc(PP.blast.salt)],
+    ['External system', `${esc(PP.external.system)}${PP.external.required ? ` — ${PP.external.dft} µm in ${PP.external.coats.length} coats` : ' — no paint (stainless)'}`],
+    ['Internal system', PP.internal.required ? `${esc(PP.internal.system)} — ${PP.internal.dft} µm in ${PP.internal.coats.length} coats, ${esc(PP.internal.prep.grade)}` : esc(PP.internal.system)],
+    ['Blast media', `${esc(PP.blast.media)}; ${PP.blast.consumption} kg/m² → ${n0(PP.blast.kg)} kg (${n1(PP.blast.tonnes)} t)`],
+    ['Plant', `${esc(PP.blast.compressor)}; ${PP.blast.nozzles} nozzles at ${PP.blast.production} m²/h`],
+    ['Blast hours and days', `${n0(PP.blast.hours)} h over ${PP.blast.days} days at ${d.inp.hoursPerDay} h/day`],
+    ['Painting hours and days', `${n0(PP.paint.hours)} h over ${PP.paint.days} days`],
+    ['Coating cost', `${fmtMoney(PP.cost.total, boq)} (${fmtMoney(PP.cost.perM2, boq)}/m² painted), BOQ lines I-01 / I-02`],
+  ])}
+  ${PP.external.required ? `<h3>External coats</h3>${coatTbl(PP.external.coats, PP.external.area)}` : '<p class="note">No external paint: stainless surface in mill finish.</p>'}
+  ${PP.internal.required ? `<h3>Internal lining coats</h3>${coatTbl(PP.internal.coats, PP.blast.area - PP.external.area)}` : `<p class="note">${esc(PP.internal.system)}. ${esc(PP.internal.special || '')}</p>`}
+  ${PP.warnings.length ? `<p class="note"><b>Before order:</b> ${PP.warnings.map((w) => esc(w)).join(' ')}</p>` : ''}
+  <h3>Application limits</h3>${ptbl(['Item', 'Limit'], PP.limits.map(([k, v]) => [esc(k), esc(v)]))}
+  <h3>Inspection &amp; records</h3>${ptbl(['No.', 'Check', 'Standard', 'Record'], PP.qc.map((q) => [q.no, esc(q.check), esc(q.standard), esc(q.record)]))}
+  <h3>Work sequence</h3>${ptbl(['No.', 'Step', 'Detail'], PP.sequence.map((s) => [s.no, esc(s.step), esc(s.detail)]))}` : '';
+
+  const IP = d.insulationPlan || null;
+  const insulTxt = IP ? `<h2 class="pb">Thermal insulation</h2>
+  <p>${esc(d.fluid.name)} at ${IP.temperature} °C: ${IP.required ? esc(IP.system) : 'no insulation in this package'}.</p>
+  ${ptbl(['Item', 'Detail'], [
+    ['Temperature band', esc(IP.band.label)],
+    ['Insulated area', `${n0(IP.area)} m² (shell and roof)`],
+    ['Wool', `${IP.wool.m3} m³ of ${IP.wool.density} kg/m³ mineral wool (${n0(IP.wool.kg)} kg)`],
+    ['Cladding', `${n0(IP.cladding.area)} m² of ${IP.cladding.thickness} mm aluminium with laps and closures`],
+    ['Fasteners', `${n0(IP.fasteners)} screws and stainless bands`],
+    ['Work hours and days', `${n0(IP.hours.total)} h over ${IP.hours.days} days at ${d.inp.hoursPerDay} h/day`],
+    ['Cost', IP.required ? `${fmtMoney(IP.cost.amount, boq)} (${fmtMoney(IP.cost.perM2, boq)}/m²), BOQ line I-03` : '—'],
+  ])}
+  <h3>Layers and sequence</h3>${ptbl(['No.', 'Layer', 'Specification'], IP.layers.map((l) => [l.no, esc(l.layer), esc(l.spec)]))}
+  <h3>Inspection &amp; records</h3>${ptbl(['No.', 'Check', 'Standard', 'Record'], IP.checks.map((q) => [q.no, esc(q.check), esc(q.standard), esc(q.record)]))}
+  ${IP.warnings.length ? `<p class="note"><b>Before order:</b> ${IP.warnings.map((w) => esc(w)).join(' ')}</p>` : ''}` : '';
+
   const boqRows = boq.items.map((i) => [esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty), fmtMoney(i.rate, boq), fmtMoney(i.amount, boq)]);
   const clientRows = boq.clientScope || [];
   const clientTxt = clientRows.length
@@ -155,8 +397,12 @@ export function reportHTML(d) {
     : '';
   const boqTxt = `<h2 class="pb">Bill of Quantities</h2>${ptbl(['Code', 'Description', 'Unit', 'Qty', 'Rate', 'Amount'], boqRows)}
   ${clientTxt}
-  ${ptbl(['Summary', 'Amount'], [
-    ['Subtotal', fmtMoney(boq.subtotal, boq)],
+  <div class="avoid">${ptbl(['Price basis', 'Amount'], [
+    ['BOQ lines at all-in rates (reference)', fmtMoney(boq.subtotal, boq)],
+    ['Less labour, plant, consumables & NDT removed from those rates', `− ${fmtMoney(boq.worksSubtotal || 0, boq)}`],
+    ['<b>Materials & vendor supply</b>', `<b>${fmtMoney(boq.supplySubtotal, boq)}</b>`],
+    ...(boq.priceBasis || []).filter((x) => x.id !== 'supply').map((x) => [esc(x.label), fmtMoney(x.amount, boq)]),
+    ['<b>Direct cost</b>', `<b>${fmtMoney(boq.direct, boq)}</b>`],
     ['Engineering & documentation', fmtMoney(boq.engineering, boq)],
     ['Mobilisation', fmtMoney(boq.mobilisation, boq)],
     ['Contingency 5%', fmtMoney(boq.contingency, boq)],
@@ -164,7 +410,8 @@ export function reportHTML(d) {
     ['Overall rate per tonne (all-in)', fmtMoney(boq.rates.overall, boq)],
     ['Mechanical rate per tonne (excl. civil, electrical, instruments)', fmtMoney(boq.rates.mechanical, boq)],
     ['<b>Total</b>', `<b>${fmtMoney(boq.total, boq)}</b>`],
-  ])}`;
+  ])}
+  <p class="note">The package price is the material and vendor supply from each BOQ line plus the labour, plant, consumables, temporary materials and NDT from the four resource sections above. No rate carries labour twice.</p></div>`;
 
   // The inspection scope is the same list that the ITP tab and the BOQ show,
   // with the priced amounts taken from the BOQ lines for the same codes.
@@ -206,8 +453,35 @@ export function reportHTML(d) {
   <h2>Sign-off</h2><div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
   <p class="note">Generated by TankForge. Parametric design for tender / preliminary engineering. Verify against the governing code edition, project specification and geotechnical report before construction.</p>`;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(d.inp.docNo)} - ${esc(d.inp.tankTag)} - Design Report</title><style>${CSS}</style></head><body>
-  ${cover}${designBasis}${checks}${shellTable}${roofBottom}${civilTxt}${systemsTxt}${weldTxt}${boqTxt}${itpTxt}${methodTxt}${schedTxt}${drawings}${deliverables}
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(d.inp.docNo)} - ${esc(d.inp.tankTag)} - Design Report</title><style>${CSS}${printBasisCSS(d)}</style></head><body>
+  ${cover}${designBasis}${checks}${shellTable}${girderTxt}${seismicTxt}${floatingTxt}${roofTxt}${pressureTxt}${materialTxt}${roofBottom}${civilTxt}${systemsTxt}${weldTxt}${manpowerTxt}${tempTxt}${consTxt}${ndtTxt}${paintingTxt}${insulTxt}${boqTxt}${itpTxt}${methodTxt}${schedTxt}${drawings}${deliverables}${hydroTxt}
+  </body></html>`;
+}
+
+// Standalone printable hydrostatic test sheet (API 650 7.3 and F.4.4).
+export function hydrotestHTML(d) {
+  const HY = d.hydrotest;
+  const PR = d.pressure;
+  if (!HY) return reportHTML(d);
+  const rows = [
+    ['Test water height (7.3.6.1)', `${n2(HY.level)} m - ${HY.levelRule}`],
+    ['Test water volume', `${n0(HY.volume)} m3`],
+    ['Test pressure at shell bottom', `${n1(HY.pBottom)} kPa = 9.81 x ${n2(HY.level)} m`],
+    ['Bottom course plate', `${HY.tLow} mm nominal`],
+    ['Test stress in bottom course (7.3.6, 5.6.1.1)', `${n2(HY.stress)} MPa against allowable St ${n1(HY.allow)} MPa - ${HY.stressOK ? 'PASS' : 'FAIL'}`],
+    ['Settlement points (7.3.7.5)', `${HY.points} points at <= 10 m spacing, six reading sets`],
+    ['Filling rate (7.3.7.5)', HY.fillRates.basis],
+    ['Roof test', HY.annexF ? `F.4.4 air test at ${n2(PR ? PR.Pi : 0)} kPa for 15 min, then half pressure leak check` : HY.isFixed ? '7.3.8 roof gas-tightness test' : '7.3.7.7 rim gap readings'],
+  ];
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(d.inp.docNo)} - ${esc(d.inp.tankTag)} - Hydrostatic Test Sheet</title><style>${CSS}</style></head><body>
+  <h1>Hydrostatic test sheet</h1>
+  <p class="note">${esc(d.tt.name)} - ${n2(d.geo.D)} m dia x ${n2(d.geo.H)} m high - ${esc(d.fluid.name)} - ${esc(d.inp.tankTag)} - Doc ${esc(d.inp.docNo)} Rev ${esc(d.inp.rev)} - ${esc(d.inp.startDate)}</p>
+  <h2>Test data (API 650 7.3, metric)</h2>
+  ${ptbl(['Item (clause)', 'Value'], rows.map((r) => [esc(r[0]), esc(r[1])]))}
+  <h3>Settlement and readings</h3><ul>${HY.settlement.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+  <h3>Test sequence</h3>${ptbl(['No.', 'Activity', 'Clause', 'Detail'], HY.steps.map((s) => [s.no, esc(s.act), esc(s.ref), `<span class="note">${esc(s.detail)}</span>`]))}
+  <p class="note">${esc(HY.basis.join(' '))}</p>
+  <div class="sign"><div>Test witnessed by</div><div>Contractor</div><div>Client / TPI</div><div>Date</div></div>
   </body></html>`;
 }
 
@@ -239,6 +513,7 @@ export function proposalHTML(d) {
       <div class="kpi">Mechanical / tonne<b>${M(p.rates.mechanical)}</b></div>
       <div class="kpi">Programme<b>${d.schedule.projectWeeks} weeks</b></div>
     </div>
+    ${holdBox(d)}
   </div>`;
 
   const options = `<h2>1. Commercial options</h2>${ptbl(['Option', 'Scope', 'Basis', `Price (${esc(p.currency)})`],
@@ -370,7 +645,7 @@ export function proposalHTML(d) {
     <h2>14. Sign-off</h2><div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
     <p class="note">Budgetary proposal generated from the parametric design. Firm quotation requires vendor plate prices, freight and duty confirmation, a geotechnical report and the client specification.</p>`;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(p.reference)} - Proposal</title><style>${CSS}</style></head><body>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(p.reference)} - Proposal</title><style>${CSS}${printBasisCSS(d)}</style></head><body>
   ${cover}${options}${technical}${commercial}${matrix}${inclExc}${method}${paymentSection}${sourcing}${transport}${attachments}${boi}${automation}${assumptions}
   </body></html>`;
 }
@@ -388,9 +663,9 @@ export function drawingsHTML(d) {
     ['Cathodic protection & leak detection', DW.cpSVG(d)],
     ['Weld joint map', DW.weldMapSVG(d)],
   ];
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(d.inp.docNo)} drawing set</title><style>${CSS}</style></head><body>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(d.inp.docNo)} drawing set</title><style>${CSS}${printBasisCSS(d)}</style></head><body>
   <div class="land3"><h1>${esc(d.inp.projectName || 'Tank Package')}</h1>
-  <p class="note">${esc(d.tt.name)} · ${n2(d.geo.D)} m × ${n2(d.geo.H)} m · Dwg ${esc(d.inp.docNo)} Rev ${esc(d.inp.rev)}</p></div>
+  <p class="note">${esc(d.tt.name)} · ${n2(d.geo.D)} m × ${n2(d.geo.H)} m · Dwg ${esc(d.inp.docNo)} Rev ${esc(d.inp.rev)}</p>${holdBox(d)}</div>
   ${items.map(([t, s]) => `<div class="pb land3"><h2>${esc(t)}</h2><div class="draw">${s}</div></div>`).join('')}
   </body></html>`;
 }
@@ -402,12 +677,27 @@ export function boqHTML(d) {
     ? ptbl(['Client-supplied service — excluded', 'Lines', 'Amount'], clientRows.map((s) => [esc(s.label), s.lines, fmtMoney(s.amount, boq)]))
       + `<p class="note">${fmtMoney(boq.excludedTotal, boq)} of work is supplied by the client and is not in the total. Untick a service in the app to bring it back into the price.</p>`
     : '';
-  return `<!doctype html><html><head><meta charset="utf-8"><title>BOQ ${esc(d.inp.docNo)}</title><style>${CSS}</style></head><body>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>BOQ ${esc(d.inp.docNo)}</title><style>${CSS}${printBasisCSS(d)}</style></head><body>
   <h1>Bill of Quantities</h1>
   <p>${esc(d.inp.projectName)} · ${esc(d.tt.name)} · ${n2(d.geo.D)} × ${n2(d.geo.H)} m · ${esc(d.fluid.name)}</p>
-  ${ptbl(['Code', 'Description', 'Unit', 'Qty', 'Rate', 'Amount'], boq.items.map((i) => [esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty), fmtMoney(i.rate, boq), fmtMoney(i.amount, boq)]))}
+  ${holdBox(d)}
+  ${ptbl(['Code', 'Description', 'Unit', 'Qty', 'Rate', 'Amount'], boq.items.map((i) => [esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty), fmtMoney(i.supplyRate ?? i.rate, boq), fmtMoney(i.supplyAmount ?? i.amount, boq)]))}
   ${clientTxt}
-  ${ptbl(['Summary', 'Amount'], [['Subtotal', fmtMoney(boq.subtotal, boq)], ['Engineering', fmtMoney(boq.engineering, boq)], ['Mobilisation', fmtMoney(boq.mobilisation, boq)], ['Contingency', fmtMoney(boq.contingency, boq)], ['Tax', fmtMoney(boq.tax, boq)], ['<b>Total</b>', `<b>${fmtMoney(boq.total, boq)}</b>`], ['Overall rate per tonne', fmtMoney(boq.rates.overall, boq)], ['Mechanical rate per tonne', fmtMoney(boq.rates.mechanical, boq)]])}
+  <div class="avoid">${ptbl(['Price basis', 'Amount'], [
+    ['BOQ lines at all-in rates (reference)', fmtMoney(boq.subtotal, boq)],
+    ['Less labour, plant, consumables & NDT removed from those rates', `− ${fmtMoney(boq.worksSubtotal || 0, boq)}`],
+    ['Materials & vendor supply', fmtMoney(boq.supplySubtotal, boq)],
+    ...(boq.priceBasis || []).filter((x) => x.id !== 'supply').map((x) => [esc(x.label), fmtMoney(x.amount, boq)]),
+    ['<b>Direct cost</b>', `<b>${fmtMoney(boq.direct, boq)}</b>`],
+    ['Engineering', fmtMoney(boq.engineering, boq)],
+    ['Mobilisation', fmtMoney(boq.mobilisation, boq)],
+    ['Contingency', fmtMoney(boq.contingency, boq)],
+    ['Tax', fmtMoney(boq.tax, boq)],
+    ['<b>Total</b>', `<b>${fmtMoney(boq.total, boq)}</b>`],
+    ['Overall rate per tonne', fmtMoney(boq.rates.overall, boq)],
+    ['Mechanical rate per tonne', fmtMoney(boq.rates.mechanical, boq)],
+  ])}
+  <p class="note">The rate column is the material and vendor supply part of each all-in rate. The labour, plant, consumables, temporary materials and NDT are priced in the resource sections of the design report.</p></div>
   </body></html>`;
 }
 
@@ -474,7 +764,9 @@ export function farmHTML(designs) {
       ['Programme', `${d.schedule.projectDur} days, ${d.schedule.projectWeeks} weeks`],
     ])}
     ${ptbl(['Price build-up', 'Amount'], [
-      ['Direct cost (BOQ subtotal)', M(b.subtotal)],
+      ['Materials & vendor supply', M(b.supplySubtotal)],
+      ['Manpower, plant, consumables, temporary & NDT', M(b.resourcesTotal)],
+      ['Direct cost', M(b.direct)],
       ['Engineering & documentation', M(b.engineering)],
       ['Mobilisation', M(b.mobilisation)],
       ['Contingency', M(b.contingency)],
@@ -487,7 +779,7 @@ export function farmHTML(designs) {
   }).join('');
 
   const totals = `<h2 class="pb">3. Farm totals</h2>${ptbl(['Item', 'Amount'], [
-    ['Direct cost, all tanks', M(list.reduce((a, d) => a + d.boq.subtotal, 0))],
+    ['Direct cost, all tanks', M(list.reduce((a, d) => a + d.boq.direct, 0))],
     ['Engineering & documentation', M(list.reduce((a, d) => a + d.boq.engineering, 0))],
     ['Mobilisation', M(list.reduce((a, d) => a + d.boq.mobilisation, 0))],
     ['Contingency', M(list.reduce((a, d) => a + d.boq.contingency, 0))],
@@ -500,7 +792,7 @@ export function farmHTML(designs) {
   <div class="sign"><div>Prepared by</div><div>Checked by</div><div>Approved by</div><div>Client / TPI</div></div>
   <p class="note">Generated by TankForge. Each tank is designed on its own inputs. Verify against the governing code edition, the project specification and the geotechnical report before construction.</p>`;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Tank farm summary</title><style>${CSS}</style></head><body>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Tank farm summary</title><style>${CSS}${printBasisCSS(first)}</style></head><body>
   ${cover}${summary}<h2>2. Tank details</h2>${detail}${totals}
   </body></html>`;
 }

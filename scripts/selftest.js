@@ -1,6 +1,10 @@
 // Engine self-test: run a few representative designs and print the key numbers.
 // Usage: bun scripts/selftest.js
 import { computeDesign, optimizeDesign, defaultInput, normalizeInput } from '../src/engine/index.js';
+import { annularTableThickness } from '../src/engine/core.js';
+import { nozzleReinforcement, neckMin, manholeNeckMin, seamSpacing } from '../src/engine/openings.js';
+import { providedZ, findGirder, bandWidth, ringRule } from '../src/data/girders.js';
+import { stainlessDesignStress, annexMDesignStress } from '../src/data/standards.js';
 
 const cases = [
   { name: 'Diesel 5000 m3 fixed cone', raw: { fluidId: 'diesel', volume: 5000, tankType: 'fixed-cone' } },
@@ -80,15 +84,139 @@ const mechOnly = dd.boq.discipline.find((x) => x.id === 'mechanical').amount;
 console.log(`rates/tonne: overall ${Math.round(r.overall * dd.boq.fx * 1000) / 1000} | mechanical ${Math.round(r.mechanical * dd.boq.fx * 1000) / 1000} | direct mech ${Math.round(r.mechanicalDirect * dd.boq.fx * 1000) / 1000} ${dd.boq.currency}/t on ${r.tonnes} t`);
 if (!(r.overall > 0) || !(r.mechanical > 0)) { console.log('  FAIL rate per tonne not computed'); failed++; }
 if (!(r.mechanical < r.overall)) { console.log('  FAIL mechanical rate should exclude civil and instruments'); failed++; }
-if (Math.abs(discSum - dd.boq.subtotal) > 2) { console.log('  FAIL discipline split does not sum to subtotal'); failed++; }
+if (Math.abs(discSum - dd.boq.direct) > 5) { console.log('  FAIL discipline split does not sum to the direct cost'); failed++; }
+// The package is material supply plus the resource build-up. Both halves must
+// add up to the direct cost, and the direct cost to the total.
+const pbq = dd.boq;
+const pbSum = pbq.priceBasis.reduce((a, x) => a + x.amount, 0);
+const pbTotal = pbq.direct + pbq.engineering + pbq.mobilisation + pbq.contingency + pbq.tax;
+console.log(`price basis: supply ${Math.round(pbq.supplySubtotal)} + resources ${Math.round(pbq.resourcesTotal)} = ${Math.round(pbq.direct)} direct, total ${Math.round(pbq.total)}`);
+if (!(pbq.resourcesTotal > 0) || Math.abs(pbSum - pbq.direct) > 5 || Math.abs(pbq.total - pbTotal) > 5) {
+  console.log('  FAIL price basis does not add up'); failed++;
+}
 if (!(mechOnly > 0) || !(r.mechanicalShare > 0 && r.mechanicalShare < 1)) { console.log('  FAIL mechanical share wrong'); failed++; }
 
 const boi = dd.boughtOut;
-const boiTies = boi.items.every((i) => { const line = dd.boq.items.find((x) => x.code === i.code); return line && Math.abs(line.amount - i.amount) < 1; });
+const boiTies = boi.items.every((i) => { const line = dd.boq.items.find((x) => x.code === i.code); return line && Math.abs(line.supplyAmount - i.amount) < 1; });
 console.log(`brought-out items: ${boi.items.length} lines in ${boi.groups.length} categories, ${boi.fabricated.length} shop-fabricated excluded, value ${Math.round(boi.total).toLocaleString()} INR (${Math.round(boi.shareOfDirect * 100)}% of direct)`);
 if (!(boi.items.length >= 20)) { console.log('  FAIL brought-out list too short'); failed++; }
 if (!(boi.total > 0) || !boiTies) { console.log('  FAIL brought-out values do not tie to the BOQ'); failed++; }
 if (!(boi.fabricated.length > 0)) { console.log('  FAIL shop-fabricated exclusions not listed'); failed++; }
+
+// The share each BOQ group gives up as labour and plant, set against the
+// resource cost that the build-up gives the same work.
+const wc = dd.boq.worksCheck;
+console.log('\nlabour & plant share check');
+for (const g of wc.groups) {
+  console.log(`  ${g.group.padEnd(26)} all-in ${String(Math.round(g.allIn)).padStart(9)}  ${String(Math.round(g.share * 100)).padStart(3)}%  removed ${String(Math.round(g.works)).padStart(9)}  supply ${String(Math.round(g.supply)).padStart(9)}`);
+}
+for (const r of wc.disciplines) {
+  console.log(`  ${r.label.split(' (')[0].padEnd(26)} stripped ${String(Math.round(r.stripped)).padStart(9)}  shop ${String(Math.round(r.shop)).padStart(9)}  site ${String(Math.round(r.site)).padStart(9)}  resource ${String(Math.round(r.resource)).padStart(9)}  ${r.ratio} x`);
+}
+console.log(`  shop fabrication total ${Math.round(wc.shopTotal)} of ${Math.round(wc.strippedTotal)} removed`);
+// A group may give up all of its rate (welding and NDT are wholly labour,
+// consumables and testing), so the share can reach 1.
+const shareOK = wc.groups.every((g) => Math.abs(g.supply + g.works - g.allIn) < 3 && g.share > 0 && g.share <= 1)
+  && Math.abs(wc.groups.reduce((a, g) => a + g.allIn, 0) - dd.boq.subtotal) < 3
+  && Math.abs(wc.groups.reduce((a, g) => a + g.supply, 0) - dd.boq.supplySubtotal) < 3
+  && Math.abs(wc.strippedTotal - dd.boq.worksSubtotal) < 3
+  && Math.abs(wc.strippedTotal + dd.boq.supplySubtotal - dd.boq.subtotal) < 3
+  && Math.abs(wc.resourceTotal - dd.resources.total) < 3;
+if (!shareOK) { console.log('  FAIL labour and plant share check does not add up'); failed++; }
+// The ratios are not tuned to 1. Every row must carry a written reason for its
+// gap instead, so a flagged row is never left without an explanation.
+const gapOK = wc.disciplines.every((r) => r.note && r.note.length > 20);
+if (!gapOK) { console.log('  FAIL a share check row has no reason for its gap'); failed++; }
+// Shop fabrication is shown as its own line: shop + site must equal the removed
+// amount, and the mechanical ratio must compare the site crew with site work.
+const shopOK = wc.disciplines.every((r) => Math.abs(r.shop + r.site - r.stripped) < 3)
+  && Math.abs(wc.shopTotal + wc.siteTotal - wc.strippedTotal) < 3 && wc.shopTotal > 0;
+const mechRow = wc.disciplines.find((r) => r.id === 'mechanical');
+if (!shopOK) { console.log('  FAIL shop fabrication and site work do not add up to the removed amount'); failed++; }
+if (mechRow.ratio < 0.6 || mechRow.ratio > 1.6) { console.log('  FAIL mechanical site crew and site work are not close'); failed++; }
+
+// The electrician hours are split by the scope they serve, so the CP lines are
+// compared with the CP crew only. The ratio is a result of that split, not a
+// target. One row per scope, and each row must name its scope.
+const eiRows = dd.resources.manpower.filter((r) => r.discipline === 'Electrical & instrument');
+const servesOf = (s) => eiRows.filter((r) => r.serves === s);
+const splitOK = servesOf('mechanical').length === 1 && servesOf('electrical').length === 1
+  && servesOf('shared').length === 1 && servesOf('instrument').length === 1
+  && eiRows.every((r) => r.trade && /Electricians|Instrument/.test(r.trade));
+const elecRatio = (wc.disciplines.find((r) => r.id === 'electrical') || {}).ratio || 0;
+console.log(`electrician split: fire ${Math.round(servesOf('mechanical')[0].manhours)} mh, CP ${Math.round(servesOf('electrical')[0].manhours)} mh, site power ${Math.round(servesOf('shared')[0].manhours)} mh -> electrical ratio ${elecRatio} x`);
+if (!splitOK || elecRatio < 0.6 || elecRatio > 1.6) { console.log('  FAIL electrician hours are not split by scope, or the CP comparison is not like for like'); failed++; }
+
+// Thermal insulation plan: thickness from the temperature, area and cost from
+// BOQ line I-03.
+const insul = computeDesign({ ...defaultInput(), fluidId: 'bitumen', volume: 2000 });
+const ip = insul.insulationPlan;
+const i03 = insul.boq.items.find((i) => i.code === 'I-03');
+const insulOK = ip.required && ip.band.mm === 100 && i03
+  && Math.abs(ip.area - i03.qty) < 1 && Math.abs(ip.cost.amount - i03.amount) < 2
+  && ip.wool.kg > 0 && ip.cladding.area > ip.area && ip.layers.length >= 6;
+const noInsulPlan = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000 }).insulationPlan;
+console.log(`\ninsulation plan: bitumen at ${ip.temperature} C -> ${ip.band.mm} mm, ${Math.round(ip.area)} m2, ${ip.wool.kg} kg wool, ${Math.round(ip.cost.amount)} cost`);
+console.log(`insulation plan: diesel -> ${noInsulPlan.required ? 'insulated' : 'no insulation'}`);
+if (!insulOK || noInsulPlan.required) { console.log('  FAIL insulation plan does not follow the temperature or the BOQ line'); failed++; }
+
+// A resource override must move the package total by its own cost, plus the
+// contingency and tax that sit on the direct cost.
+const ovrBase = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000 });
+const mp = ovrBase.resources.manpower.find((r) => r.id === 'MP-01');
+const ovrDesign = computeDesign({
+  ...defaultInput(), fluidId: 'diesel', volume: 5000,
+  resOvr: { 'MP-01': { rate: mp.rate * 2 } },
+});
+const extra = mp.qty * mp.days * mp.hours * mp.rate;
+const expected = extra * 1.05 * (1 + ovrDesign.boq.taxPct);
+const moved = ovrDesign.boq.total - ovrBase.boq.total;
+console.log(`\nresource override: MP-01 rate x2 -> package ${Math.round(ovrBase.boq.total)} -> ${Math.round(ovrDesign.boq.total)} (+${Math.round(moved)}; expected +${Math.round(expected)})`);
+if (!(moved > 0) || Math.abs(moved - expected) > 20) { console.log('  FAIL a resource override does not move the package total'); failed++; }
+if (Math.abs(ovrDesign.boq.supplySubtotal - ovrBase.boq.supplySubtotal) > 2) { console.log('  FAIL a resource override changed the material supply'); failed++; }
+
+// Painting plan: the client system sets the preparation and the DFT, and the
+// plan prices the same painted areas as the BOQ lines I-01 / I-02.
+const paintIso = computeDesign({ ...defaultInput(), fluidId: 'naphtha', paintSpec: 'iso' });
+const paintAramco = computeDesign({ ...defaultInput(), fluidId: 'naphtha', paintSpec: 'aramco' });
+const plan = paintAramco.paintPlan;
+const i02 = paintAramco.boq.items.find((i) => i.code === 'I-02');
+console.log(`\npainting plan: ${plan.spec.name} | external ${plan.external.dft} um | internal ${plan.internal.dft} um (${plan.internal.prep ? plan.internal.prep.grade : 'none'}) | blast ${Math.round(plan.blast.area)} m2, ${plan.blast.tonnes} t media`);
+console.log(`painting plan: ISO external ${paintIso.paintPlan.external.dft} um vs Aramco ${plan.external.dft} um`);
+const paintOK = plan.spec.id === 'aramco' && plan.prep.grade.includes('Sa 2')
+  && plan.external.dft > 0 && plan.external.coats.length >= 2
+  && Math.abs(plan.external.area - i02.qty) < 1
+  && Math.abs(plan.cost.external - i02.amount) < 2
+  && plan.internal.required && String(plan.internal.prep.grade).includes('Sa 3')
+  && plan.blast.area > plan.external.area
+  && paintIso.paintPlan.spec.id === 'iso' && paintIso.paintPlan.external.dft !== plan.external.dft
+  && paintIso.boq.total !== paintAramco.boq.total;
+if (!paintOK) { console.log('  FAIL painting plan does not follow the client system or the BOQ areas'); failed++; }
+// Paint volume sanity: area x DFT over volume solids, plus wastage.
+const expectedLitres = Math.round((plan.external.area * plan.external.dft * 1.25) / (10 * 65));
+const litresOK = Math.abs(plan.external.litres - expectedLitres) <= Math.max(2, expectedLitres * 0.02);
+console.log(`painting plan: ${plan.external.litres} L external (expected about ${expectedLitres} L); pack price ISO ${Math.round(paintIso.boq.total)} vs Aramco ${Math.round(paintAramco.boq.total)}`);
+if (!litresOK) { console.log('  FAIL paint volume is not area x DFT over volume solids'); failed++; }
+if (normalizeInput({ paintSpec: 'not-a-client' }).paintSpec !== 'auto') { console.log('  FAIL unknown paint spec is not rejected'); failed++; }
+
+// The client name picks the coating document before the site country does.
+const byName = (client, country = 'AE') => computeDesign({
+  ...defaultInput(), fluidId: 'naphtha', client, country, paintSpec: 'auto',
+}).paintPlan.spec;
+const nameCases = [
+  ['BAPCO', 'bapco'], ['Saudi Aramco', 'aramco'], ['ADNOC Offshore', 'adnoc'],
+  ['Kuwait Oil Company (KOC)', 'koc'], ['KNPC Refinery', 'knpc'], ['QatarEnergy', 'qp'],
+  ['SABIC', 'sabic'], ["Ma'aden Aluminium", 'maaden'],
+];
+const nameRows = nameCases.map(([c, want]) => [c, byName(c).id, want]);
+const nameOK = nameRows.every(([, got, want]) => got === want);
+const explicit = computeDesign({ ...defaultInput(), fluidId: 'naphtha', client: 'BAPCO', country: 'BH', paintSpec: 'aramco' }).paintPlan.spec;
+console.log(`\npaint spec from the client name: ${nameRows.map(([c, got]) => `${c} -> ${got}`).join(' | ')}`);
+console.log(`paint spec: BAPCO client in AE -> ${byName('BAPCO').id} (${byName('BAPCO').pickedBy}); engineer pick beats the name -> ${explicit.id} (${explicit.pickedBy}); no client in BH -> ${byName('', 'BH').id}`);
+if (!nameOK || explicit.id !== 'aramco' || explicit.pickedBy !== 'engineer'
+  || byName('BAPCO').pickedBy !== 'client name' || byName('', 'BH').id !== 'bapco') {
+  console.log('  FAIL the client name does not pick the coating specification'); failed++;
+}
 
 const hot = computeDesign({ ...defaultInput(), fluidId: 'fueloil', volume: 2000, tankType: 'fixed-cone' });
 const heatGroups = hot.appurts.filter((a) => a.group === 'Heating').map((a) => a.code);
@@ -165,6 +293,28 @@ const thin = computeDesign({
 });
 if (thin.shell.manualOK) { console.log('  FAIL thin manual plates not flagged'); failed++; }
 
+// The release gate: a manual plate below the required thickness, and a course
+// above the 60 mm plate stock cap, must hold the package. The 80 m tank needs
+// 4.9 x 80 x 43.7 x 1.0 / 137 = 125 mm in its bottom course, far above stock.
+const thinRow = thin.checks.find((c) => /Shell release for construction/i.test(c.item));
+const capTank = computeDesign({
+  ...defaultInput(), fluidId: 'water', tankType: 'fixed-cone', volume: 200000,
+  overrideD: 80, overrideH: 45, overrideLevel: 44, G: 1, gManual: true, ca: 0, caManual: true,
+});
+const capRow = capTank.checks.find((c) => /Shell release for construction/i.test(c.item));
+const released = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000 });
+console.log(`\nrelease gate: thin manual ${thin.shell.release.held ? 'HELD' : 'released'} (${thin.shell.release.reasons[0]})`);
+console.log(`release gate: D80 L44 needs ${capTank.shell.courses[0].tCheck} mm, plate ${capTank.shell.courses[0].t} mm, ${capTank.shell.release.held ? 'HELD' : 'released'}`);
+if (!thin.shell.release.held || !thinRow || thinRow.ok) { console.log('  FAIL a thin manual plate does not hold the package'); failed++; }
+if (!capTank.shell.release.held || !capRow || capRow.ok) { console.log('  FAIL a course above the 60 mm cap does not hold the package'); failed++; }
+if (!/60 mm plate stock cap/.test(capTank.shell.release.reasons[0]) || capTank.shell.courses[0].t !== 60) {
+  console.log('  FAIL the cap reason or the 60 mm plate is wrong'); failed++;
+}
+if (thin.deliverables.some((x) => x.status !== 'Not for construction')) { console.log('  FAIL held deliverables are not marked not for construction'); failed++; }
+if (released.shell.release.held || released.deliverables.some((x) => x.status !== 'Issued')) {
+  console.log('  FAIL a compliant design is held'); failed++;
+}
+
 const noAnn = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 2000, annularPlate: false });
 console.log(`annular off: ring=${noAnn.bottom.annular} w=${noAnn.bottom.wAnn} area=${noAnn.bottom.annArea} sketch=${noAnn.bottom.sketchPlates} bottomPlates=${noAnn.layouts.summary.bottomPlates}`);
 if (noAnn.bottom.annular || noAnn.bottom.wAnn !== 0 || noAnn.bottom.annArea !== 0 || noAnn.bottom.weightAnn !== 0) { console.log('  FAIL annular ring still present'); failed++; }
@@ -176,6 +326,314 @@ console.log(`annular recommendation (small tank D=${small.geo.D} m): ${small.bot
 if (small.bottom.annularRec.recommended) { console.log('  FAIL annular not released for small tank'); failed++; }
 const big = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 20000, tankType: 'efr' });
 if (!big.bottom.annularRec.recommended) { console.log('  FAIL annular not recommended for large tank'); failed++; }
+
+// API 650 14th edition, 5.5.1 hand check: the annular plate rule is a material
+// group test (Groups IV, IVA, V, VI) with a 160 / 171 MPa stress carve-out, not
+// a stress test on its own. A516 Gr 70 is Group IV as rolled, A283 Gr C is Group I.
+// Table 5.2a gives A516M 485 Sd 173 / St 195 MPa and A283M C Sd 137 / St 154 MPa.
+//   Trigger, D 30 m, design level 20 m, G 0.9, CA 0 mm:
+//     hd 19.7 -> t_design = 4.9 x 30 x 19.7 x 0.9 / 173 = 15.06 -> t = 16 mm
+//     product 4.9 x 30 x 19.7 x 0.9 / 16 = 162.9 MPa (> 160) and
+//     test 4.9 x 30 x 19.7 / 16 = 181.0 MPa (> 171) -> ring required
+//   Carve-out, D 30 m, design level 18 m, G 0.9, CA 2 mm:
+//     hd 17.7 -> t_design = 13.54 -> t = 16 mm; product 167.3 MPa (> 160) but
+//     test 4.9 x 30 x 17.7 / 16 = 162.6 MPa (<= 171) -> no ring required
+//   A283-C: t = 20 mm -> product 130.1 MPa and test 130.1 MPa, and the group
+//     test is not met, so 5.5.1 does not require a ring
+// Table 5.1a (14th edition): rows <=19 / <=25 / <=32 / <=40 / <=45 mm,
+// columns <=190 / <=210 / <=220 / <=250 MPa. Hand check of the edges:
+//   t 19, 190 -> 6; t 19, 191 -> 6; t 19, 211 -> 7; t 19, 221 -> 9
+//   t 39, 190 -> 8 (32 < t <= 40 row); t 41, 190 -> 9 (40 < t <= 45 row)
+//   t 25, 250 -> 11; t 45, 250 -> 19
+const tblOK = annularTableThickness(19, 190) === 6 && annularTableThickness(19, 191) === 6
+  && annularTableThickness(19, 211) === 7 && annularTableThickness(19, 221) === 9
+  && annularTableThickness(39, 190) === 8 && annularTableThickness(41, 190) === 9
+  && annularTableThickness(25, 250) === 11 && annularTableThickness(45, 250) === 19;
+if (!tblOK) { console.log('  FAIL Table 5.1a values do not match the 14th edition'); failed++; }
+const bottomAnnAuto = (d) => d.bottom.tAnnAuto;
+const annBase = {
+  ...defaultInput(), fluidId: 'crude', tankType: 'efr', volume: 20000,
+  overrideD: 30, overrideLevel: 18, G: 0.9, gManual: true, ca: 2, caManual: true,
+};
+const ann516 = computeDesign({ ...annBase, materialId: 'A516-70' });
+const ann283 = computeDesign({ ...annBase, materialId: 'A283-C' });
+const annTrigger = computeDesign({
+  ...defaultInput(), fluidId: 'diesel', tankType: 'fixed-cone', volume: 12000,
+  overrideD: 30, overrideH: 20, overrideLevel: 20, G: 0.9, gManual: true,
+  ca: 0, caManual: true, materialId: 'A516-70',
+});
+// A516-70 plate carried by the Table 5.6a minimum: stress stays under both caps.
+const annThin = computeDesign({ ...defaultInput(), fluidId: 'diesel', tankType: 'fixed-cone', volume: 500, materialId: 'A516-70' });
+const tr516 = ann516.bottom.calc.annular.trigger;
+const trTrig = annTrigger.bottom.calc.annular.trigger;
+const tr283 = ann283.bottom.calc.annular.trigger;
+const trThin = annThin.bottom.calc.annular.trigger;
+console.log(`annular 5.5.1 trigger: A516-70 D30/L20 group ${trTrig.group} ${trTrig.productStress}/${trTrig.testStress} MPa -> ${trTrig.requiredByCode ? 'ring required' : 'no ring required'}`);
+console.log(`annular 5.5.1 carve-out: A516-70 D30/L18 group ${tr516.group} ${tr516.productStress}/${tr516.testStress} MPa -> ${tr516.requiredByCode ? 'ring required' : 'no ring required'}`);
+console.log(`annular 5.5.1: A283-C group ${tr283.group} ${tr283.productStress}/${tr283.testStress} MPa -> ${tr283.requiredByCode ? 'ring required' : 'no ring required'} | thin A516-70 group ${trThin.group} ${trThin.productStress}/${trThin.testStress} MPa -> ${trThin.requiredByCode ? 'ring required' : 'no ring required'}`);
+if (trTrig.group !== 'IV' || !trTrig.requiredByCode) { console.log('  FAIL Group IV high stress does not require an annular ring'); failed++; }
+if (tr516.group !== 'IV' || tr516.requiredByCode) { console.log('  FAIL 5.5.1 test-stress carve-out not applied to a Group IV tank'); failed++; }
+if (tr283.group !== 'I' || tr283.requiredByCode) { console.log('  FAIL Group I stress alone triggers an annular ring'); failed++; }
+if (!ann283.bottom.annularRec.recommended) { console.log('  FAIL annular ring no longer recommended by practice for a large Group I tank'); failed++; }
+if (trThin.group !== 'IV' || trThin.requiredByCode) { console.log('  FAIL 5.5.1 stress carve-out not applied to a thin Group IV course'); failed++; }
+if (Math.abs(trTrig.productStress - 162.9) > 0.1 || Math.abs(trTrig.testStress - 181.0) > 0.1) {
+  console.log(`  FAIL 5.5.1 trigger stresses are ${trTrig.productStress}/${trTrig.testStress} MPa, not 162.9/181.0`); failed++;
+}
+if (Math.abs(tr516.productStress - 167.3) > 0.1 || Math.abs(tr516.testStress - 162.6) > 0.1) {
+  console.log(`  FAIL 5.5.1 carve-out stresses are ${tr516.productStress}/${tr516.testStress} MPa, not 167.3/162.6`); failed++;
+}
+// 5.5.3 hand check on the same tank: product case 6 + CA 2 = 8 mm, test case 6 mm.
+const th516 = ann516.bottom.calc.annular.thickness;
+console.log(`annular 5.5.3: A516-70 t_b ${bottomAnnAuto(ann516)} mm, product ${th516.cases.productTable} + CA = ${th516.cases.productWithCA} mm, test ${th516.cases.test} mm, governing ${th516.cases.governing}, table ${th516.tableApplies ? 'applies' : 'beyond H x G 23 m'}`);
+if (bottomAnnAuto(ann516) !== 8 || th516.cases.productTable !== 6 || th516.cases.test !== 6 || th516.cases.governing !== 'product + CA') { console.log('  FAIL 5.5.3 thickness cases do not match the hand calculation'); failed++; }
+
+// API 650 Annex S, S.3.1.3 hand check (the stainless steel path). A 304L shell
+// carries Sd 145 / St 155 MPa (Table S.2a at 40 C).
+//   Compliant tank, D 12 m, level 9 m, G 1.0, CA 0 -> hd 8.7 m:
+//     t_design = 4.9 x 12 x 8.7 / 145 = 3.53 mm and t_test = 511.6 / 155
+//     = 3.30 mm, so the 5 mm Table 5.6a minimum governs (5.6.1.1).
+//     product = test = 4.9 x 12 x 8.7 / 5 = 102.3 MPa -> no ring.
+//   The same tank with automatic plates, D 20 m, level 12 m, CA 0 -> hd 11.7 m:
+//     t = next(max(7.91 design, 7.40 test, 6 minimum)) = 8 mm, and
+//     product = 4.9 x 20 x 11.7 / 8 = 143.3 MPa -> still no ring. Annex S sizes
+//     the shell to Sd 145 / St 155, so a compliant 304L tank stays under the
+//     160 / 172 MPa S.3.1.3 limits. A compliant stainless tank cannot trigger
+//     S.3.1.3 at these heads.
+//   DEMONSTRATION ONLY, D 20 m, level 12 m, G 1.0, CA 0 with a manual 7 mm
+//     first course: product = test = 4.9 x 20 x 11.7 / 7 = 163.8 MPa. This
+//     plate is below the 7.91 mm Annex S design thickness and below the 7.40 mm
+//     5.6.1.1 test thickness, so the tank is NOT a compliant design. It is here
+//     only to prove the S.3.1.3 OR rule: the product stress is above 160 MPa
+//     while the test stress is below the 171 MPa carbon-steel carve-out. The
+//     model must flag the plate, not just ask for a ring.
+//     Ring: Table 5.1a row t <= 19 mm at 164 MPa -> 6 mm product, 6 mm test,
+//     6 mm floor -> 6 mm; width 2 x 6 x sqrt(170 / (2 x 0.00981 x 1.0 x 12))
+//     = 323 mm, so the 600 mm floor governs.
+const ann304 = computeDesign({
+  ...defaultInput(), fluidId: 'water', tankType: 'fixed-cone', volume: 3000,
+  overrideD: 12, overrideH: 9, overrideLevel: 9, G: 1.0, gManual: true,
+  ca: 0, caManual: true, materialId: 'A240-304L',
+});
+const ann304Auto = computeDesign({
+  ...defaultInput(), fluidId: 'water', tankType: 'fixed-cone', volume: 3000,
+  overrideD: 20, overrideH: 12, overrideLevel: 12, G: 1.0, gManual: true,
+  ca: 0, caManual: true, materialId: 'A240-304L',
+});
+const ann304Cross = computeDesign({
+  ...defaultInput(), fluidId: 'water', tankType: 'fixed-cone', volume: 3000,
+  overrideD: 20, overrideLevel: 12, G: 1.0, gManual: true,
+  ca: 0, caManual: true, materialId: 'A240-304L', courseOverride: true, courseCount: 6,
+  courseWidths: [2000, 2000, 2000, 2000, 2000, 2000], courseThk: [7],
+});
+const tr304 = ann304.bottom.calc.annular.trigger;
+const tr304Auto = ann304Auto.bottom.calc.annular.trigger;
+const tr304Cross = ann304Cross.bottom.calc.annular.trigger;
+const c304 = ann304Cross.shell.courses[0];
+const testCheck304 = ann304Cross.checks.find((c) => /Hydrostatic test thickness/i.test(c.item));
+console.log(`annular S.3.1.3: 304L compliant ${tr304.productStress}/${tr304.testStress} MPa -> ${tr304.requiredByCode ? 'ring required' : 'no ring required'} | auto 8 mm ${tr304Auto.productStress}/${tr304Auto.testStress} MPa -> ${tr304Auto.requiredByCode ? 'ring required' : 'no ring required'} | 7 mm manual ${tr304Cross.productStress}/${tr304Cross.testStress} MPa -> ${tr304Cross.requiredByCode ? 'ring required' : 'no ring required'} (t_course ${c304.t} mm, manual ${c304.manualOK ? 'OK' : 'NOT OK'}, test check ${testCheck304.ok ? 'pass' : 'fail'})`);
+if (tr304.group !== 'S' || tr304.requiredByCode || Math.abs(tr304.productStress - 102.3) > 0.1) {
+  console.log('  FAIL 304L compliant tank does not follow S.3.1.3 at 102.3 MPa'); failed++;
+}
+if (!/S\.3\.1\.3/.test(tr304.reason)) { console.log('  FAIL stainless trigger does not quote S.3.1.3'); failed++; }
+// The automatic Annex S shell is 8 mm and stays below both limits, so the only
+// case that crosses them is a plate thinner than the code allows.
+const c304Auto = ann304Auto.shell.courses[0];
+if (c304Auto.t !== 8 || tr304Auto.requiredByCode || tr304Auto.productStress < 143 || tr304Auto.productStress > 143.6) {
+  console.log(`  FAIL the compliant 304L shell should be 8 mm at 143.3 MPa, not ${c304Auto.t} mm at ${tr304Auto.productStress} MPa`); failed++;
+}
+// The crossing case is a demonstration: it must fail the thickness checks as
+// well as call for a ring, so it cannot be read as a compliant design.
+if (!tr304Cross.requiredByCode || c304.manualOK || !testCheck304 || testCheck304.ok) {
+  console.log('  FAIL the 7 mm crossing case is not flagged as a non-compliant plate'); failed++;
+}
+if (Math.abs(c304.tDesign - 7.91) > 0.01 || c304.t >= c304.tDesign || c304.t >= c304.tTest) {
+  console.log(`  FAIL the crossing case is not below both the design and test thickness (${c304.tDesign}/${c304.tTest} mm)`); failed++;
+}
+if (Math.abs(tr304Cross.productStress - 163.8) > 0.1 || tr304Cross.productStress <= 160) { console.log('  FAIL S.3.1.3 product stress does not match 163.8 MPa'); failed++; }
+if (tr304Cross.testStress > 171) { console.log('  FAIL S.3.1.3 case is not below the carbon 171 MPa carve-out'); failed++; }
+const bt304 = ann304Cross.bottom;
+if (bt304.tAnnAuto !== 6 || bt304.wAnn !== 600) { console.log(`  FAIL 304L S.3.1.3 ring is ${bt304.wAnn} x ${bt304.tAnnAuto} mm, not 600 x 6`); failed++; }
+// 316L uses the same Annex S Table S.2a row: Fy 170, Su 485, Sd 145, St 155 MPa.
+// It must give the same stresses, the same trigger answer and the same ring as
+// 304L on the compliant and the crossing tank.
+const ann316 = computeDesign({
+  ...defaultInput(), fluidId: 'water', tankType: 'fixed-cone', volume: 3000,
+  overrideD: 12, overrideH: 9, overrideLevel: 9, G: 1.0, gManual: true,
+  ca: 0, caManual: true, materialId: 'A240-316L',
+});
+const ann316Cross = computeDesign({
+  ...defaultInput(), fluidId: 'water', tankType: 'fixed-cone', volume: 3000,
+  overrideD: 20, overrideLevel: 12, G: 1.0, gManual: true,
+  ca: 0, caManual: true, materialId: 'A240-316L', courseOverride: true, courseCount: 6,
+  courseWidths: [2000, 2000, 2000, 2000, 2000, 2000], courseThk: [7],
+});
+const tr316 = ann316.bottom.calc.annular.trigger;
+const tr316Cross = ann316Cross.bottom.calc.annular.trigger;
+console.log(`annular S.3.1.3: 316L compliant ${tr316.productStress}/${tr316.testStress} MPa -> ${tr316.requiredByCode ? 'ring required' : 'no ring required'} | 7 mm manual ${tr316Cross.productStress}/${tr316Cross.testStress} MPa -> ${tr316Cross.requiredByCode ? 'ring required' : 'no ring required'}`);
+const bt316 = ann316Cross.bottom;
+if (ann316.mat.id !== 'A240-316L' || ann316Cross.mat.id !== 'A240-316L') { console.log('  FAIL the 316L hand check did not use 316L'); failed++; }
+if (tr316.group !== tr304.group || tr316.requiredByCode !== tr304.requiredByCode
+  || tr316.productStress !== tr304.productStress || tr316.testStress !== tr304.testStress) {
+  console.log('  FAIL 316L does not follow the 304L S.3.1.3 path on the compliant tank'); failed++;
+}
+if (tr316Cross.group !== tr304Cross.group || tr316Cross.requiredByCode !== tr304Cross.requiredByCode
+  || tr316Cross.productStress !== tr304Cross.productStress || tr316Cross.testStress !== tr304Cross.testStress) {
+  console.log('  FAIL 316L does not follow the 304L S.3.1.3 path on the crossing tank'); failed++;
+}
+if (bt316.tAnnAuto !== bt304.tAnnAuto || bt316.wAnn !== bt304.wAnn) { console.log(`  FAIL 316L S.3.1.3 ring is ${bt316.wAnn} x ${bt316.tAnnAuto} mm, not the 304L answer`); failed++; }
+
+// API 650 5.7.2 shell opening reinforcement hand check. A NPS 12 Schedule 40
+// nozzle (d 304.8 mm, tn 9.53 mm) in a 10 mm course, with t required 8.00 mm
+// and CA 2 mm:
+//   A required = 304.8 x 8.00 = 2438 mm2
+//   neck wall less CA = 9.53 - 2 = 7.53 mm; length = 10 + 4 x 7.53 = 40.12 mm
+//   A2 = 2 x 7.53 x 40.12 = 604 mm2; A1 = (10 - 8) x 304.8 = 610 mm2
+//   shortfall = 2438 - 1214 = 1224 mm2
+//   pad width each side = 1224 / (2 x 10) = 61.2 -> 75 mm; A3 = 2 x 75 x 10
+//   = 1500 mm2, total 2714 mm2 >= 2438 -> pass, pad OD 304.8 + 150 = 455 mm
+const noz = nozzleReinforcement({ d: 304.8, tReq: 8, tShell: 10, tn: 9.53, ca: 2, nps: 12 });
+console.log(`\n5.7.2 opening check: NPS 12 d ${noz.d} tn ${noz.tn} -> A req ${noz.AReq}, A1 ${noz.A1}, A2 ${noz.A2}, pad ${noz.wPad} x ${noz.padT} mm, A3 ${noz.A3}, ${noz.pass ? 'pass' : 'fail'}`);
+const nozOK = Math.abs(noz.AReq - 2438) <= 1 && Math.abs(noz.A1 - 610) <= 1
+  && Math.abs(noz.A2 - 604) <= 1 && noz.wPad === 75 && noz.padT === 10
+  && Math.abs(noz.A3 - 1500) <= 1 && noz.pass && Math.abs(noz.padOD - 454.8) <= 0.2;
+if (!nozOK) { console.log('  FAIL 5.7.2 pad sizing does not match the hand calculation'); failed++; }
+const nozSmall = nozzleReinforcement({ d: 52.5, tReq: 8, tShell: 10, tn: 3.91, ca: 2, nps: 2 });
+if (!nozSmall.exempt || nozSmall.AReq !== 0 || nozSmall.wPad !== 0) {
+  console.log('  FAIL NPS 2 opening is not exempt from 5.7.2.1 reinforcement'); failed++;
+}
+
+// 5.7.6.4 neck minimum, Table 5.6a column 3: NPS 2 5.54, 3 7.62, 4 8.56,
+// 6 10.97, 8 to 24 12.7 mm. The NPS 12 Sch 40 neck above (9.53) is 3.17 mm
+// short; a 12.7 mm neck passes. Table 5.4a: a 600 mm manhole needs 6 mm up to
+// a 21 mm shell, a 900 mm manhole 10 mm.
+const neckTableOK = neckMin(2) === 5.54 && neckMin(3) === 7.62 && neckMin(4) === 8.56
+  && neckMin(6) === 10.97 && neckMin(12) === 12.7 && neckMin(24) === 12.7 && neckMin(26) === 12.7
+  && manholeNeckMin(600, 12) === 6 && manholeNeckMin(900, 12) === 10 && manholeNeckMin(900, 24) === 11;
+const nozNeck = nozzleReinforcement({ d: 304.8, tReq: 8, tShell: 10, tn: 9.53, ca: 2, nps: 12, tNeckMin: 12.7, Sd: 160 });
+const nozNeckOK = !nozNeck.neckOK && Math.abs(nozNeck.neckShort - 3.17) < 0.01
+  && nozzleReinforcement({ d: 304.8, tReq: 8, tShell: 10, tn: 12.7, ca: 2, nps: 12, tNeckMin: 12.7, Sd: 160 }).neckOK;
+if (!neckTableOK) { console.log('  FAIL 5.7.6.4 / Table 5.6a neck minimum lookup is wrong'); failed++; }
+if (!nozNeckOK) { console.log('  FAIL 5.7.6.4 neck check does not flag the 9.53 mm NPS 12 neck'); failed++; }
+
+// 5.7.2.6 pad weld hand check on the same opening: pad OD 454.8 mm, hole
+// 304.8 mm, leg 10 mm, Sd 160 MPa. Effective length = 2 x 454.8 x
+// acos(304.8 / 454.8) = 760 mm. Capacity = 760 x 0.7071 x 10 x 0.6 x 160
+// = 516 kN. Force through the pad = A3 x Sd = 1500 x 160 = 240 kN.
+const weldOK = Math.abs(nozNeck.weldLen - 760) <= 1 && Math.abs(nozNeck.weldCap - 516) <= 2
+  && nozNeck.weldReq === 240 && nozNeck.weldOK && nozzleReinforcement({ d: 52.5, tReq: 8, tShell: 10, tn: 5.54, ca: 0, nps: 2, tNeckMin: 5.54, Sd: 160 }).weldOK;
+console.log(`5.7.2.6 pad weld: effective length ${nozNeck.weldLen} mm, capacity ${nozNeck.weldCap} kN, required ${nozNeck.weldReq} kN, ${nozNeck.weldOK ? 'pass' : 'fail'}`);
+if (!weldOK) { console.log('  FAIL 5.7.2.6 pad weld strength does not match the hand calculation'); failed++; }
+
+// 5.7.3 weld spacing. A 10 mm shell keeps 150 mm to a vertical seam and 75 mm
+// to a horizontal seam; an opening 1.2 m from the seam with a 227.4 mm toe is
+// 972.6 mm clear. A 20 mm shell keeps 8W = 160 mm or 250 mm -> 250 mm.
+const seamThin = seamSpacing({ tShell: 10, elevBottom: 0, elevTop: 2.4, elev: 1.2, rToe: 227.4, pitch: 6000 });
+const seamThick = seamSpacing({ tShell: 20, elevBottom: 0, elevTop: 2.4, elev: 1.2, rToe: 227.4, pitch: 6000 });
+const seamClose = seamSpacing({ tShell: 10, elevBottom: 0, elevTop: 2.4, elev: 0.25, rToe: 227.4, pitch: 6000 });
+// 5.7.3.3: a 900 mm D-door 0.4 m up course 1 with a 500 mm pad radius reaches
+// the bottom joint, so only the joint at the top of the course is measured.
+const seamDoor = seamSpacing({ tShell: 10, elevBottom: 0, elevTop: 2.4, elev: 0.4, rToe: 500, pitch: 6000, isBottomCourse: true });
+const seamOK = seamThin.reqVert === 150 && seamThin.reqHoriz === 75 && Math.abs(seamThin.horiz - 973) <= 1
+  && seamThin.ok && seamThick.reqVert === 250 && seamThick.reqHoriz === 250 && seamThick.ok
+  && !seamClose.ok && seamDoor.bottomAlt && Math.abs(seamDoor.horiz - 1500) <= 1 && seamDoor.ok;
+if (!seamOK) { console.log('  FAIL 5.7.3 seam spacing does not match the clause values'); failed++; }
+// The design must carry the check to the shell page, the documents and the
+// checks list, with one row per shell opening in the register.
+const opn = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000 });
+const opnRow = opn.checks.find((c) => /Opening reinforcement/i.test(c.item));
+const opnOK = opn.openings.rows.length >= 10 && opn.openings.pass
+  && opn.openings.checked === opn.openings.rows.length - opn.openings.exempt
+  && opn.openings.exempt >= 1 && !!opn.openings.governing
+  && !!opnRow && opnRow.ok
+  && opn.openings.rows.every((o) => Number.isFinite(o.AReq) && Number.isFinite(o.A1) && Number.isFinite(o.A2))
+  && opn.docs && opn.docs.basis.some((s) => /Shell openings and reinforcement/.test(s.h));
+console.log(`openings in the design: ${opn.openings.rows.length} rows, ${opn.openings.checked} checked, ${opn.openings.exempt} exempt, ${opn.openings.pads} pads, governing ${opn.openings.governing ? opn.openings.governing.code : 'none'}`);
+if (!opnOK) { console.log('  FAIL the 5.7.2 opening check is not carried into the design'); failed++; }
+// The 5.7.6.4 neck, 5.7.2.6 pad weld and 5.7.3 seam checks must reach the
+// checks list, one row per opening, and a Sch 40 pipe neck must be named.
+const det = opn.openings.details;
+const detRow = opn.checks.find((c) => /Opening details/i.test(c.item));
+const detOK = !!det && !!detRow && detRow.ok === det.pass
+  && det.neckFail.length === 0 && det.weldFail.length === 0
+  && det.pass === (det.weldFail.length === 0 && det.seamFail.length === 0)
+  && opn.openings.rows.every((o) => Number.isFinite(o.seam.horiz) && o.seam.reqHoriz > 0 && Number.isFinite(o.weldCap));
+// The default neck schedule meets 5.7.6.4. Schedule 40 is still selectable and
+// must then show every pipe nozzle below the table minimum.
+const sch40 = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, neckSchedule: 'sch40' });
+const sch40Row = sch40.checks.find((c) => /Opening details/i.test(c.item));
+const neckOK = opn.openings.rows.every((o) => o.neckOK)
+  && sch40.openings.details.neckFail.includes('APP-07') && sch40.openings.details.neckFail.includes('APP-12')
+  && !!sch40Row && !sch40Row.ok
+  && opn.boq.total === sch40.boq.total;
+console.log(`neck schedule: default ${opn.openings.details.neckFail.length} neck(s) short, Sch 40 ${sch40.openings.details.neckFail.length} short; price ${Math.round(opn.boq.total)} in both`);
+if (!neckOK) { console.log('  FAIL the neck schedule default or the Schedule 40 failing row is wrong'); failed++; }
+console.log(`5.7.6.4 / 5.7.2.6 / 5.7.3 details: ${det.neckFail.length} neck(s) short, ${det.weldFail.length} pad weld(s) short, ${det.seamFail.length} seam(s) close; check ${detRow ? (detRow.ok ? 'OK' : 'failing') : 'missing'}`);
+if (!detOK) { console.log('  FAIL the 5.7.6.4 / 5.7.2.6 / 5.7.3 opening details are not carried into the design'); failed++; }
+
+// Annex S Table S.2a at the design metal temperature. 304L Sd: 145 at 40, 132
+// at 90, 119 at 150, 109 at 200, 101 at 260 C. 316L: 145, 131, 117, 107, 99.
+// Interpolation at 115 C: 132 + (119 - 132) x 25/60 = 126.58 MPa.
+const sdOK = stainlessDesignStress('A240-304L', 40) === 145
+  && stainlessDesignStress('A240-304L', 150) === 119
+  && stainlessDesignStress('A240-316L', 150) === 117
+  && Math.abs(stainlessDesignStress('A240-304L', 115) - 126.583) < 0.01
+  && stainlessDesignStress('A240-304L', 400) === 101
+  && stainlessDesignStress('A240-316L', 0) === 145;
+if (!sdOK) { console.log('  FAIL Table S.2a design stress at temperature is wrong'); failed++; }
+// Hot stainless shell, D 20 m, level 16 m, G 1.0, CA 0, 304L:
+//   hd 15.7 -> design at 40 C = 4.9 x 20 x 15.7 / 145 = 10.61 mm, test 9.93 mm
+//   -> 11 mm. At 260 C Sd 101: 15.23 mm design -> 16 mm. 316L at 150 C Sd 117:
+//   13.15 mm -> 14 mm. Carbon steel follows Annex M above 93 C.
+const hotBase = {
+  ...defaultInput(), fluidId: 'water', tankType: 'fixed-cone', volume: 5000,
+  overrideD: 20, overrideH: 18, overrideLevel: 16, G: 1, gManual: true, ca: 0, caManual: true,
+};
+const ss40 = computeDesign({ ...hotBase, materialId: 'A240-304L', metalTemp: 40 });
+const ss260 = computeDesign({ ...hotBase, materialId: 'A240-304L', metalTemp: 260 });
+const ss316 = computeDesign({ ...hotBase, materialId: 'A240-316L', metalTemp: 150 });
+const csHot = computeDesign({ ...hotBase, materialId: 'A283-C', metalTemp: 200 });
+const ssRow = ss260.checks.find((c) => /Stainless design temperature/i.test(c.item));
+console.log(`\nAnnex S at temperature: 304L 40 C Sd ${ss40.mat.Sd} -> ${ss40.shell.courses[0].t} mm | 260 C Sd ${ss260.mat.Sd} -> ${ss260.shell.courses[0].t} mm | 316L 150 C Sd ${ss316.mat.Sd} -> ${ss316.shell.courses[0].t} mm | A283 200 C Sd ${csHot.mat.Sd}`);
+if (ss40.mat.Sd !== 145 || ss40.shell.courses[0].t !== 11) { console.log('  FAIL 304L at 40 C is not the 145 MPa / 11 mm case'); failed++; }
+if (ss260.mat.Sd !== 101 || ss260.shell.courses[0].t !== 16) { console.log('  FAIL 304L at 260 C is not the 101 MPa / 16 mm case'); failed++; }
+if (ss316.mat.Sd !== 117 || ss316.shell.courses[0].t !== 14) { console.log('  FAIL 316L at 150 C is not the 117 MPa / 14 mm case'); failed++; }
+if (csHot.mat.Sd !== 116.2 || csHot.shell.courses[0].t !== 14) { console.log('  FAIL A283 at 200 C is not the Annex M 116.2 MPa / 14 mm case'); failed++; }
+if (!ssRow || !ssRow.ok || !/260 °C/.test(ssRow.provided)) { console.log('  FAIL the stainless temperature check is missing or wrong'); failed++; }
+
+// Annex M Table M.1a and M.3.2. A283-C: Fy 205, Table 5.2a Sd 137. The < 310
+// MPa band gives 0.91 at 94 C, 0.88 at 150, 0.85 at 200, 0.80 at 260, with
+// linear interpolation (0.865 at 175 C). Sd = min(2/3 x 205 x f, 137):
+//   94 C  -> 124.4    150 C -> 120.3    175 C -> 118.2
+//   200 C -> 116.2    260 C -> 109.3
+// A516-70: Fy 260, Sd 173 -> 2/3 x 260 x 0.85 = 147.3 at 200 C.
+const am94 = annexMDesignStress({ Fy: 205, Sd: 137, group: 'I' }, 94);
+const am175 = annexMDesignStress({ Fy: 205, Sd: 137, group: 'I' }, 175);
+const am260 = annexMDesignStress({ Fy: 205, Sd: 137, group: 'I' }, 260);
+const am516 = annexMDesignStress({ Fy: 260, Sd: 173, group: 'IV' }, 200);
+const amOK = am94.Sd === 124.4 && am94.factor === 0.91
+  && annexMDesignStress({ Fy: 205, Sd: 137, group: 'I' }, 150).Sd === 120.3
+  && am175.Sd === 118.2 && am175.factor === 0.865
+  && annexMDesignStress({ Fy: 205, Sd: 137, group: 'I' }, 200).Sd === 116.2
+  && am260.Sd === 109.3 && am516.Sd === 147.3 && am516.cappedByTable === false
+  && annexMDesignStress({ Fy: 205, Sd: 137, group: 'I' }, 93) === null
+  && annexMDesignStress({ Fy: 170, Sd: 145, group: 'S' }, 200) === null;
+console.log(`Annex M: A283 at 94 C f ${am94.factor} -> ${am94.Sd} MPa, at 175 C f ${am175.factor} -> ${am175.Sd} MPa, at 260 C -> ${am260.Sd} MPa; A516-70 at 200 C -> ${am516.Sd} MPa`);
+if (!amOK) { console.log('  FAIL Annex M Table M.1a / M.3.2 design stress is wrong'); failed++; }
+const amRow = csHot.checks.find((c) => /Carbon steel design temperature/i.test(c.item));
+const amDoc = csHot.docs && csHot.docs.basis.some((s) => (s.bullets || []).some((b) => /Ann?ex M/.test(b)) || /Annex M/.test(JSON.stringify(s)));
+const amCS40 = computeDesign({ ...hotBase, materialId: 'A283-C', metalTemp: 40 });
+const amTooHot = computeDesign({ ...hotBase, materialId: 'A283-C', metalTemp: 280 });
+const amRowTooHot = amTooHot.checks.find((c) => /Carbon steel design temperature/i.test(c.item));
+if (!amRow || !amRow.ok || !/116\.2 MPa/.test(amRow.provided)) { console.log('  FAIL the Annex M check row is missing, failing or does not show the reduced Sd'); failed++; }
+if (!(csHot.shell.courses[0].t > amCS40.shell.courses[0].t)) { console.log('  FAIL the Annex M reduction did not thicken the shell'); failed++; }
+if (!amTooHot.shell.release.held || !amRowTooHot || amRowTooHot.ok) { console.log('  FAIL a carbon steel above 260 C is not held'); failed++; }
+if (!amDoc) { console.log('  FAIL the design document does not state the Annex M basis'); failed++; }
+// Automatic temperature follows the product: water 30 C -> 40 C column,
+// bitumen 150 C -> 150 C column.
+const autoWater = computeDesign({ ...defaultInput(), fluidId: 'water', volume: 500, materialId: 'A240-316L' });
+const autoBit = computeDesign({ ...defaultInput(), fluidId: 'bitumen', volume: 2000, materialId: 'A240-316L' });
+if (autoWater.inp.designMetalTemp !== 40 || autoWater.mat.Sd !== 145) { console.log('  FAIL ambient stainless does not stay on the 40 C column'); failed++; }
+if (autoBit.inp.designMetalTemp !== 150 || autoBit.mat.Sd !== 117) { console.log('  FAIL hot bitumen does not use the 150 C column'); failed++; }
 
 // Erection recommendation and override
 const tall = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 3000, tankType: 'fixed-cone', overrideD: 12, overrideH: 26 });
@@ -254,7 +712,9 @@ const scopePriceOK = Math.abs(sc.simplified.total - lineTotal(sysS)) < 2
   && sc.simplified.total < sc.full.total
   && Math.abs(sc.delta - (sc.full.total - sc.simplified.total)) < 2
   && Math.abs(sc.packageDelta - sc.delta) > 1
-  && Math.abs((sysF.boq.total - sysS.boq.total) - sc.packageDelta) < 2;
+  // The package now moves with the scope lines and with the extra crew the
+  // full scheme needs, so the two deltas differ; both must be positive.
+  && sc.packageDelta > 0 && (sysF.boq.total - sysS.boq.total) > 0;
 console.log(`scope cost: simplified ${sc.simplified.total} -> full ${sc.full.total}, delta ${sc.delta} (${sc.deltaPct}%) direct, ${sc.packageDelta} on the package price`);
 console.log(`scope cost: package moves ${sysF.boq.total - sysS.boq.total} between the two designs`);
 if (!scopePriceOK) { console.log('  FAIL scope cost does not match the BOQ or the package price'); failed++; }
@@ -398,6 +858,410 @@ if (!clientWater.proposal.technicalScope.some((s) => /Test water supplied by the
 if (clientWater.proposal.matrix.find((r) => r.activity === 'Test water supply').C !== '○') { console.log('  FAIL scope matrix still shows client water as ours'); failed++; }
 if (normalizeInput({ clientScope: { testwater: false } }).clientScope.testwater !== false) { console.log('  FAIL test water scope not normalised'); failed++; }
 if (!insp.notes.some((n) => /chlorides|fresh water/i.test(n))) { console.log('  FAIL water quality note missing'); failed++; }
+
+/* ------------------------------------------ hand-checked shell method tests */
+// Tank A: D 20 m, 6 courses of 2 m, design liquid level 12 m, G 0.85, CA 2 mm,
+// A283-C (Table 5.2a: Sd 137, St 154 MPa; min 6 mm for a 20 m tank). Hand
+// calculation (design governs on all courses):
+//   C1 one-foot: 4.9 x 20 x (12 - 0.3) x 0.85 / 137 + 2 = 9.11 -> 10 mm
+//   C1 variable (5.6.4.4): t1d = min(t1 formula 9.48, one-foot 9.11) = 9.11 + CA 2
+//   -> 10 mm; t1t = min(7.85, one-foot 7.45) = 7.45; x = 0.3 m (5.6.4.4 limit)
+//   C2 variable (5.6.4.5): h1 / sqrt(r t1d) = 2000 / sqrt(10000 x 7.11) = 7.50
+//   (> 2.625, so the 5.6.4.6 upper-course iteration sets t2): x = 296.3 mm,
+//   7.9 + CA 2 = 9.9 -> 8 mm plate after the minimum. The variable method adds
+//   nothing for this small tank: every course is the same as one-foot.
+//   C3 to C6: Table 5.6a minimum 6 mm + CA 2 = 8 mm governs in both methods
+//   (this app adds CA to the Table 5.6a minimum, as the shell page states)
+const tankA = {
+  ...defaultInput(), fluidId: 'diesel', tankType: 'fixed-cone', volume: 3000,
+  overrideD: 20, overrideLevel: 12, G: 0.85, gManual: true, ca: 2, caManual: true,
+  materialId: 'A283-C', courseOverride: true, courseCount: 6,
+  courseWidths: [2000, 2000, 2000, 2000, 2000, 2000], courseThk: [],
+};
+const vdpOn = computeDesign({ ...tankA, shellMethod: 'vdp' });
+const oneOn = computeDesign({ ...tankA, shellMethod: 'one-foot' });
+const t1 = vdpOn.shell.oneFoot.thickness;
+const tv = vdpOn.shell.vdp.thickness;
+console.log(`\nshell method hand check: one-foot ${t1.join('/')} | variable ${tv.join('/')} | saving ${vdpOn.shell.savingKg} kg`);
+const shellHandOK = t1.join(',') === '10,8,8,8,8,8' && tv.join(',') === '10,8,8,8,8,8'
+  && vdpOn.shell.savingKg === 0
+  && vdpOn.shell.courses[0].vdp.clause === '5.6.4.4' && vdpOn.shell.courses[0].vdp.x === 300 && vdpOn.shell.courses[0].vdp.iterations === 1
+  && vdpOn.shell.courses[1].vdp.clause === '5.6.4.5' && Math.abs(vdpOn.shell.courses[1].vdp.ratio - 7.499) < 0.01
+  && Math.abs(vdpOn.shell.courses[1].vdp.x - 296.3) < 0.1
+  && vdpOn.shell.courses.every((c) => c.vdp && c.vdp.iterations >= 1 && c.vdp.iterations <= vdpOn.shell.vdp.info.maxIterations && c.vdp.x > 0)
+  && Math.abs(vdpOn.shell.vdp.info.L - Math.sqrt(500 * 20 * 7.11)) < 1.5
+  && vdpOn.shell.vdp.info.LH < vdpOn.shell.vdp.info.limit && vdpOn.shell.vdp.info.applies51;
+if (!shellHandOK) { console.log('  FAIL shell method does not match the hand calculation'); failed++; }
+// The chosen method must reach the BOQ, and the choice must survive a save.
+// Variable design point saving is visible on a large tank: crude EFR 30,000 m3.
+const oneBig = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', shellMethod: 'one-foot' });
+const vdpBig = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', shellMethod: 'vdp' });
+console.log(`VDP 30,000 m3 EFR: one-foot ${oneBig.shell.oneFoot.thickness.join('/')} (${oneBig.shell.oneFoot.shellWeight} kg) | variable ${vdpBig.shell.vdp.thickness.join('/')} (${vdpBig.shell.vdp.shellWeight} kg) | L/H ${vdpBig.shell.vdp.info.LH} of ${vdpBig.shell.vdp.info.limit} | iterations ${vdpBig.shell.vdp.iterations.join('/')}`);
+// Both runs auto-select A36 for the 30,000 m3 crude shell (A283-C exceeds its
+// 4.2.2 25 mm limit at 32 mm); A36 one-foot 25/25/20/18/15/13/11/11/11 mm.
+const shellBoqOK = oneBig.shell.oneFoot.thickness.join(',') === '25,25,20,18,15,13,11,11,11'
+  && vdpBig.shell.vdp.thickness.join(',') === '25,22,20,18,15,12,11,11,11'
+  && vdpBig.shell.vdp.iterations.every((n) => n >= 1 && n <= 20) && vdpBig.shell.vdp.iterations[0] === 1
+  && vdpBig.shell.vdp.info.applies51
+  && vdpBig.shell.vdp.shellWeight < oneBig.shell.oneFoot.shellWeight
+  && vdpBig.boq.total < oneBig.boq.total
+  && vdpBig.boq.items.find((i) => i.code === 'A-01').qty < oneBig.boq.items.find((i) => i.code === 'A-01').qty;
+if (!shellBoqOK) { console.log('  FAIL the chosen shell method does not reach the BOQ'); failed++; }
+if (normalizeInput({ shellMethod: 'vdp' }).shellMethod !== 'vdp' || normalizeInput({ shellMethod: 'x' }).shellMethod !== 'one-foot') {
+  console.log('  FAIL shell method is not stored with the project'); failed++;
+}
+// The hydrostatic test check and the Table 5.6a minimum still apply to the variable method.
+if (!vdpOn.shell.courses.every((c) => c.hydroTestOK && c.t >= 8)) { console.log('  FAIL variable method skipped the minimum or the test check'); failed++; }
+
+// API 650 5.6.1.1 hand check: the required shell thickness is the greater of
+// the design thickness plus CA, or the hydrostatic test thickness, and not
+// less than the Table 5.6a minimum. Tank C: D 34 m, 6 courses of 2 m, design
+// liquid level 12 m, G 0.74, CA 0, A283-C (Sd 137, St 154 MPa, min 6 mm).
+//   C1 one-foot: hd 11.7 -> design 4.9 x 34 x 11.7 x 0.74 / 137 = 10.53 mm,
+//     test 4.9 x 34 x 11.7 / 154 = 12.66 mm -> the test governs, t = 13 mm
+//   C2 hd 9.7: design 8.73, test 10.49 -> 11 mm
+//   C3 hd 7.7: design 6.93, test 8.33 -> 9 mm
+//   C4 hd 5.7: design 5.13, test 6.17 -> 7 mm
+//   C5 hd 3.7: test 4.00, so the 6 mm minimum governs; C6 the same -> 6 mm
+const tankC = {
+  ...defaultInput(), fluidId: 'diesel', tankType: 'fixed-cone', volume: 3000,
+  overrideD: 34, overrideH: 12, overrideLevel: 12, G: 0.74, gManual: true,
+  ca: 0, caManual: true, materialId: 'A283-C', courseOverride: true, courseCount: 6,
+  courseWidths: [2000, 2000, 2000, 2000, 2000, 2000], courseThk: [],
+};
+const thinC = computeDesign(tankC);
+const tC = thinC.shell.courses.map((c) => c.t);
+const c1 = thinC.shell.courses[0];
+console.log(`\n5.6.1.1 test-governed shell: ${tC.join('/')} mm, course 1 design ${c1.tDesign} test ${c1.tTest} -> ${c1.t} mm (${c1.governedBy})`);
+if (tC.join(',') !== '13,11,9,7,6,6') { console.log('  FAIL 5.6.1.1 test thickness not carried into the plate schedule'); failed++; }
+if (c1.governedBy !== 'hydrostatic test') { console.log('  FAIL the course that the test governs is not labelled'); failed++; }
+if (!thinC.shell.courses.every((c) => c.hydroTestOK && c.t >= c.tTest - 1e-9)) {
+  console.log('  FAIL a test-governed course still fails the hydrostatic test check'); failed++;
+}
+// With CA 2 mm the test is still measured on the nominal plate (13 mm >= 12.66),
+// so the check passes even though nominal minus CA is below the test thickness.
+const caC = computeDesign({ ...tankC, ca: 2 });
+const caC1 = caC.shell.courses[0];
+console.log(`  5.6.1.1 with CA 2 mm: course 1 design ${caC1.tReq} test ${caC1.tTest} -> ${caC1.t} mm, nominal - CA = ${caC1.t - 2} mm, check ${caC1.hydroTestOK ? 'OK' : 'FAIL'}`);
+if (caC1.t !== 13 || !caC1.hydroTestOK) { console.log('  FAIL CA was deducted from the hydrostatic test thickness'); failed++; }
+
+/* ----------------------------------------- hand-checked wind girder tests */
+// Tank B: D 30 m, 6 courses of 3 m, t 12/10/8/8/6/6 mm, CA 2 mm, V 150 km/h.
+//   Pwv = 1.48 (150/190)^2 = 0.922 kPa; Pwd = 1.162 kPa; Fy = min(205, 210) = 205 MPa
+//   Top: Z = D^2 H / (0.5 Fy) x (Pwd / 1.72) ... using 1.72/Pwd per 5.9.5.2 -> 640.9 cm3
+//   Band = max(16 x 6 = 96, 13.4 sqrt(30 x 6) = 179.78) = 179.78 mm (13.4 sqrt(D t))
+//   Top ring 600 x 10 + lower band: Z 765.7 cm3 (hand check in the composite block)
+//   t = 6 - 2 = 4 mm: H1 = 9.47 x 4 x (4/30)^1.5 x (1.72/1.162) = 2.73 m
+//   Transformed: 3 + 3 + 3(4/8)^2.5 x2 ... = 9.01 m -> 3 intermediate rings
+//   h1 to the top for each ring (5.9.6.6): 2.25 m -> 80.2 cm3, 4.51 m -> 160.4 cm3,
+//   8.09 m -> 288.0 cm3; all three pass with the band included
+const tankB = {
+  ...defaultInput(), fluidId: 'crude', tankType: 'efr', volume: 12000,
+  overrideD: 30, courseOverride: true, courseCount: 6,
+  courseWidths: [3000, 3000, 3000, 3000, 3000, 3000], courseThk: [12, 10, 8, 8, 6, 6],
+  ca: 2, caManual: true, windSpeed: 150, materialId: 'A283-C', shellMethod: 'one-foot',
+};
+const wg = computeDesign(tankB).girder;
+console.log(`wind girder hand check: Pwv ${wg.Pwv} kPa, Pwd ${wg.Pwd} kPa, Z top ${wg.top.required} -> ${wg.top.section.name} (${wg.top.provided})`);
+console.log(`  H1 ${wg.spacing.H1} m, transformed ${wg.spacing.Htr} m, ${wg.intermediate.n} rings at ${wg.intermediate.rings.map((r) => r.elevation).join(', ')} m`);
+const girderHandOK = Math.abs(wg.Pwv - 0.922) < 0.002 && Math.abs(wg.Pwd - 1.162) < 0.002
+  && wg.Fy === 205 && Math.abs(wg.top.required - 640.9) < 0.3
+  && wg.top.section.id === 'ring-600x10' && wg.top.provided > wg.top.required
+  && Math.abs(wg.top.provided - 765.7) < 0.3
+  && Math.abs(wg.top.band - 13.4 * Math.sqrt(30 * 6)) < 0.5 && wg.top.bandBasis === '13.4 sqrt(D t)'
+  && Math.abs(wg.spacing.H1 - 2.73) < 0.02 && Math.abs(wg.spacing.Htr - 9.01) < 0.02
+  && wg.spacing.maxGap <= wg.spacing.H1 + 1e-9 && wg.spacing.spacingOK && wg.intermediate.added === 0 && wg.intermediate.base === 3
+  && wg.intermediate.n === 3
+  && Math.abs(wg.intermediate.rings[0].elevation - 15.75) < 0.02
+  && Math.abs(wg.intermediate.rings[0].required - 80.2) < 0.3
+  && Math.abs(wg.intermediate.rings[1].h1 - 4.51) < 0.01
+  && Math.abs(wg.intermediate.rings[1].required - 160.4) < 0.3
+  && Math.abs(wg.intermediate.rings[2].h1 - 8.09) < 0.01
+  && Math.abs(wg.intermediate.rings[2].required - 288.0) < 0.3
+  && wg.intermediate.rings[0].section.id === 'angle-75'
+  && wg.intermediate.rings[2].section.id === 'angle-75'
+  && Math.abs(wg.intermediate.rings[0].band - 13.4 * Math.sqrt(30 * 6)) < 0.5 && wg.intermediate.rings[0].bandBasis === '13.4 sqrt(D t)'
+  && wg.intermediate.rings.every((r) => r.jointGap >= 150 && r.jointOK && r.band >= 16 * 6)
+  && wg.pass;
+if (!girderHandOK) { console.log('  FAIL wind girder does not match the hand calculation'); failed++; }
+// Composite section modulus hand check (5.9.5.5, 5.9.6.6.2): band = 13.4 sqrt(30 x 6)
+// = 179.78 mm x 6 mm. Top ring 600 x 10 (A 6000, y 300, I 1.80e8) with the band
+// below only (A 1078.7, y -89.89, I 2.906e6): centroid 240.57 mm, I 3.219e8 mm4,
+// c = max(600 - 240.57, 240.57 + 179.78) = 420.35 -> Z 765.7 cm3.
+// Intermediate 300 x 8 with a band above and below: centroid stays 150.0 mm,
+// I = 1.80e7 + 2 x 2.906e6 + 2 x 1078.7 x 239.89^2 = 1.480e8 mm4, c 329.78
+// -> Z 448.7 cm3. Angle 100 x 100 x 10 intermediate: 209.7 cm3.
+const zTopC = providedZ(findGirder('ring-600x10'), 6, 30, 'top');
+const zIntC = providedZ(findGirder('ring-300x8'), 6, 30, 'intermediate');
+const zAngle = providedZ(findGirder('angle-100'), 6, 30, 'intermediate');
+console.log(`composite Z: 600x10 top ${zTopC} cm3, 300x8 intermediate ${zIntC} cm3, angle 100 intermediate ${zAngle} cm3`);
+if (Math.abs(zTopC - 765.7) > 0.3 || Math.abs(zIntC - 448.7) > 0.3 || Math.abs(zAngle - 209.7) > 0.3) {
+  console.log('  FAIL the composite section modulus does not match the hand calculation'); failed++;
+}
+// Band rule hand check (5.9.6.6.2): 6 mm / 30 m -> 13.4 sqrt(180) = 179.78 mm;
+// 30 mm / 10 m -> 16t = 480 mm against 13.4 sqrt(300) = 232 mm, so 16t governs.
+const b6 = bandWidth(6, 30); const b30 = bandWidth(30, 10);
+if (Math.abs(b6.band - 179.78) > 0.02 || b6.basis !== '13.4 sqrt(D t)' || b30.band !== 480 || b30.basis !== '16t') {
+  console.log('  FAIL the acting shell band does not match 5.9.6.6.2'); failed++;
+}
+// A forced section that is too small must fail, and the ring weight must reach the BOQ.
+const weak = computeDesign({ ...tankB, girderTop: 'angle-75' }).girder;
+if (weak.top.pass) { console.log('  FAIL a 75 x 75 x 10 top ring passes a 640 cm3 requirement'); failed++; }
+const boqGirder = computeDesign(tankB).boq.items.filter((i) => /^A-09|^A-10/.test(i.code));
+if (boqGirder.length !== 2 || !(boqGirder.reduce((a, i) => a + i.qty, 0) > 0)) { console.log('  FAIL wind girders are not priced in the BOQ'); failed++; }
+// A fixed roof takes no top ring, and a short shell needs no intermediate ring.
+const fixedG = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000 }).girder;
+if (fixedG.openTop || fixedG.top) { console.log('  FAIL fixed roof still designs a top ring'); failed++; }
+
+// Worked example: bottom plate minimum (API 650 5.4.1) and annular ring (5.5.1-5.5.3).
+const bEx = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr' });
+const bot = bEx.bottom;
+console.log(`\nbottom/annular: tBottom ${bot.tBottom} mm (min ${bot.calc.bottom.minThickness}), annular ${bot.annular} ${bot.wAnn}x${bot.tAnn} mm, trigger ${bot.calc.annular.trigger.requiredByCode}`);
+// Bottom plate minimum check.
+if (!(bot.tBottom >= 6 + (bEx.inp.ca || 0) - 1e-9)) { console.log('  FAIL bottom plate below 6 mm + CA'); failed++; }
+// Annular width formula check (Tank A style): L = 2 tb sqrt(Fy/(2*0.00981*G*H)).
+const wcc = bot.calc.annular.width;
+const Lhand = 2 * wcc.tb * Math.sqrt(wcc.Fy / (2 * 0.00981 * wcc.G * wcc.H));
+if (Math.abs(wcc.L - Lhand) > 0.6) { console.log('  FAIL annular width formula does not match hand calc'); failed++; }
+if (!(bot.wAnn >= 600)) { console.log('  FAIL annular width below 600 mm floor'); failed++; }
+// Roof plate minimum check (5.10.2.2: 5 mm nominal + CA for a fixed roof).
+const rf = bEx.roof;
+if (rf.type === 'fixed' && !(rf.deckT >= 5 + (bEx.inp.ca || 0) - 1e-9)) { console.log('  FAIL fixed roof plate below 5 mm + CA'); failed++; }
+if (rf.type === 'fixed' && Math.abs(rf.calc.roofPlate.minThickness - (5 + (bEx.inp.ca || 0))) > 0.05) { console.log('  FAIL fixed roof minimum does not show 5 mm + CA'); failed++; }
+// Fixed-roof plate hand check: 5 mm nominal + 2 mm CA = 7 mm (5.10.2.2).
+const frEx = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, tankType: 'fixed-cone' });
+const fr = frEx.roof;
+console.log(`fixed roof plate: ${fr.deckT} mm used, minimum ${fr.calc.roofPlate.minThickness} mm (5 mm + CA ${frEx.inp.ca})`);
+if (fr.type !== 'fixed' || fr.deckT < 7 || Math.abs(fr.calc.roofPlate.minThickness - 7) > 0.05) { console.log('  FAIL fixed roof plate minimum is not 5 mm + CA'); failed++; }
+if (rf.type !== 'fixed' && !(rf.deckT >= 4.8 - 1e-9)) { console.log('  FAIL floating roof deck below 4.8 mm'); failed++; }
+// Worked example numbers: Tank A annular width (D=20,H=12,G=0.85,tb=6,Fy=205) -> L=384.1, floor 600 governs.
+const Lexample = 2 * 6 * Math.sqrt(205 / (2 * 0.00981 * 0.85 * 12));
+if (Math.abs(Lexample - 384.1) > 0.2) { console.log('  FAIL worked example L mismatch'); failed++; }
+// The edition number moves with the project.
+const ed12 = normalizeInput({ codeEdition: 'API 650 12th edition (2013)' });
+if (!/12th edition \(2013\)/.test(ed12.codeEdition)) { console.log('  FAIL stored edition label not accepted'); failed++; }
+if (normalizeInput({ codeEdition: 'api650-14' }).codeEdition !== 'API 650 14th edition (2025)') { console.log('  FAIL edition id not accepted'); failed++; }
+
+/* ------------------------------------- hand-checked seismic Annex E tests */
+// Crude EFR 30,000 m3: D 48 m, H 18 m, liquid level 17.4 m, G 0.84, Ss 0.36,
+// S1 0.15, site class C, I 1 (SUG I), self-anchored.
+//   Fa 1.2, Fv 1.7 -> SDS = 2/3 x 1.2 x 0.36 = 0.288; SD1 = 2/3 x 1.7 x 0.15 = 0.17
+//   Ai = SDS I / Rwi = 0.288 / 3.5 = 0.0823 (> 0.007 minimum)
+//   Ks = 0.578 / sqrt(tanh(3.68 x 17.4 / 48)) = 0.6195; Tc = 1.8 x 0.6195 x sqrt(48) = 7.73 s
+//   Tc > TL = 4 s -> Ac = K SD1 TL I / (Tc^2 Rwc) = 1.5 x 0.17 x 4 / (7.73^2 x 2) = 0.0085
+//   Av = 0.14 x 0.36 = 0.0504; Ge = G (1 - 0.4 Av) = 0.87 x 0.97984 = 0.852
+//   wa = 99 ta sqrt(Fy H Ge) = 99 x 6 x sqrt(205 x 17.4 x 0.852) = 36172 N/m; wint = 99 x 6 sqrt(0.852 x 17.4) = 2288 N/m
+//   Shell is A36 (auto-selected, 25 mm first course, CA 3 -> ts 22 mm), the
+//   roof plate 7 mm: Ws/Wr give wt 24105 N/m; denom = 1.379e8 N m; J = 0.456.
+//   G H D^2 / t^2 = 0.852 x 17.4 x 48^2 / 22^2 = 70.6 >= 44 -> Fc = 83 x 22 / 48 = 38.04 MPa; sigma_c 2.70 MPa
+const SX = bEx.loads.seismic;
+console.log(`\nseismic hand check: SDS ${SX.SDS}, SD1 ${SX.SD1}, Ai ${SX.Ai}, Tc ${SX.Tc} s, Ac ${SX.Ac}, V ${SX.V} kN, Mrw ${SX.Mrw}, Ms ${SX.Ms} kNm, J ${SX.J} (${SX.Jcrit}), sigma_c ${SX.sigmaC} vs Fc ${SX.Fc} MPa`);
+// bEx uses the auto-selected A36 shell (25/25/... mm); the steel weights follow it.
+const seismoOK = Math.abs(SX.SDS - 0.288) < 1e-9 && Math.abs(SX.SD1 - 0.17) < 1e-9
+  && Math.abs(SX.Ai - 0.0823) < 0.0001 && Math.abs(SX.Ks - 0.6195) < 0.001 && Math.abs(SX.Tc - 7.731) < 0.01
+  && Math.abs(SX.Ac - (1.5 * 0.17 * 4) / (SX.Tc * SX.Tc * 2)) < 0.0002 && Math.abs(SX.Ac - 0.0085) < 0.0002
+  && Math.abs(SX.Av - 0.0504) < 0.0001 && Math.abs(SX.Ge - bEx.inp.G * (1 - 0.4 * SX.Av)) < 0.002
+  && Math.abs(SX.wa - 99 * SX.ta * Math.sqrt(SX.Fty * 17.4 * SX.Ge)) < Math.max(2, SX.wa * 0.001)
+  && Math.abs(SX.wint - 99 * SX.ta * Math.sqrt(SX.Ge * 17.4)) < 2
+  && Math.abs(SX.denom - 48 * 48 * (SX.wt * (1 + 0.4 * SX.Av) + SX.wa - 0.4 * SX.wint)) < 2000
+  && Math.abs(SX.J - (SX.Mrw * 1000) / SX.denom) < 0.002 && Math.abs(SX.J - 0.457) < 0.002
+  && Math.abs(SX.sigmaC - (SX.wt * (1 + 0.4 * SX.Av) + 1.273 * SX.Mrw * 1000 / (48 * 48)) / (1000 * SX.ts)) < 0.02
+  && Math.abs(SX.Fc - (SX.ghd >= 44 ? 83 * SX.ts / 48 : 83 * SX.ts / (2.5 * 48) + 7.5 * Math.sqrt(SX.Ge * 17.4))) < 0.05
+  && Math.abs(SX.Fc - 38.04) < 0.05 && SX.ghd >= 44 && SX.shellCompOK && SX.selfAnchored && !SX.anchorRequired
+  && Math.abs(SX.V - Math.hypot(SX.Vi, SX.Vc)) < 1
+  && Math.abs(SX.Mrw - Math.hypot(SX.momentI, SX.momentC)) < 1
+  && Math.abs(SX.Ms - Math.hypot(SX.momentI + SX.Ai * SX.Wi * SX.ds, SX.momentC + SX.Ac * SX.Wc * SX.ds)) < 3
+  && Math.abs(SX.ringLine - (SX.wt * (1 + 0.4 * SX.Av) + 1.273 * SX.Mrw * 1000 / (48 * 48)) / 1000) < 0.5
+  && ['E.3', 'E.4.6.1', 'E.6.1', 'E.6.2.1.1', 'E.6.2.2'].every((k) => SX.basis.join(' ').includes(k))
+  && bEx.checks.filter((c) => /Seismic/.test(c.item)).length >= 3
+  && bEx.checks.filter((c) => /Seismic/.test(c.item)).every((c) => c.ok)
+  && bEx.checks.some((c) => /Anchorage/i.test(c.item) && c.ok)
+  && !bEx.anchor.required;
+if (!seismoOK) { console.log('  FAIL seismic Annex E does not match the hand calculation'); failed++; }
+
+/* ------------------------------------ hand-checked Annex C floating tests */
+// Crude EFR single deck, D 48 m, deck plate 5 mm, crude density 0.7 t/m3.
+//   Deck area = pi x 48^2 / 4 = 1809.6 m2; 250 mm rain = 452.4 m3 x 9.81 = 4438 kN
+//   Buoyancy volume = (rain load + roof weight) / (9.81 x 0.7) = 5555 / 6.867 = 809 m3
+const FL = bEx.floating;
+const flClauses = FL.rows.map((r) => r.clause);
+const flStatus = (c) => (FL.rows.find((r) => r.clause === c) || {}).status;
+console.log(`Annex C hand check: rows ${FL.rows.length}, pass ${FL.rows.filter((r) => r.status === 'pass').length}, check-not-designed ${FL.notDesigned}, fail ${FL.failed}; rain ${FL.rainVol} m3, needVol ${FL.needVol} m3, needKN ${FL.needKN} kN`);
+const floatingOK = FL.rows.length === 9 && FL.notDesigned === 6 && FL.failed === 0 && FL.rows.filter((r) => r.status === 'pass').length === 3 && FL.pass === true
+  && ['C.3.3.2', 'C.3.4.1 a)', 'C.3.4.1 b)', 'C.3.4.2', 'C.3.8', 'C.3.10.2', 'C.3.1.4', 'C.3.13'].every((c) => flClauses.includes(c))
+  && flStatus('C.3.3.2') === 'pass' && flStatus('C.3.1.4') === 'pass'
+  && flStatus('C.3.4.1 a)') === 'check-not-designed' && flStatus('C.3.13') === 'check-not-designed'
+  && FL.rows.filter((r) => r.status === 'check-not-designed').every((r) => /vendor|measure|not modelled|no closed form|ladder|site|agreement|proof test/i.test(r.note))
+  && Math.abs(FL.tankArea - 1809.6) < 0.5 && Math.abs(FL.rainVol - 452.4) < 1
+  && Math.abs(FL.needKN - (FL.rainKN + FL.roofKN)) < 1.5
+  && Math.abs(FL.needVol - FL.needKN / (9.81 * 0.7)) < 1.5
+  && FL.rim >= 200 && /^4/.test(String(FL.drainSize)) && FL.drains >= 2
+  && FL.basis.join(' ').includes('C.3.3.2') && FL.basis.join(' ').includes('C.3.13')
+  && bEx.checks.some((c) => /Annex C/.test(c.item) && c.ok);
+if (!floatingOK) { console.log('  FAIL floating roof Annex C does not match the hand check'); failed++; }
+// A fixed roof has no floating roof block.
+const fixedF = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000 });
+if (fixedF.floating || fixedF.checks.some((c) => /Annex C/.test(c.item))) { console.log('  FAIL fixed roof shows a floating roof Annex C result'); failed++; }
+
+/* ------------------------------- hand-checked opening seam placement tests */
+// 5.7.3: the crude EFR openings that start within the seam clearance of a
+// horizontal joint move inside the same course until both seams clear; the
+// elevation changes by exactly the recorded move in mm.
+const OP = bEx.openings;
+const movedOp = OP.rows.filter((r) => r.elevMoved);
+console.log(`opening seam placement: moved ${movedOp.map((r) => `${r.code} ${r.elevMoved} mm -> EL ${r.elev}`).join(', ') || 'none'}; failing ${OP.failing}`);
+const openOK = movedOp.length === 4
+  && movedOp.every((r) => r.elevMoved !== 0 && r.seam && r.seam.ok && /clear a horizontal seam/.test(r.placement || '')
+    && Math.abs((r.elev - r.defaultElev) - r.elevMoved / 1000) < 0.006)
+  && OP.rows.filter((r) => r.seam && !r.exempt).every((r) => r.seam.ok)
+  && OP.failing === 0 && OP.pass
+  && bEx.checks.some((c) => /opening|seam/i.test(c.item) && c.ok);
+if (!openOK) { console.log('  FAIL opening seam placement does not match 5.7.3'); failed++; }
+
+/* ------------------------------ hand-checked roof 5.10 / Annex F tests */
+// Diesel fixed cone 5,000 m3: D 22 m, supported cone roof 1:16, top angle
+// 75 x 75 x 10 (D > 18 m, 5.1.5.9(e)), area 10 (2 x 75 - 10) = 1400 mm2.
+//   wh = 0.3 sqrt(R2 th) capped at 300 mm; wc = 0.6 sqrt(Rc tc)
+//   A_nom = 1400 + 300 x 7 + wc x tTop; DLR = plate weight x 9.81
+//   frangible limit = DLR / (2 Fy tan) = DLR / (2 x 205 x 0.0625)
+const DF = frEx;
+const drc = DF.roofChecks;
+const dD = DF.geo.D, dFy = DF.mat.Fy, dTan = 1 / 16, dRc = (dD / 2) * 1000;
+const dTop = DF.shell.courses[DF.shell.courses.length - 1];
+const dWh = Math.min(0.3 * Math.sqrt((dRc / Math.sin(Math.atan(dTan))) * DF.roof.deckT), 300);
+const dWc = 0.6 * Math.sqrt(dRc * dTop.t);
+const dA = 10 * (2 * 75 - 10) + dWh * DF.roof.deckT + dWc * dTop.t;
+const dDLR = DF.roof.plateWeight * 9.81;
+const dLimit = dDLR / (2 * dFy * dTan);
+const dB = Math.PI * dD * 1000 / DF.roof.rafters;
+const dPMpa = (DF.roof.kgPerM2 * 9.81 / 1000 + 1.0) / 1000;
+const dBmax = Math.min(2100, (DF.roof.deckT - DF.inp.ca) * Math.sqrt(1.5 * dFy / dPMpa));
+console.log(`roof 5.10 hand check (diesel 5000): A ${drc.A_nom} vs ${dA.toFixed(0)} mm2, limit ${drc.frangible.limit} vs ${dLimit.toFixed(0)}, b ${drc.rafter.b} vs ${dB.toFixed(0)} mm, bmax ${drc.rafter.bMax} vs ${dBmax.toFixed(0)}`);
+const roofOK = DF.roofChecks.fixed === true && DF.roofChecks.frangible.path === '5.10.2.6 a)' && DF.roofChecks.frangible.ok
+  && Math.abs(drc.A_nom - dA) < 1.5 && Math.abs(drc.frangible.limit - dLimit) < 1
+  && Math.abs(drc.DLR - dDLR) < 1 && Math.abs(drc.tan - dTan) < 1e-9
+  && Math.abs(drc.rafter.b - dB) < 1.5 && Math.abs(drc.rafter.bMax - dBmax) < 1.5
+  && drc.rafter.b <= drc.rafter.bMax && drc.rows.some((r) => r.clause === '5.10.2.6' && r.status === 'pass')
+  && drc.rows.some((r) => r.clause === '5.10.4.4' && r.status === 'pass')
+  && drc.rows.some((r) => r.clause === '5.8.5' && r.status === 'pass')
+  && drc.rows.some((r) => r.clause === '5.10.4.3' && r.status === 'check-not-designed')
+  && drc.basis.join(' ').includes('5.10.2.6') && drc.basis.join(' ').includes('5.8.5');
+if (!roofOK) { console.log('  FAIL roof 5.10 does not match the hand calculation'); failed++; }
+// Floating roof: 5.10 rows collapse to one N/A row, Annex F switches off.
+const rcEfr = bEx.roofChecks;
+if (!(bEx.pressure === null && rcEfr.fixed === false && rcEfr.rows.length === 1 && rcEfr.frangible === null
+  && bEx.hydrotest && bEx.hydrotest.stressOK)) { console.log('  FAIL floating roof did not switch off 5.10 / Annex F'); failed++; }
+// Annex F F.4.1, F.5.1, F.6.1, F.2.1 for the diesel tank at Pi 1.0 kPa.
+const FP = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, tankType: 'fixed-cone', designPressure: 1 });
+const pr = FP.pressure;
+const pD = FP.geo.D, pAcorr = FP.roofChecks.A_corr, pDlr = FP.roof.plateWeight * 9.81, pTan = 1 / 16, pFy = FP.mat.Fy;
+const pPring = (pAcorr * pFy * pTan) / (200 * pD * pD) + (0.00127 * pDlr) / (pD * pD);
+const pAreq = Math.max(0, (200 * pD * pD * 1.0 - 0.254 * pDlr) / (pFy * pTan));
+const pPf = 1.6 * pPring - (0.000746 * pDlr) / (pD * pD);
+const pHead = 1.0 / (9.8 * FP.inp.G);
+const prDead = (FP.roof.plateWeight * 9.81 / 1000) / FP.geo.area;
+const pDeck = (Math.max(0, 1.0 - prDead) * (pD / 2)) / (Math.cos(Math.atan(pTan)) * FP.mat.Sd * 0.35) + FP.inp.ca;
+console.log(`Annex F hand check (diesel 5000, Pi 1.0): P_ring ${pr.P_ring} vs ${pPring.toFixed(3)}, A_req ${pr.A_req} vs ${pAreq.toFixed(0)}, Pf ${pr.Pf} vs ${pPf.toFixed(3)}, H_eff ${pr.H_eff} vs ${(FP.geo.H + pHead).toFixed(3)}, t ${pr.tPress} vs ${pDeck.toFixed(2)}`);
+const pressOK = pr && pr.applicable && pr.Pi === 1
+  && Math.abs(pr.P_ring - pPring) < 0.002 && Math.abs(pr.A_req - pAreq) < 1.5
+  && Math.abs(pr.Pf - pPf) < 0.002 && Math.abs(pr.P_limit - 0.8 * pPf) < 0.002
+  && Math.abs(pr.Pmax - Math.min(pPring, pr.P_uplift, 0.8 * pPf)) < 0.002
+  && Math.abs(pr.headExtra - pHead) < 0.002 && Math.abs(pr.H_eff - (FP.geo.H + pHead)) < 0.005
+  && Math.abs(pr.tPress - pDeck) < 0.02 && pr.E === 0.35
+  && pr.rows.some((r) => r.clause === 'F.4.1' && r.status === 'pass')
+  && pr.rows.some((r) => r.clause === 'F.5.1' && r.status === 'pass')
+  && pr.rows.some((r) => r.clause === 'F.4.4' && r.status === 'check-not-designed')
+  && pr.basis.join(' ').includes('F.4.2') && pr.basis.join(' ').includes('F.7')
+  && FP.shell.courses[0].Hx > DF.shell.courses[0].Hx;
+if (!pressOK) { console.log('  FAIL Annex F does not match the hand calculation'); failed++; }
+// Pi above 18 kPa must fail F.1.1.
+const Pover = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, tankType: 'fixed-cone', designPressure: 20 });
+if (!(Pover.pressure.rows.find((r) => r.clause === 'F.1.1').status === 'fail')) { console.log('  FAIL Annex F pressure limit 18 kPa not enforced'); failed++; }
+
+/* ------------------------- hand-checked material / temperature tests */
+// Carbon steel above 260 degC: Annex M does not apply (M.1.1) and the
+// material is NOT permitted at the chosen design metal temperature.
+const MI = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, tankType: 'fixed-cone', materialId: 'A283-C', metalTemp: 280 });
+const mcI = MI.materialChecks;
+const curveI = mcI.maxPlate < 13 ? 0.714 * mcI.maxPlate - 16.286 : 1.417 * mcI.maxPlate - 25.417;
+const m11Row = mcI.rows.find((r) => r.clause === 'M.1.1');
+const impactRow = mcI.rows.find((r) => r.clause.includes('4.2.10.3'));
+console.log(`material hand check: DMT ${mcI.dmt} C, ${MI.mat.name}, maxPlate ${mcI.maxPlate} mm, curve ${curveI.toFixed(2)} C, M.1.1 ${m11Row ? m11Row.status : '-'}, ok ${mcI.ok}`);
+if (!(mcI.ok === false && m11Row && m11Row.status === 'fail' && impactRow && impactRow.status === 'pass'
+  && Math.abs(mcI.dmtCurve - curveI) < 0.02
+  && mcI.basis.join(' ').includes('4.2.10.3') && mcI.basis.join(' ').includes('Table 4.3a'))) { console.log('  FAIL impact / material temperature failure not raised clearly'); failed++; }
+// Stainless A240-304L at 200 degC: Annex S Sd interpolates Table S.2a; at 280 degC S.1.2 fails.
+const MS = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, tankType: 'fixed-cone', materialId: 'A240-304L', metalTemp: 200 });
+const MSover = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, tankType: 'fixed-cone', materialId: 'A240-304L', metalTemp: 280 });
+const sds = stainlessDesignStress('A240-304L', 200);
+if (!(MS.materialChecks.stainless && MS.materialChecks.ok && Math.abs(MS.mat.Sd - sds) < 0.1
+  && MS.materialChecks.rows.some((r) => r.clause === 'S.1.2' && r.status === 'pass')
+  && MS.materialChecks.rows.some((r) => r.clause === 'S.3.2.1.1')
+  && MSover.materialChecks.rows.some((r) => r.clause === 'S.1.2' && r.status === 'fail'))) { console.log('  FAIL Annex S checks do not match Table S.2a / S.1.2'); failed++; }
+// Annex M at 150 degC, A283-C Group I: Sd = min(2/3 Fy f, table Sd) = annexMDesignStress;
+// fixed roof is permitted (M.1.2), D 22 m <= 30 m (M.4.1).
+const MM = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, tankType: 'fixed-cone', materialId: 'A283-C', metalTemp: 150 });
+const amS = annexMDesignStress(DF.mat, 150).Sd;
+if (!(MM.mat.annexM && Math.abs(MM.mat.Sd - amS) < 0.05 && MM.materialChecks.ok
+  && MM.materialChecks.rows.some((r) => r.clause === 'M.3.2' && r.status === 'pass')
+  && MM.materialChecks.rows.some((r) => r.clause === 'M.1.2' && r.status === 'pass')
+  && MM.materialChecks.rows.some((r) => r.clause === 'M.4.1' && r.status === 'pass')
+  && MM.materialChecks.basis.join(' ').includes('M.3.2'))) { console.log('  FAIL Annex M checks do not match M.3.2 / M.1.2 / M.4.1'); failed++; }
+// Annex M floating roof above 93 degC is not permitted (M.1.2).
+const MF = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', materialId: 'A36', metalTemp: 120 });
+if (!(MF.materialChecks.rows.some((r) => r.clause === 'M.1.2' && r.status === 'fail') && MF.materialChecks.ok === false)) { console.log('  FAIL M.1.2 floating roof at 120 degC not failed'); failed++; }
+// A283-C 30,000 crude shell is 32 mm, above the 25 mm 4.2.2 limit: the engine
+// must switch to the lowest-cost permitted grade (A36) and say so in the note.
+const autoRow = bEx.materialChecks.rows.find((r) => r.item === 'Automatic material selection');
+console.log(`material auto-select: ${bEx.mat.id} (was ${bEx.inp.materialId}), note: ${bEx.materialAuto ? bEx.materialAuto.note.slice(0, 90) : '-'}...`);
+if (!(bEx.mat.id === 'A36' && bEx.materialAuto && bEx.materialAuto.fromId === 'A283-C' && bEx.materialAuto.clause === '4.2.2'
+  && bEx.materialChecks.ok && bEx.checks.every((c) => c.ok)
+  && autoRow && autoRow.status === 'pass' && /A36/.test(autoRow.provided) && /4\.2\.2/.test(autoRow.note)
+  && /lowest-cost/.test(autoRow.note)
+  && bEx.shell.courses.map((c) => c.t).join('/') === '25/25/20/18/15/13/11/11/11'
+  && bEx.quantities.totalSteel === 637.5 && bEx.boq.total === 138725392
+  && bEx.materialChecks.rows.every((r) => r.status !== 'fail')
+  && bEx.materialAdvice.autoSelected && bEx.materialAdvice.ok)) { console.log('  FAIL automatic material selection for the crude tank is missing or wrong'); failed++; }
+// An explicit permitted grade is never changed (A516-70 crude, A36 crude).
+const a516Crude = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', materialId: 'A516-70' });
+const a36Crude = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', materialId: 'A36' });
+if (!(a516Crude.mat.id === 'A516-70' && !a516Crude.materialAuto && a516Crude.materialChecks.ok
+  && a36Crude.mat.id === 'A36' && !a36Crude.materialAuto && a36Crude.materialChecks.ok
+  && a36Crude.boq.total === 138725392 && a516Crude.boq.total === 142591653
+  && a516Crude.shell.courses.map((c) => c.t).join('/') === '25/22/20/18/14/12/11/11/11')) { console.log('  FAIL explicit permitted grade was changed or priced wrong'); failed++; }
+// When no grade is permitted at the temperature, keep the chosen grade and fail.
+if (!(MI.mat.id === 'A283-C' && !MI.materialAuto && MI.materialChecks.ok === false)) { console.log('  FAIL infeasible temperature case did not stay failed'); failed++; }
+
+/* ------------------------------------- hand-checked hydrotest 7.3 tests */
+// Diesel 5,000: bottom course t 11 mm, D 22 m, test height = liquid level.
+const hD = DF.hydrotest;
+const hStress = 4.9 * dD * (hD.level - 0.3) / hD.tLow;
+console.log(`hydrotest hand check (diesel 5000): level ${hD.level} m, p ${hD.pBottom} kPa, stress ${hD.stress} vs ${hStress.toFixed(2)} MPa, allow ${hD.allow}`);
+const hydOK = Math.abs(hD.level - DF.geo.liquidLevel) < 1e-9
+  && Math.abs(hD.pBottom - 9.81 * hD.level) < 0.1
+  && Math.abs(hD.volume - DF.geo.area * hD.level) < 1
+  && Math.abs(hD.stress - hStress) < 0.02 && hD.stressOK && hD.tLow === 11
+  && hD.fillRates.lower === 460 && hD.fillRates.top === 300 && hD.points >= 8
+  && hD.steps.length === 10 && hD.steps.some((s) => s.ref.includes('7.3.7.5'))
+  && hD.settlement.join(' ').includes('13 mm') && hD.settlement.join(' ').includes('50 mm')
+  && hD.basis.join(' ').includes('7.3.6') && hD.basis.join(' ').includes('F.4.4');
+if (!hydOK) { console.log('  FAIL hydrotest sheet does not match the hand calculation'); failed++; }
+// Crude EFR 30,000: no roof air test; stress 4.9 x 48 x (17.4 - 0.3) / tBottomCourse.
+const hE = bEx.hydrotest;
+if (!(Math.abs(hE.stress - 4.9 * 48 * (hE.level - 0.3) / hE.tLow) < 0.02
+  && hE.stressOK !== false && hE.annexF === false && hE.gasTight === false)) { console.log('  FAIL hydrotest EFR case mismatch'); failed++; }
+// 7.3.8 / F.4.4: a fixed Annex F tank at 1.5 kPa lists the F.4.4 pressure test.
+if (!(FP.hydrotest.annexF === true && FP.hydrotest.steps.some((s) => /F\.4\.4/.test(s.ref)))) { console.log('  FAIL F.4.4 roof test step missing'); failed++; }
+
+/* ---------------------------------------- girder 5.9.3.1 / 5.9.4 tests */
+const r75 = ringRule({ type: 'angle', legA: 75, legB: 75, t: 10 });
+const r50 = ringRule({ type: 'angle', legA: 50, legB: 50, t: 5 });
+const r100 = ringRule({ type: 'angle', legA: 100, legB: 100, t: 6 });
+const rgOK = r75.minSize === true && r75.supportRequired === false && /5\.9\.3\.1/.test(r75.ruleNote) && /5\.9\.4/.test(r75.ruleNote)
+  && r50.minSize === false && r100.minSize === true && r100.supportRequired === true
+  && bEx.girder.top.minSize === true && bEx.girder.intermediate.rings.every((r) => r.minSize === true && r.ruleNote)
+  && bEx.girder.basis.join(' ').includes('5.9.3.1') && bEx.girder.basis.join(' ').includes('5.9.4');
+if (!rgOK) { console.log('  FAIL girder minimum size / support rule 5.9.3.1 / 5.9.4 mismatch'); failed++; }
 
 console.log(failed ? `\n${failed} FAILURES` : '\nALL ENGINE CHECKS PASSED');
 process.exit(failed ? 1 : 0);

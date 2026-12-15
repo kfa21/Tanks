@@ -10,31 +10,126 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
-        <rect width="64" height="64" rx="12" fill="#0e1726"/>
-        <path d="M15 22h34v27a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4z" fill="#94a3b8"/>
-        <ellipse cx="32" cy="22" rx="17" ry="5" fill="#f59e0b"/>
-        <path d="M15 38h34M15 47h34" stroke="#475569" stroke-width="1.6"/>
-      </svg>
-      <div class="brand-text">
-        <strong>TankForge</strong>
-        <span>Storage tank design · estimation · construction package</span>
+    <div class="topbar-main">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="12" fill="#0e1726"/>
+          <path d="M15 22h34v27a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4z" fill="#94a3b8"/>
+          <ellipse cx="32" cy="22" rx="17" ry="5" fill="#f59e0b"/>
+          <path d="M15 38h34M15 47h34" stroke="#475569" stroke-width="1.6"/>
+        </svg>
+        <div class="brand-text">
+          <strong>TankForge</strong>
+          <span>Storage tank design · estimation · construction package</span>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="syncState" class="sync-state" title="Cloud sync status">Not signed in</span>
+        <button id="btnSignIn" class="btn ghost" title="Sign in to keep saved projects in your account">Sign in</button>
+        <button id="btnAccount" class="btn ghost" title="Account, plan and two-factor" hidden>Account</button>
+        <button id="btnToggleSide" class="btn icon" title="Show / hide inputs">☰</button>
       </div>
     </div>
-    <div class="top-actions">
-      <select id="projectSelect" class="select" title="Load a saved project"></select>
-      <select id="tankSelect" class="select" title="Switch the tank being edited"></select>
-      <button id="btnSave" class="btn ghost" title="Save to this browser">Save</button>
-      <button id="btnNew" class="btn ghost" title="New tank">New</button>
-      <button id="btnExport" class="btn ghost" title="Export the whole tank farm as JSON">JSON</button>
-      <button id="btnPrint" class="btn accent" title="Print / save the active tank report as PDF">Report</button>
-      <a id="btnDownload" class="btn download" href="https://github.com/kfa21/Tanks/releases/download/v1.0.0/TankForge.exe" download="TankForge.exe" title="Download TankForge.exe for Windows">
-        <span class="dl-arrow" aria-hidden="true">↓</span><span class="dl-name" id="dlName">TankForge.exe</span><span class="dl-size" id="dlSize">82.3 MB</span>
-      </a>
-      <button id="btnToggleSide" class="btn icon" title="Show / hide inputs">☰</button>
+    <div class="topbar-sub">
+      <div class="tb-field">
+        <span class="tb-label">Project</span>
+        <select id="projectSelect" class="select" title="Load a saved project"></select>
+      </div>
+      <div class="tb-field">
+        <span class="tb-label">Tank</span>
+        <select id="tankSelect" class="select" title="Switch the tank being edited"></select>
+      </div>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <div class="tb-actions">
+        <button id="btnSave" class="btn ghost" title="Save to this browser">Save</button>
+        <button id="btnNew" class="btn ghost" title="New tank">New</button>
+        <button id="btnExport" class="btn ghost" title="Export the whole tank farm as one JSON file (also the backup)">JSON</button>
+        <button id="btnImport" class="btn ghost" title="Import a tank farm JSON file">Import</button>
+        <input id="fileImport" type="file" accept=".json,application/json" hidden>
+        <button id="btnPrint" class="btn accent" title="Print / save the active tank report as PDF">Report</button>
+        <button id="btnHydro" class="btn ghost" title="Print the separate hydrostatic test sheet">Hydrotest</button>
+        <a id="btnDownload" class="btn download" href="https://github.com/kfa21/Tanks/releases/download/v1.0.0/TankForge.exe" download="TankForge.exe" title="Download TankForge.exe for Windows">
+          <span class="dl-arrow" aria-hidden="true">↓</span><span class="dl-name" id="dlName">TankForge.exe</span><span class="dl-size" id="dlSize">82.3 MB</span>
+        </a>
+      </div>
     </div>
   </header>
+
+  <div id="signInPanel" class="signin-wrap" hidden>
+    <div class="signin-card" role="dialog" aria-label="Sign in">
+      <div class="signin-head">
+        <h3>Sign in to cloud sync</h3>
+        <button class="signin-close" data-close="signInPanel" title="Close" aria-label="Close">×</button>
+      </div>
+      <label class="field"><span>Email</span><input id="signInEmail" type="email" autocomplete="email" placeholder="name@example.com"></label>
+      <label class="field"><span>Password</span><input id="signInPassword" type="password" autocomplete="current-password" placeholder="At least 6 characters"></label>
+      <div class="signin-actions">
+        <button id="btnDoSignIn" class="btn accent">Sign in</button>
+        <button id="btnDoSignUp" class="btn">Create account</button>
+      </div>
+      <p class="hint">New here? Enter an email and a password, then click Create account. Projects stay on this machine and also go to your account.</p>
+    </div>
+  </div>
+
+  <div id="mfaPanel" class="signin-wrap" hidden>
+    <div class="signin-card" role="dialog" aria-label="Authenticator code">
+      <div class="signin-head"><h3>Enter your authenticator code</h3></div>
+      <p class="hint">Open your authenticator app and type the 6-digit code for TankForge.</p>
+      <label class="field"><span>6-digit code</span><input id="mfaCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456"></label>
+      <div class="signin-actions">
+        <button id="btnDoMfa" class="btn accent">Verify</button>
+        <button id="btnCancelMfa" class="btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="accountPanel" class="signin-wrap" hidden>
+    <div class="signin-card" role="dialog" aria-label="Account">
+      <div class="signin-head">
+        <h3>Account</h3>
+        <button class="signin-close" data-close="accountPanel" title="Close" aria-label="Close">×</button>
+      </div>
+      <p id="accountInfo" class="hint">—</p>
+      <div id="totpOff" hidden>
+        <p class="hint">Turn on an authenticator app. After that you type a 6-digit code at each sign-in.</p>
+        <div class="signin-actions"><button id="btnTotpStart" class="btn accent">Turn on 2FA</button></div>
+      </div>
+      <div id="totpSetup" hidden>
+        <p class="hint">Scan this code with your authenticator app, or type the secret into it.</p>
+        <div id="totpQr" class="totp-qr"></div>
+        <p class="totp-secret"><code id="totpSecret"></code></p>
+        <label class="field"><span>6-digit code from the app</span><input id="totpCode" inputmode="numeric" maxlength="6" placeholder="123456"></label>
+        <div class="signin-actions">
+          <button id="btnTotpConfirm" class="btn accent">Turn on</button>
+          <button id="btnTotpCancel" class="btn">Cancel</button>
+        </div>
+      </div>
+      <div id="totpOn" hidden>
+        <p class="hint"><b>2FA is on.</b> Add the same secret to a second device or app now. Supabase has no backup codes, so a lost phone means you cannot sign in.</p>
+        <div class="signin-actions"><button id="btnTotpOff" class="btn">Turn off 2FA</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="mergePanel" class="signin-wrap" hidden>
+    <div class="signin-card" role="dialog" aria-label="Upload local projects">
+      <div class="signin-head"><h3>Local projects on this machine</h3></div>
+      <p id="mergeText" class="hint">This machine has 1 local project. Keep both copies, or replace the cloud copy with this machine's version?</p>
+      <div class="signin-actions">
+        <button id="btnMergeBoth" class="btn accent">Keep both</button>
+        <button id="btnMergeReplace" class="btn">Replace the cloud copy</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="basisBanner" class="basis-banner" role="note">
+    <span class="basis-tag">Code basis</span>
+    <b id="basisCode">API 650</b>
+    <span class="basis-sep">·</span>
+    <span>Rates set <b id="basisRate">—</b></span>
+    <span class="basis-sep">·</span>
+    <span class="basis-note">This is an estimating and proposal tool, not a design of record. All values must be checked by a qualified engineer against the API 650 edition in force.</span>
+  </div>
 
   <div class="workspace">
     <aside class="sidebar">
@@ -44,6 +139,7 @@
       </div>
       <div id="sidebarBody" class="side-body"></div>
       <div class="side-foot">
+        <p id="accountLine" class="account-line" hidden></p>
         <p>Preliminary / tender-grade engineering. Verify against the governing code edition and site data before construction.</p>
       </div>
     </aside>

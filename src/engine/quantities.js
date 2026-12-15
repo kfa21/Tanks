@@ -258,16 +258,18 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
 
 export function buildQuantities(ctx) {
   const { geo, tt, inp, shell, bottom, roof, appurts, fluid } = ctx;
+  const girderKg = (ctx.girder && ctx.girder.weight) || 0;
   const paintIntArea = geo.area + Math.PI * geo.D * geo.liquidLevel + roof.deckArea * (tt.fixed ? 1 : 0.4);
   const paintExtArea = Math.PI * geo.D * geo.H + roof.deckArea;
   const insulArea = (fluid && fluid.insulate) || inp.insulate ? Math.PI * geo.D * geo.H + roof.deckArea : 0;
-  const structureKg = (roof.structureWeight || 0) + (appurts.find((a) => a.code === 'APP-05') ? 0 : 0);
+  const structureKg = (roof.structureWeight || 0) + (appurts.find((a) => a.code === 'APP-05') ? 0 : 0)
+    + ((ctx.girder && ctx.girder.weight) || 0);
   const stairsKg = geo.H * 105;
   const handrailKg = Math.PI * geo.D * 16;
   const shellT = shell.shellWeight / 1000;
   const bottomT = bottom.weight / 1000;
   const roofT = roof.weight / 1000;
-  const totalSteel = r2(shellT + bottomT + roofT + stairsKg / 1000 + handrailKg / 1000, 1);
+  const totalSteel = r2(shellT + bottomT + roofT + stairsKg / 1000 + handrailKg / 1000 + girderKg / 1000, 1);
   return {
     shellT: r2(shellT, 2), bottomT: r2(bottomT, 2), roofT: r2(roofT, 2),
     structureT: r2((structureKg + stairsKg + handrailKg) / 1000, 2),
@@ -277,6 +279,39 @@ export function buildQuantities(ctx) {
     steelPerM2: r2(totalSteel * 1000 / geo.area, 1),
   };
 }
+
+// Share of each BOQ rate that is labour, plant, consumables and temporary
+// work. The rate library carries all-in rates (supply + fabricate + erect), so
+// this share is taken out of the line and priced from the resource build-up on
+// the manpower, plant, consumables, temporary materials and NDT pages. The rest
+// of the line stays as material or vendor supply.
+const WORKS_SHARE = {
+  'Tank steelwork': 0.42,
+  Appurtenances: 0.28,
+  Seals: 0.22,
+  // RCC and lining rates are material-heavy: the concrete, rebar and lining
+  // supply stay in the BOQ, and the placing crew is priced from the build-up.
+  'Civil & foundation': 0.35,
+  'Dyke / bund': 0.35,
+  'Fire & foam': 0.30,
+  'Cathodic protection': 0.35,
+  'Leak detection': 0.35,
+  'Surface protection': 0.68,
+  'Welding & NDT': 1.00,
+  'Testing & commissioning': 0.55,
+};
+const worksShareOf = (group) => (WORKS_SHARE[group] !== undefined ? WORKS_SHARE[group] : 0.35);
+
+// Part of that removed labour and plant that is shop work and not site work:
+// plate rolling, shop welding, factory assembly of vendor items and the shop
+// primer. The site build-up cannot price it, so the share check shows it on its
+// own line and compares the site crew with the site part only.
+const SHOP_SHARE = {
+  'Tank steelwork': 0.45,
+  Appurtenances: 0.30,
+  'Surface protection': 0.10,
+};
+const shopShareOf = (group) => (SHOP_SHARE[group] !== undefined ? SHOP_SHARE[group] : 0);
 
 export function buildBoq(ctx) {
   const { geo, inp, tt, fluid, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, inspection, appurts, quantities, weld, rates } = ctx;
@@ -324,7 +359,15 @@ export function buildBoq(ctx) {
       excludedBy[excluded] = { amount: r2(prev.amount + amount, 0), lines: prev.lines + 1 };
       return;
     }
-    items.push({ code, group, desc, unit, qty: q, rate: r2(r, 0), amount, discipline: discOf(code, group) });
+    const share = worksShareOf(group);
+    const shopShare = shopShareOf(group);
+    const worksAmount = r2(amount * share, 0);
+    const shopAmount = r2(worksAmount * shopShare, 0);
+    items.push({
+      code, group, desc, unit, qty: q, rate: r2(r, 0), amount, discipline: discOf(code, group),
+      worksShare: share, worksAmount, shopShare, shopAmount, siteWorksAmount: r2(worksAmount - shopAmount, 0),
+      supplyAmount: r2(amount - worksAmount, 0), supplyRate: r2(r * (1 - share), 0),
+    });
   };
   const isSS = mat.id.startsWith('A240');
   // A516 pressure-vessel plate carries a higher mill rate than A283; the
@@ -341,6 +384,18 @@ export function buildBoq(ctx) {
   add('A-06', 'Tank steelwork', 'Roof perimeter handrail, toe plate & platform (stairway priced under APP-41)', 'kg', quantities.handrailKg, rates.steelStruct);
   add('A-07', 'Tank steelwork', 'Anchor bolts, chairs & templates', 'kg', ctx.anchor.weight, rates.anchorBolt);
   if (aluRoof) add('A-08', 'Tank steelwork', 'Aluminium internal floating roof (complete with pontoons, legs, fittings)', 'm2', roof.deckArea, rates.aluIfr);
+  // Wind girders are sized by the code method, so their weight is priced on its
+  // own lines and counted in the steel tonnage.
+  if (ctx.girder && ctx.girder.top) {
+    add('A-09', 'Tank steelwork', `Top wind girder — ${ctx.girder.top.section.name}`, 'kg', ctx.girder.top.weight, rates.steelStruct);
+  }
+  if (ctx.girder && ctx.girder.intermediate.n) {
+    // Rings can take different sections, so name each one with its count.
+    const counts = new Map();
+    for (const r of ctx.girder.intermediate.rings) counts.set(r.section.name, (counts.get(r.section.name) || 0) + 1);
+    const txt = [...counts].map(([n, c]) => `${n}${c > 1 ? ` ${c} off` : ''}`).join(' + ');
+    add('A-10', 'Tank steelwork', `Intermediate wind girder — ${txt}`, 'kg', ctx.girder.intermediate.weight, rates.steelStruct);
+  }
 
   // B - appurtenances
   for (const a of appurts) add(a.code, 'Appurtenances', `${a.desc} - ${a.spec}`, a.unit, a.qty, a.rate * (rates.steelPlate / 118 || 1));
@@ -396,10 +451,10 @@ export function buildBoq(ctx) {
   // data sheet lists the lining as optional is quoted bare.
   const coating = buildCoating(mat, fluid);
   if (coating.internalRateKey) {
-    add('I-01', 'Surface protection', `Internal ${coating.internalLabel}`, 'm2', quantities.paintIntArea, rates[coating.internalRateKey]);
+    add('I-01', 'Surface protection', `Internal ${coating.internalLabel}`, 'm2', quantities.paintIntArea, rates[coating.internalRateKey] * (ctx.paintFactor ? ctx.paintFactor.internal : 1));
   }
   if (coating.externalRateKey) {
-    add('I-02', 'Surface protection', coating.externalLabel, 'm2', quantities.paintExtArea, rates[coating.externalRateKey]);
+    add('I-02', 'Surface protection', coating.externalLabel, 'm2', quantities.paintExtArea, rates[coating.externalRateKey] * (ctx.paintFactor ? ctx.paintFactor.external : 1));
   }
   if (quantities.insulArea > 0) {
     // Wool thickness follows the storage temperature, so a bitumen tank at
@@ -427,6 +482,10 @@ export function buildBoq(ctx) {
   add('K-04', 'Testing & commissioning', 'Pre-commissioning, drying, inerting & handover', 'lot', 1, 420000 + geo.working * 45);
 
   const subtotal = r2(items.reduce((a, i) => a + i.amount, 0), 0);
+  // The removed share is summed first, then taken from the subtotal, so the two
+  // halves add up to the subtotal exactly and no labour or plant is counted twice.
+  const worksSubtotal = r2(items.reduce((a, i) => a + i.worksAmount, 0), 0);
+  const supplySubtotal = r2(subtotal - worksSubtotal, 0);
   const engineering = r2(rates.engineering, 0);
   const mobilisation = r2(rates.mobilisation, 0);
   const contingency = r2(subtotal * 0.05, 0);
@@ -471,7 +530,7 @@ export function buildBoq(ctx) {
   const excludedTotal = r2(clientScope.reduce((a, s) => a + s.amount, 0), 0);
 
   return {
-    items, groups, subtotal, engineering, mobilisation, contingency, tax,
+    items, groups, subtotal, supplySubtotal, worksSubtotal, engineering, mobilisation, contingency, tax,
     taxPct: taxRate, total, coating, clientScope, excludedTotal,
     costPerM3: r2(total / Math.max(geo.working, 1), 0),
     currency: rates.currency, fx: rates.fx,
@@ -523,13 +582,13 @@ export function buildBoughtOut(ctx) {
   for (const [code, group] of Object.entries(BOI_FROM_BOQ)) {
     const line = byCode.get(code);
     if (!line) continue;
-    items.push({ category: group, code, desc: line.desc, spec: '', qty: line.qty, unit: line.unit, rate: line.rate, amount: line.amount });
+    items.push({ category: group, code, desc: line.desc, spec: '', qty: line.qty, unit: line.unit, rate: line.supplyRate ?? line.rate, amount: line.supplyAmount ?? line.amount });
   }
   for (const a of appurts) {
     if (SHOP_FABRICATED.has(a.code)) continue;
     const line = byCode.get(a.code);
     if (!line) continue;
-    items.push({ category: a.group, code: a.code, desc: a.desc, spec: a.spec, qty: line.qty, unit: line.unit, rate: line.rate, amount: line.amount });
+    items.push({ category: a.group, code: a.code, desc: a.desc, spec: a.spec, qty: line.qty, unit: line.unit, rate: line.supplyRate ?? line.rate, amount: line.supplyAmount ?? line.amount });
   }
   items.sort((a, b) => (a.category === b.category ? a.code.localeCompare(b.code) : a.category.localeCompare(b.category)));
 
