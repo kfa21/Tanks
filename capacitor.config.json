@@ -1,0 +1,8 @@
+{
+  "appId": "com.kfa21.tankforge",
+  "appName": "TankForge",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

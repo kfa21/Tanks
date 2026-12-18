@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TankForge</string>
+    <string name="title_activity_main">TankForge</string>
+    <string name="package_name">com.kfa21.tankforge</string>
+    <string name="custom_url_scheme">com.kfa21.tankforge</string>
+</resources>

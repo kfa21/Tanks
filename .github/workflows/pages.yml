@@ -27,7 +27,7 @@ jobs:
       - name: Stage site
         run: |
           mkdir -p _site
-          cp -r index.html assets src .nojekyll _site/
+          cp -r index.html privacy.html manifest.webmanifest sw.js assets src .nojekyll _site/
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

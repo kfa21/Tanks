@@ -193,6 +193,18 @@ body {
 }
 .basis-sep { color: #d97706; }
 .basis-note { color: #92400e; }
+.basis-privacy { margin-left: auto; color: #7c2d12; font-weight: 700; font-size: 11.5px; text-decoration: underline; text-underline-offset: 2px; }
+.side-privacy { color: #93c5fd; text-decoration: underline; text-underline-offset: 2px; }
+
+/* App footer with the privacy policy link. */
+.app-footer {
+  flex: 0 0 auto;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px;
+  padding: 6px 14px; background: #0b1220; color: #94a3b8; font-size: 10.5px;
+  border-top: 1px solid #1e293b;
+}
+.app-footer a { color: #fbbf24; text-decoration: none; }
+.app-footer a:hover { text-decoration: underline; }
 
 .select {
   background: #16233a;
@@ -732,7 +744,7 @@ td.grp {
 
 @media (max-width: 900px) {
   body { overflow: auto; }
-  .workspace { grid-template-columns: 1fr; }
+  .workspace { grid-template-columns: 1fr; flex: 0 0 auto; min-height: auto; }
   .sidebar { max-height: 46vh; border-right: none; border-bottom: 1px solid #1e293b; }
   .content { overflow: visible; }
   body.side-hidden .workspace { grid-template-columns: 1fr; }
@@ -746,17 +758,64 @@ td.grp {
 }
 
 @media (max-width: 720px) {
-  .top-actions .ghost { display: none; }
+  .top-actions .sync-state { display: none; }
   .btn.download .dl-size { display: none; }
   .select { max-width: 150px; }
   .view { padding: 16px 14px 60px; }
 }
 
+/* Phone layout (about 390 px wide): keep the header controls visible, stack
+   the cards and let wide tables scroll sideways. The desktop layout above is
+   unchanged. */
+@media (max-width: 600px) {
+  .topbar-main { height: auto; min-height: 56px; padding: 8px 12px; gap: 8px; }
+  .logo { width: 32px; height: 32px; flex-basis: 32px; }
+  .brand-text strong { font-size: 15px; }
+  .top-actions { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .top-actions .btn { padding: 6px 9px; font-size: 12px; }
+  .topbar-sub { padding: 8px 12px; gap: 8px; }
+  .tb-field { flex: 1 1 160px; }
+  .tb-field .select { max-width: 100%; flex: 1; min-width: 0; }
+  .tb-sep { display: none; }
+  .tb-actions { margin-left: 0; width: 100%; gap: 6px; }
+  .tb-actions .btn { padding: 7px 10px; }
+  .basis-banner { padding: 8px 12px; line-height: 1.35; }
+  .basis-privacy { margin-left: 0; }
+  .view { padding: 14px 10px 56px; }
+  .view-head { gap: 8px; align-items: flex-start; }
+  .view-head h2 { font-size: 18px; }
+  .view-actions { width: 100%; flex-wrap: wrap; }
+  .view-actions .btn { flex: 1 1 auto; text-align: center; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .kpi { padding: 10px 12px; }
+  .kpi-value { font-size: 18px; }
+  .card { border-radius: 10px; }
+  .card-head { padding: 10px 12px; flex-wrap: wrap; gap: 4px; }
+  .card-body { padding: 10px 12px 14px; }
+  .grid2 { gap: 12px; }
+  .tbl-wrap { max-height: 62vh; -webkit-overflow-scrolling: touch; }
+  table { font-size: 11.5px; }
+  thead th { padding: 7px 8px; font-size: 10px; }
+  tbody td { padding: 6px 8px; }
+  .workspace { display: flex; flex-direction: column; }
+  .sidebar { flex: 0 0 auto; width: 100%; max-height: 50vh; }
+  .content { flex: 1 1 auto; }
+  .side-body { padding: 8px 12px 16px; }
+  .side-foot { padding: 10px 12px 14px; }
+  .field input[type="number"], .field input[type="text"], .field input[type="search"], .field input[type="date"], .field select {
+    font-size: 16px; padding: 8px 9px;
+  }
+  .farm-grid { grid-template-columns: 1fr; }
+  .app-footer { padding: 8px 12px; font-size: 10px; }
+}
+
 @media print {
-  .basis-banner, .topbar, .sidebar, .tabs, .view-actions { display: none !important; }
+  .basis-banner, .topbar, .sidebar, .tabs, .view-actions, .app-footer { display: none !important; }
   body { overflow: visible; background: #fff; }
   .workspace { display: block; }
   .card, .kpi { box-shadow: none; break-inside: avoid; }
+  .tbl-wrap { max-height: none; overflow: visible; border-radius: 0; }
+  table { font-size: 9px; }
 }
 
 /* -------------------------------------------------------------- AI reader */

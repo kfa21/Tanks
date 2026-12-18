@@ -5,7 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TankForge — Storage Tank Design, Estimation & Construction Suite</title>
   <meta name="description" content="API 650 storage tank design, optimised BOQ, plate layouts, weld plan, ITP, methodology, schedule, civil, bund, foam, CP and leak detection for oil and gas tanks.">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TankForge">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="assets/styles.css">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b1220'/%3E%3Cpath d='M16 22h32v26a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4z' fill='%2394a3b8'/%3E%3Cellipse cx='32' cy='22' rx='16' ry='5' fill='%23f59e0b'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -48,6 +56,8 @@
         <input id="fileImport" type="file" accept=".json,application/json" hidden>
         <button id="btnPrint" class="btn accent" title="Print / save the active tank report as PDF">Report</button>
         <button id="btnHydro" class="btn ghost" title="Print the separate hydrostatic test sheet">Hydrotest</button>
+        <button id="btnExcel" class="btn ghost" title="Download a working Excel workbook (summary, BOQ, MTO, checks, schedule, rate library)">Excel</button>
+        <button id="btnDxf" class="btn ghost" title="Download the tank outline drawing as DXF (R12, millimetres)">DXF</button>
         <a id="btnDownload" class="btn download" href="https://github.com/kfa21/Tanks/releases/download/v1.0.0/TankForge.exe" download="TankForge.exe" title="Download TankForge.exe for Windows">
           <span class="dl-arrow" aria-hidden="true">↓</span><span class="dl-name" id="dlName">TankForge.exe</span><span class="dl-size" id="dlSize">82.3 MB</span>
         </a>
@@ -129,6 +139,7 @@
     <span>Rates set <b id="basisRate">—</b></span>
     <span class="basis-sep">·</span>
     <span class="basis-note">This is an estimating and proposal tool, not a design of record. All values must be checked by a qualified engineer against the API 650 edition in force.</span>
+    <a class="basis-privacy" href="privacy.html">Privacy policy</a>
   </div>
 
   <div class="workspace">
@@ -141,6 +152,7 @@
       <div class="side-foot">
         <p id="accountLine" class="account-line" hidden></p>
         <p>Preliminary / tender-grade engineering. Verify against the governing code edition and site data before construction.</p>
+        <p><a class="side-privacy" href="privacy.html">Privacy policy</a> · Your data is not sold or shared.</p>
       </div>
     </aside>
 
@@ -149,6 +161,12 @@
       <div id="view" class="view" role="main"></div>
     </section>
   </div>
+
+  <footer class="app-footer">
+    <span>TankForge · estimating and proposal aid, not a design of record.</span>
+    <a href="privacy.html">Privacy policy</a>
+    <a href="https://github.com/kfa21/Tanks" target="_blank" rel="noopener">Source code</a>
+  </footer>
 
   <div id="toast" class="toast" role="status"></div>
 

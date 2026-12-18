@@ -1039,6 +1039,16 @@ export function buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, f
       dt.pass ? `all ${openings.rows.length} openings pass` : short.join('; '),
       dt.pass,
       'Neck minimum from Table 5.6a column 3 (pipe nozzles) and Table 5.4a (600 mm and 900 mm manholes). Pad weld at 0.60 Sd on the throat, leg = thinner plate joined, only the pad arc outside the hole tangents counted (5.7.2.6 to 5.7.2.8). Seam spacing: 8W or 250 mm for a shell over 13 mm as welded, 150 mm to a vertical seam and 75 mm or 2.5t to a horizontal seam for 13 mm or less. Horizontal seams are checked directly; for vertical seams the plate length must leave room for a compliant layout.');
+    // One check row per shell opening type, for the nozzle schedule and the Checks tab.
+    for (const o of openings.rows) {
+      const avail = o.AGiven + o.A3;
+      const seamTxt = o.seam ? `seam clear ${o.seam.horiz} mm vs ${o.seam.reqHoriz} mm required${o.seam.vertFits ? '' : ', no vertical seam room'}` : 'seam spacing not calculated';
+      add(`Nozzle ${o.code} opening reinforcement (5.7.2.1 / 5.7.3)`,
+        o.exempt ? 'NPS 2 or smaller: no reinforcement required (5.7.2.1); seam clearance 5.7.3' : `A required ${o.AReq} mm2 or more, and 5.7.3 seam clearance`,
+        `A available ${avail} mm2 (A1 ${o.A1} + A2 ${o.A2} + A3 ${o.A3}); ${seamTxt}; ${o.exempt ? 'NPS 2 exempt' : o.wPad > 0 ? `pad ${o.wPad} x ${o.padT} mm` : 'no pad needed'}${o.neckOK && o.weldOK ? '' : '; neck or pad weld short'}`,
+        o.pass && o.seam && o.seam.ok && o.neckOK && o.weldOK,
+        `API 650 5.7.2.1 area replacement with t = ${o.tReq} mm at course ${o.course}; 5.7.3.1 / 5.7.3.2 weld spacing; 5.7.6.4 neck minimum ${o.tNeckMin} mm; 5.7.2.6 pad weld ${o.weldCap} / ${o.weldReq} kN. ${o.note}${o.placement && o.placement !== 'as designed' ? ` ${o.placement}.` : ''}`);
+    }
   }
   if (bottom.annular) {
     add('Annular plate', `trigger ${bottom.calc.annular.trigger.requiredByCode ? (bottom.calc.annular.trigger.stainless ? 'required (S.3.1.3, stainless)' : 'required (5.5.1, Group IV-VI)') : 'not required by 5.5.1'}, t_b >= ${bottom.tAnnAuto} mm (Table 5.1a), L >= ${bottom.wAnn} mm (5.5.2)`,

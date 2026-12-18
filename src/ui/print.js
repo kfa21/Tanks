@@ -2,6 +2,7 @@
 import * as DW from '../render/drawings.js';
 import { fmtMoney } from './views.js';
 import { findCodeEdition } from '../data/standards.js';
+import { buildNozzleSchedule } from '../engine/nozzleSchedule.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const n0 = (v) => Math.round(Number(v) || 0).toLocaleString('en-IN');
@@ -482,6 +483,75 @@ export function hydrotestHTML(d) {
   <h3>Test sequence</h3>${ptbl(['No.', 'Activity', 'Clause', 'Detail'], HY.steps.map((s) => [s.no, esc(s.act), esc(s.ref), `<span class="note">${esc(s.detail)}</span>`]))}
   <p class="note">${esc(HY.basis.join(' '))}</p>
   <div class="sign"><div>Test witnessed by</div><div>Contractor</div><div>Client / TPI</div><div>Date</div></div>
+  </body></html>`;
+}
+
+// Standalone printable nozzle schedule: every shell opening and roof/deck
+// fitting, with the API 650 5.7.2 / 5.7.3 reinforcement check per nozzle.
+export function nozzleScheduleHTML(d) {
+  const s = buildNozzleSchedule(d);
+  const dash = '—';
+  const f0 = (v) => Math.round(Number(v) || 0).toLocaleString('en-IN');
+  const badgeTxt = (ok, fail) => `<b>${ok ? 'PASS' : fail || 'FAIL'}</b>`;
+  const rowsA = s.rows.map((r) => [
+    `<b>${esc(r.mark)}</b>`, esc(r.code), esc(r.service), esc(r.location), r.qty,
+    esc(r.sizeNps), esc(r.sizeMm), esc(r.wall),
+    esc(r.flangeRating), esc(r.flangeFacing), esc(r.flangeStandard),
+  ]);
+  const rowsB = s.rows.map((r) => [
+    `<b>${esc(r.mark)}</b>`, esc(r.code), esc(r.projection), esc(r.orientation), f0(r.heightMm),
+    esc(r.pad), esc(r.relief), `<span class="note">${esc(r.remarks)}</span>`,
+  ]);
+  const checkRows = s.checks.map((c) => {
+    if (!c.checked) {
+      return [
+        `<b>${esc(c.mark)}</b>`, esc(c.code), esc(c.location), esc(c.clause),
+        dash, dash, dash, dash, dash, dash, dash, dash, dash, `<span class="note">${esc(c.note)}</span>`,
+      ];
+    }
+    return [
+      `<b>${esc(c.mark)}</b>`, esc(c.code), esc(c.location), esc(c.clause),
+      c.exempt ? '0 (exempt)' : f0(c.AReq), f0(c.AAvail), `${f0(c.A1)} + ${f0(c.A2)} + ${f0(c.A3)}`,
+      badgeTxt(c.areaOK, 'FAIL'),
+      c.seam ? `${f0(c.seam.horiz)} / ${f0(c.seam.reqHoriz)}${c.seam.bottomAlt ? ' (bottom joint exempt)' : ''}` : dash,
+      c.seam ? badgeTxt(c.seamOK) : dash,
+      `${n2(c.tn)} / ${n2(c.tNeckMin)} ${badgeTxt(c.neckOK, 'short')}`,
+      c.A3 > 0 ? `${f0(c.weldCap)} / ${f0(c.weldReq)} ${badgeTxt(c.weldOK, 'short')}` : dash,
+      badgeTxt(c.ok, 'FAIL'),
+      `<span class="note">${esc(c.note)}</span>`,
+    ];
+  });
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Nozzle schedule ${esc(d.inp.docNo)}</title><style>${CSS}${printBasisCSS(d)}</style></head><body>
+  <div class="land">
+  <h1>Nozzle schedule</h1>
+  <p>${esc(d.inp.projectName)} · ${esc(d.tt.name)} · ${esc(d.fluid.name)} · ${n2(d.geo.D)} × ${n2(d.geo.H)} m · ${esc(d.inp.tankTag)}</p>
+  <div class="meta">
+    <span>Client: ${esc(d.inp.client || '-')}</span>
+    <span>Location: ${esc(d.inp.location || '-')}</span>
+    <span>Tank: ${esc(d.inp.tankTag)}</span>
+    <span>Doc: ${esc(d.inp.docNo)} Rev ${esc(d.inp.rev)}</span>
+    <span>Date: ${esc(d.inp.startDate)}</span>
+    <span>Code: ${esc(d.inp.codeEdition)}</span>
+  </div>
+  ${holdBox(d)}
+  <div class="kpis">
+    <div class="kpi">Nozzles &amp; fittings<b>${s.summary.total}</b></div>
+    <div class="kpi">Shell openings<b>${s.summary.shell}</b></div>
+    <div class="kpi">Roof / deck fittings<b>${s.summary.roofDeck}</b></div>
+    <div class="kpi">Pads required<b>${s.summary.pads}</b></div>
+    <div class="kpi">Reinforcement PASS<b>${s.summary.pass}</b></div>
+    <div class="kpi">FAIL / not checked<b>${s.summary.fail} / ${s.summary.notChecked}</b></div>
+  </div>
+  <h2>1. Nozzle and fitting schedule — identification and dimensions</h2>
+  ${ptbl(['Mark', 'Code', 'Service / description', 'Location', 'Qty', 'Size NPS', 'Size mm', 'Schedule / wall', 'Flange rating', 'Facing', 'Flange standard'], rowsA)}
+  <h2>2. Nozzle and fitting schedule — position, pad and protection</h2>
+  ${ptbl(['Mark', 'Code', 'Projection from shell (mm)', 'Orientation (clock / deg)', 'Height from bottom to centre line (mm)', 'Reinforcement pad', 'Thermal relief / vacuum breaker', 'Remarks'], rowsB)}
+  <h2>3. Opening reinforcement check — API 650 5.7.2 and 5.7.3</h2>
+  ${ptbl(['Mark', 'Code', 'Location', 'Clause', 'A required (mm²)', 'A available (mm²)', 'A1 + A2 + A3 (mm²)', '5.7.2 area result', '5.7.3 seams clear / required (mm)', '5.7.3 seam result', 'Neck t (mm) / min 5.7.6.4', 'Pad weld cap / req (kN) 5.7.2.6', 'Result', 'Pad reason / note'], checkRows)}
+  <h2>4. Basis and model gaps</h2>
+  <ul>${s.basis.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+  <p class="note">This schedule is an estimating and fabrication aid, not a design of record. Verify dimensions, flange details, projection lengths and materials against the P&amp;ID, project specification and vendor data before fabrication. Values the engine does not hold are shown as “—”.</p>
+  </div>
   </body></html>`;
 }
 

@@ -28,9 +28,12 @@ const js = await result.outputs[0].text();
 const css = await readFile(`${root}/assets/styles.css`, 'utf8');
 let html = await readFile(`${root}/index.html`, 'utf8');
 
+// Function replacers: the bundled code (for example the SheetJS exporter) can
+// contain $& or $' sequences that a string replacement would expand.
 html = html
-  .replace('<link rel="stylesheet" href="assets/styles.css">', `<style>\n${css}\n</style>`)
-  .replace('<script type="module" src="src/ui/app.js"></script>', `<script type="module">\n${js}\n</script>`);
+  .replace('<link rel="stylesheet" href="assets/styles.css">', () => `<style>\n${css}\n</style>`)
+  .replace('<script type="module" src="src/ui/app.js"></script>', () => `<script type="module">\n${js}\n</script>`)
+  .replace(/href="privacy\.html"/g, () => 'href="https://kfa21.github.io/Tanks/privacy.html" target="_blank" rel="noopener"');
 
 if (html.includes('src/ui/app.js') || html.includes('assets/styles.css')) {
   console.error('Inlining failed: template markers not found in index.html');

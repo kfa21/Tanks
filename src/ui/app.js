@@ -7,7 +7,7 @@ import { TABS, TAB_GROUPS, renderView, fmtMoney } from './views.js';
 import { PAINT_CLIENTS } from '../data/paintSpecs.js';
 import { mount3D } from '../render/view3d.js';
 import { mountAI } from './ai.js';
-import { reportHTML, drawingsHTML, boqHTML, proposalHTML, hydrotestHTML, farmHTML as farmReportHTML, openPrint } from './print.js';
+import { reportHTML, drawingsHTML, boqHTML, proposalHTML, hydrotestHTML, nozzleScheduleHTML, farmHTML as farmReportHTML, openPrint } from './print.js';
 // Farm state and storage are pure, so scripts/farm-test.js checks the same
 // code the page runs.
 import { createTank, addTank as farmAddTank, duplicateTank as farmDuplicateTank, editTank, newTankId, farmFile, parseFarmFile } from '../state/farm.js';
@@ -16,6 +16,8 @@ import { createTank, addTank as farmAddTank, duplicateTank as farmDuplicateTank,
 import { store } from '../state/store.js';
 // The admin tab is plain HTML; the database decides who may use it.
 import { adminHTML, readAccountForm } from './admin.js';
+import { excelExport } from '../engine/excel.js';
+import { dxfExport } from '../engine/dxf.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -180,7 +182,7 @@ function sidebarHTML(d) {
     </div>
     ${autoField('Freeboard <em>m</em>', 'freeboard', 'freeboardManual', d, { step: '0.05' })}
     ${field('Design metal temp <em>°C, 0 = auto</em>', 'metalTemp', d, { step: 5, min: 0, max: 300 })}
-    <p class="hint">${inp.designMetalTemp} °C (${esc(inp.metalTempBasis)}). Stainless shells read S<sub>d</sub> from Annex S Table S.2a at this temperature; 0 takes the product temperature, not below 40 °C.</p>
+    <p class="hint">${d.inp.designMetalTemp} °C (${esc(d.inp.metalTempBasis)}). Stainless shells read S<sub>d</sub> from Annex S Table S.2a at this temperature; 0 takes the product temperature, not below 40 °C.</p>
     <p class="hint">${d.geo.ratioAuto ? `Automatic: H/D ${d.geo.ratioActual} gives the lowest steel, weld and course cost for this volume.` : 'Manual H/D.'} Type a diameter or height under Geometry overrides to fix one of them.</p>
   </div>
 
@@ -734,6 +736,18 @@ function download(filename, text, mime = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+function downloadBytes(filename, bytes, mime) {
+  const blob = new Blob([bytes], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
 function boqCSV(d) {
   const rows = [['Code', 'Group', 'Description', 'Unit', 'Qty', 'Rate', 'Amount']];
   d.boq.items.forEach((i) => rows.push([i.code, i.group, i.desc, i.unit, i.qty, i.supplyRate ?? i.rate, i.supplyAmount ?? i.amount]));
@@ -1090,7 +1104,26 @@ function initAccounts() {
   });
 }
 
+// PWA app-shell cache. It only caches static files; saves and cloud sync keep
+// using localStorage and Supabase exactly as before.
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+  const go = () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => { /* offline caching is optional */ });
+  };
+  if (document.readyState === 'complete') go();
+  else window.addEventListener('load', go, { once: true });
+}
+
 function init() {
+  // On a phone the input sidebar starts closed, so the summary is the first
+  // thing on screen. The header menu button opens it.
+  const phoneQuery = window.matchMedia('(max-width: 600px)');
+  if (phoneQuery.matches) document.body.classList.add('side-hidden');
+  phoneQuery.addEventListener('change', (ev) => {
+    if (!ev.matches) document.body.classList.remove('side-hidden');
+  });
   // Start from the main save, or from the backup when the main save is missing
   // or unreadable.
   const { farm, restored } = store.loadWorking();
@@ -1344,6 +1377,8 @@ function init() {
         openPrint(reportHTML(state.design));
       } else if (a === 'print-hydrotest') {
         openPrint(hydrotestHTML(state.design));
+      } else if (a === 'print-nozzle') {
+        openPrint(nozzleScheduleHTML(state.design));
       } else if (a === 'print-drawings') {
         openPrint(drawingsHTML(state.design));
       } else if (a === 'print-boq') {
@@ -1442,6 +1477,31 @@ function init() {
 
   document.getElementById('btnPrint').addEventListener('click', () => openPrint(reportHTML(state.design)));
   document.getElementById('btnHydro').addEventListener('click', () => openPrint(hydrotestHTML(state.design)));
+  const btnDxf = document.getElementById('btnDxf');
+  if (btnDxf) {
+    btnDxf.addEventListener('click', () => {
+      try {
+        const out = dxfExport(state.design);
+        download(out.filename, out.text, 'application/dxf');
+        toast(`DXF downloaded: ${out.filename}`);
+      } catch (e) {
+        toast(`DXF export failed: ${e.message || e}`, 'warn');
+      }
+    });
+  }
+  const btnExcel = document.getElementById('btnExcel');
+  if (btnExcel) {
+    btnExcel.addEventListener('click', () => {
+      try {
+        const designs = state.tanks.map((t) => state.designs.get(t.id)).filter(Boolean);
+        const out = excelExport(designs);
+        downloadBytes(out.filename, out.data, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        toast(designs.length > 1 ? `Excel workbook downloaded: ${out.filename} (${designs.length} tanks, one sheet per tank)` : `Excel workbook downloaded: ${out.filename}`);
+      } catch (e) {
+        toast(`Excel export failed: ${e.message || e}`, 'warn');
+      }
+    });
+  }
 
   document.getElementById('projectSelect').addEventListener('change', async (e) => {
     const id = e.target.value;
@@ -1478,6 +1538,7 @@ function init() {
   initDownload();
   // Plan, status and the admin tab appear after the first licence read.
   initLicence();
+  registerServiceWorker();
 }
 
 document.addEventListener('DOMContentLoaded', init);

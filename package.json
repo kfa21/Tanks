@@ -8,12 +8,23 @@
     "serve": "bun tools/serve.js 5173",
     "start": "bun tools/serve.js 5173",
     "build:desktop": "bun desktop/build.js",
+    "android:web": "bun scripts/android-web.js",
+    "android:sync": "bun scripts/android-web.js && bun node_modules/@capacitor/cli/bin/capacitor sync android",
+    "icons": "bun scripts/make-icons.js",
     "train:ai": "bun scripts/train-ai.js",
-    "test": "bun scripts/selftest.js && bun scripts/farm-test.js && bun scripts/print-test.js && bun scripts/store-test.js",
+    "test": "bun scripts/selftest.js && bun scripts/farm-test.js && bun scripts/print-test.js && bun scripts/store-test.js && bun scripts/excel-test.js && bun scripts/dxf-test.js && bun scripts/nozzle-test.js && bun scripts/pwa-test.js",
+    "test:pwa": "bun scripts/pwa-test.js",
     "test:farm": "bun scripts/farm-test.js",
     "test:store": "bun scripts/store-test.js",
     "test:ai": "bun scripts/ai-test.js"
   },
   "keywords": ["api-650", "storage-tank", "boq", "estimation", "construction"],
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/core": "8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1"
+  }
 }

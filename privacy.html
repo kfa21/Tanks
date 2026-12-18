@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <title>Privacy policy — TankForge</title>
+  <meta name="description" content="TankForge privacy policy: what data is stored, where it is stored, and how to ask for deletion.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <style>
+    :root { --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --navy:#0b1220; --amber:#f59e0b; --bg:#f4f6f9; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:"Inter","Segoe UI",Roboto,system-ui,-apple-system,sans-serif; color:var(--ink); background:var(--bg); font-size:15px; line-height:1.6; }
+    header { background:var(--navy); color:#e2e8f0; padding:14px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; border-bottom:1px solid #1e293b; }
+    header .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:18px; color:#fff; text-decoration:none; }
+    header .brand img { width:36px; height:36px; border-radius:8px; }
+    header a { color:#fbbf24; text-decoration:none; font-weight:600; font-size:14px; }
+    header a:hover { text-decoration:underline; }
+    main { max-width:860px; margin:0 auto; padding:28px 18px 56px; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:26px 28px; box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px rgba(15,23,42,.05); }
+    h1 { font-size:28px; margin:0 0 4px; letter-spacing:-.4px; }
+    h2 { font-size:17px; margin:24px 0 6px; padding-bottom:4px; border-bottom:1px solid var(--line); }
+    p { margin:8px 0; }
+    ul { margin:8px 0 8px 20px; padding:0; }
+    li { margin:5px 0; }
+    .sub { color:var(--muted); font-size:13px; margin:0 0 18px; }
+    .note { background:#fff7ed; border:1px solid #fed7aa; color:#7c2d12; border-radius:10px; padding:12px 14px; margin:16px 0; }
+    .note b { color:#7c2d12; }
+    a { color:#0e7490; }
+    code { background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 5px; font-size:13px; }
+    footer { margin-top:22px; color:var(--muted); font-size:12px; display:flex; gap:14px; flex-wrap:wrap; justify-content:space-between; }
+    footer a { color:#0e7490; }
+    @media (max-width:560px) {
+      .card { padding:18px 16px; }
+      h1 { font-size:23px; }
+      h2 { font-size:16px; }
+      body { font-size:14px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img src="assets/icons/icon-192.png" alt="TankForge icon">TankForge</a>
+    <a href="./">← Back to TankForge</a>
+  </header>
+  <main>
+    <div class="card">
+      <h1>Privacy policy</h1>
+      <p class="sub">TankForge · Owner: Farhan Kazi · Last updated: 18 December 2026</p>
+
+      <p>This page explains what data TankForge keeps, where it is kept, and how you can ask for it to be deleted. TankForge is a storage tank design and estimating tool available at <a href="https://kfa21.github.io/Tanks/">kfa21.github.io/Tanks</a> and as an Android app.</p>
+
+      <h2>What data is stored</h2>
+      <ul>
+        <li><b>Account data:</b> your username or display name, email address, and sign-in details. If you turn on two-factor authentication, a shared secret is stored for that account.</li>
+        <li><b>Saved projects:</b> the tank farm projects you save. This includes project and client names, location, tank design inputs, estimates, schedules, checks, exported drawing data and the time the project was saved.</li>
+        <li><b>Local working copy:</b> your current tank farm and a backup copy are kept in this browser or app on your device, so the app works offline and can recover the last edit.</li>
+      </ul>
+
+      <h2>Where it is stored</h2>
+      <p>If you use the app without signing in, your data stays on your device in the browser's local storage.</p>
+      <p>If you sign in, your account and saved projects are stored in <b>Supabase</b>, a hosted database and sign-in service, in the project named <b>Tank</b> (project reference <code>sdwwwsnozhkmxzoxxrns</code>, URL <a href="https://sdwwwsnozhkmxzoxxrns.supabase.co" rel="noopener">sdwwwsnozhkmxzoxxrns.supabase.co</a>). Supabase processes this data on our behalf. Its own privacy policy is at <a href="https://supabase.com/privacy" rel="noopener">supabase.com/privacy</a>.</p>
+      <p>The app also loads its local AI model and release information from GitHub. GitHub receives the usual technical request data, such as your IP address, when your device makes that request. We do not receive that data.</p>
+
+      <h2>How it is used</h2>
+      <p>Your data is used only to run the app: to sign you in, to sync and restore your saved projects across your devices, and to keep your account secure. The AI document reader runs in your browser and does not send uploaded documents to an external AI service.</p>
+      <div class="note"><b>We do not sell or share your personal data.</b> We do not use it for advertising, and the app has no third-party analytics or tracking. We disclose data only if the law requires it.</div>
+
+      <h2>How long it is kept and how to ask for deletion</h2>
+      <p>Your account and saved projects stay in Supabase until you ask for them to be removed. You can ask for deletion at any time by opening an issue at <a href="https://github.com/kfa21/Tanks/issues" rel="noopener">github.com/kfa21/Tanks/issues</a>, or by contacting the owner, Farhan Kazi, directly. Include the email address of the account you want deleted. We will delete the account, its saved projects and the related member record.</p>
+      <p>You can also remove the local working copy and backup from your device at any time by clearing site data in your browser, or app storage in Android settings. This does not delete a cloud account; use the request above for that.</p>
+
+      <h2>Estimating aid, not a design of record</h2>
+      <p>TankForge is an estimating and proposal aid. It is not a design of record. All calculations, drawings, schedules, quantities and prices must be checked by a qualified engineer against the API 650 edition in force, the project specification and the site data before construction or purchase.</p>
+
+      <h2>Changes to this policy</h2>
+      <p>If this policy changes, the updated date at the top of this page will change. The current version is always available at this page.</p>
+    </div>
+    <footer>
+      <span>© 2026 TankForge · Owner: Farhan Kazi</span>
+      <span><a href="./">Open TankForge</a> · <a href="https://github.com/kfa21/Tanks" rel="noopener">Source code</a></span>
+    </footer>
+  </main>
+</body>
+</html>

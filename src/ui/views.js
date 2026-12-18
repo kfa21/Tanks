@@ -3,13 +3,14 @@ import * as DW from '../render/drawings.js';
 import { PLATE_THICKNESS, findCodeEdition, CODE_EDITIONS } from '../data/standards.js';
 import { CITIES, cityLabel } from '../data/cities.js';
 import { transportModes } from '../engine/commercial.js';
+import { buildNozzleSchedule } from '../engine/nozzleSchedule.js';
 
 // The page list is grouped, so the tab bar is two short rows: a category row and
 // the pages of the open category. A new page adds one line here.
 export const TAB_GROUPS = [
   { id: 'overview', label: 'Overview', tabs: ['farm', 'design', 'ai'] },
   { id: 'engineering', label: 'Engineering', tabs: ['shell', 'roof', 'layouts', 'drawings', 'model3d'] },
-  { id: 'systems', label: 'Systems & civil', tabs: ['civil', 'systems', 'attachments', 'boi'] },
+  { id: 'systems', label: 'Systems & civil', tabs: ['civil', 'systems', 'attachments', 'nozzles', 'boi'] },
   { id: 'execution', label: 'Execution', tabs: ['weld', 'itp', 'method', 'schedule', 'resources', 'materials', 'consumables', 'painting', 'insulation', 'ndt'] },
   { id: 'commercial', label: 'Commercial', tabs: ['boq', 'optimize', 'proposal', 'payment', 'logistics', 'automation'] },
   { id: 'docs', label: 'Documents', tabs: ['docs'] },
@@ -18,7 +19,7 @@ export const TAB_GROUPS = [
 const TAB_LABEL = {
   farm: 'Tank farm', design: 'Design', ai: 'AI reader', shell: 'Shell design', roof: 'Roof & bottom',
   layouts: 'Plate layouts', drawings: 'Drawings', model3d: '3D model', civil: 'Civil & bund',
-  systems: 'Fire / CP / leak', attachments: 'Attachments', boi: 'Brought-out items', weld: 'Weld plan',
+  systems: 'Fire / CP / leak', attachments: 'Attachments', nozzles: 'Nozzle schedule', boi: 'Brought-out items', weld: 'Weld plan',
   itp: 'ITP & QC', method: 'Methodology', schedule: 'Schedule', resources: 'Manpower & equipment',
   materials: 'Materials & temporary', consumables: 'Consumables', painting: 'Painting & blasting', insulation: 'Insulation', ndt: 'NDT', boq: 'BOQ',
   optimize: 'Optimised BOQ', proposal: 'Proposal', payment: 'Payment plan', logistics: 'Transport plan',
@@ -1450,10 +1451,10 @@ function attachmentsTab(d) {
   ${card('Attachment register', tbl(
     ['Code', 'Item', 'Specification', 'Qty', 'Rate', 'Amount'], registerRows, 'compact num',
   ), `${appurts.length} lines · attachment total ${M(total)}`)}
-  ${card('Nozzle schedule', tbl(
+  ${card('Nozzle & connection lines in the register', tbl(
     ['Code', 'Service', 'Size / detail', 'Qty'],
     nozzleItems.map((a) => [esc(a.code), esc(a.desc), esc(a.spec), `${a.qty} ${esc(a.unit)}`]), 'compact num',
-  ), 'confirm orientation and spacing on the GA drawing')}
+  ), 'full fabrication schedule with the 5.7.2 / 5.7.3 reinforcement check on the Nozzle schedule tab')}
   ${card('Vent & relief sizing (API 2000 screening)', `
     <div class="grid2">
       ${dl([
@@ -1485,6 +1486,58 @@ function attachmentsTab(d) {
     'Drain piping is priced per metre from roof or sump to the bund; heating coils, nozzles, traps and tracing are included only when the product must be kept hot. Insulation is a separate item and adds no heater.',
   ]))}
   <p class="footnote">Verify every size, flange rating, material and orientation against the P&ID, the project specification and the vent vendor's certified capacity before fabrication.</p>`;
+}
+
+/* --------------------------------------------------------------- nozzles */
+function nozzleScheduleTab(d) {
+  const s = buildNozzleSchedule(d);
+  const scheduleRows = s.rows.map((r) => [
+    `<strong>${esc(r.mark)}</strong>`, `<span class="nw">${esc(r.code)}</span>`, esc(r.service), esc(r.location), r.qty,
+    esc(r.sizeNps), esc(r.sizeMm), esc(r.wall),
+    esc(r.flangeRating), esc(r.flangeFacing), esc(r.flangeStandard), esc(r.projection),
+    esc(r.orientation), n0(r.heightMm), esc(r.pad), esc(r.relief), `<span class="muted small">${esc(r.remarks)}</span>`,
+  ]);
+  const checkRows = s.checks.map((c) => {
+    const hasSeam = c.checked && c.seam;
+    return [
+      `<strong>${esc(c.mark)}</strong>`, `<span class="nw">${esc(c.code)}</span>`, esc(c.location), esc(c.clause),
+      c.checked ? (c.exempt ? '0 (exempt)' : n0(c.AReq)) : '—',
+      c.checked ? n0(c.AAvail) : '—',
+      c.checked ? `${n0(c.A1)} + ${n0(c.A2)} + ${n0(c.A3)}` : '—',
+      c.checked ? badge(c.areaOK, c.exempt ? 'PASS (exempt)' : 'PASS', 'FAIL') : '—',
+      hasSeam ? `${n0(c.seam.horiz)} / ${n0(c.seam.reqHoriz)}${c.seam.bottomAlt ? ' (bottom joint exempt)' : ''}` : '—',
+      c.checked ? badge(c.seamOK, 'PASS', 'FAIL') : '—',
+      c.checked ? `${n2(c.tn)} / ${n2(c.tNeckMin)} ${badge(c.neckOK, 'ok', 'short')}` : '—',
+      c.checked && c.A3 > 0 ? `${n0(c.weldCap)} / ${n0(c.weldReq)} ${badge(c.weldOK, 'ok', 'short')}` : '—',
+      c.checked ? badge(c.ok, 'PASS', 'FAIL') : '— (not checked)',
+      `<span class="muted small">${esc(c.note)}</span>`,
+    ];
+  });
+  return `
+  ${viewHead('Nozzle schedule', 'Fabrication schedule for every shell opening and every roof or deck fitting, with the API 650 5.7.2 / 5.7.3 opening reinforcement check',
+    `<button class="btn" data-action="print-nozzle">Print nozzle schedule</button>`)}
+  <div class="kpis">
+    ${kpi('Nozzles & fittings', s.summary.total, `${s.summary.shell} shell · ${s.summary.roofDeck} roof/deck`)}
+    ${kpi('Pads required', s.summary.pads, 'from API 650 5.7.2')}
+    ${kpi('Reinforcement PASS', s.summary.pass, s.summary.fail ? `${s.summary.fail} FAIL` : 'no failures')}
+    ${kpi('Exempt (NPS 2)', s.summary.exempt, '5.7.2.1 needs no reinforcement')}
+    ${kpi('Not checked', s.summary.notChecked, 'roof/deck: inputs not in the model')}
+    ${kpi('Blank cells', 'shown “—”', 'value not held by the engine')}
+  </div>
+  ${card('Nozzle & fitting schedule', tbl(
+    ['Mark', 'Code', 'Service / description', 'Location', 'Qty', 'Size NPS', 'Size mm', 'Schedule / wall',
+      'Flange rating', 'Facing', 'Flange standard', 'Projection from shell (mm)', 'Orientation (clock / deg)',
+      'Height from bottom to centre line (mm)', 'Reinforcement pad', 'Thermal relief / vacuum breaker', 'Remarks'],
+    scheduleRows, 'compact num'),
+    `${s.summary.total} marks · one row per modelled opening · API 650 ${esc(d.inp.codeEdition)} · “—” = value not in the engine model`)}
+  ${card('Opening reinforcement check — API 650 5.7.2 and 5.7.3', tbl(
+    ['Mark', 'Code', 'Location', 'Clause', 'A required (mm²)', 'A available (mm²)', 'A1 + A2 + A3 (mm²)',
+      '5.7.2 area result', '5.7.3 seams clear / required (mm)', '5.7.3 seam result', 'Neck t (mm) / min 5.7.6.4',
+      'Pad weld cap / req (kN) 5.7.2.6', 'Result', 'Pad reason / note'],
+    checkRows, 'compact num'),
+    `${s.summary.checked} shell openings checked (${s.summary.exempt} exempt) · ${s.summary.pass} PASS · ${s.summary.fail} FAIL · ${s.summary.notChecked} roof/deck not checked`)}
+  ${card('Basis & model gaps', ul(s.basis.map((x) => `<span class="small">${esc(x)}</span>`)))}
+  <p class="footnote">This schedule is an estimating and fabrication aid, not a design of record. Verify dimensions, flange details, projection lengths and materials against the P&amp;ID, project specification and vendor data before fabrication. Values the engine does not hold are shown as “—”.</p>`;
 }
 
 /* ------------------------------------------------------- brought-out items */
@@ -1885,6 +1938,7 @@ export function renderView(tab, d, opt) {
     case 'shell': return shellTab(d);
     case 'roof': return roofTab(d);
     case 'attachments': return attachmentsTab(d);
+    case 'nozzles': return nozzleScheduleTab(d);
     case 'boi': return boiTab(d);
     case 'layouts': return layoutsTab(d);
     case 'drawings': return drawingsTab(d);
