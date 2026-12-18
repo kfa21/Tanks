@@ -37,6 +37,9 @@ jobs:
         with:
           path: _site
 
+      - name: Wait for the artifact to become visible to Pages
+        run: sleep 10
+
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4

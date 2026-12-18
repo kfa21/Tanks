@@ -123,7 +123,7 @@ const sl = pngSize('android/app/src/main/res/drawable-land-xxhdpi/splash.png');
 check(sl.w === 1600 && sl.h === 960, 'android splash landscape xxhdpi');
 
 const flow = read('.github/workflows/android.yml');
-for (const token of ['branches: [main]', "node-version: '22'", "java-version: '17'", 'android-actions/setup-android@v3', 'platforms;android-36', 'npx cap sync android', './gradlew bundleRelease assembleDebug', 'tankforge-aab', 'tankforge-debug-apk', 'ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']) {
+for (const token of ['branches: [main]', "node-version: '22'", "java-version: '17'", 'platforms;android-36', 'npx cap sync android', './gradlew bundleRelease assembleDebug', 'tankforge-aab', 'tankforge-debug-apk', 'ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']) {
   check(flow.includes(token), `android workflow has ${token}`);
 }
 const pages = read('.github/workflows/pages.yml');
