@@ -10,7 +10,7 @@ TankForge is wrapped with Capacitor 8.7.1. The web app is bundled into the APK/A
 
 ## Build on this computer (Windows, Android Studio)
 
-1. Install Android Studio with the Android 16 (API 36) SDK and JDK 17.
+1. Install Android Studio with the Android 16 (API 36) SDK and JDK 21 (Capacitor 8 compiles with Java 21; the Android Studio bundled JDK is fine).
 2. In the project folder run:
    ```bash
    bun install
@@ -25,7 +25,7 @@ TankForge is wrapped with Capacitor 8.7.1. The web app is bundled into the APK/A
 
 ## GitHub Actions build
 
-`.github/workflows/android.yml` runs on every push to `main` (and on manual dispatch). It installs Node 22, JDK 17 and the Android SDK, stages the web assets, runs `npx cap sync android`, then builds:
+`.github/workflows/android.yml` runs on every push to `main` (and on manual dispatch). It installs Node 22, JDK 21 (needed by Capacitor 8's Java 21 compile options) and the Android 16 SDK packages, stages the web assets, runs `npx cap sync android`, then builds:
 
 - `bundleRelease` — the Play Store App Bundle (AAB)
 - `assembleDebug` — a debug APK for phone testing
