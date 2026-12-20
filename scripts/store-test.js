@@ -279,6 +279,28 @@ console.log('\n=== Sign up and sign in with email and password');
   check('the name is remembered', s.currentUser().email === 'new@example.com');
 }
 
+console.log('\n=== Offline and unreachable server give different messages');
+{
+  const storage = fakeStorage();
+  const down = {
+    async signIn() { const e = new Error('Failed to fetch'); e.network = true; throw e; },
+  };
+  const sDown = createStore({ storage, config: CONFIG, backend: down });
+  const serverDown = await sDown.signIn('a@example.com', 'secret-a').then(() => '', (e) => e.message);
+  check('unreachable server names the cloud server', /Cannot reach the cloud server \(example\.supabase\.co\)/.test(serverDown), serverDown);
+  check('unreachable server says the internet works', /internet works/.test(serverDown), serverDown);
+  const hadNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
+  try {
+    const offline = await sDown.signIn('a@example.com', 'secret-a').then(() => '', (e) => e.message);
+    check('offline shows the no connection message', /No connection\. Check your internet/.test(offline), offline);
+    check('offline message does not blame the server', !/cloud server/.test(offline), offline);
+  } finally {
+    if (hadNav) Object.defineProperty(globalThis, 'navigator', hadNav);
+    else delete globalThis.navigator;
+  }
+}
+
 console.log('\n=== Sign in, save, list, load and delete through the backend');
 {
   const storage = fakeStorage();

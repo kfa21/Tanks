@@ -24,7 +24,9 @@ const NOT_SET_UP = 'Cloud sync is not set up. See SETUP.md.';
 
 // Supabase says why a sign-in failed in its own words. Turn the common cases
 // into one plain sentence, and keep the rest short enough to show in a toast.
-function friendlyAuthError(err) {
+// A failed fetch has two causes: this device is offline, or the internet works
+// but the cloud server cannot be reached (paused or deleted project, DNS down).
+function friendlyAuthError(err, serverUrl) {
   const msg = String((err && err.message) || '');
   if (/invalid login credentials/i.test(msg)) return new Error('Wrong email or password.');
   if (/email not confirmed/i.test(msg)) return new Error('This email is not confirmed. Turn off "Confirm email" in Supabase.');
@@ -33,7 +35,13 @@ function friendlyAuthError(err) {
   if (/unable to validate email|invalid email|invalid format/i.test(msg)) return new Error('That email address does not look right.');
   if (/invalid.*(totp|code)|code.*(invalid|expired)|mfa.*(invalid|expired)/i.test(msg)) return new Error('That code is not right. Enter the current 6-digit code.');
   if (/rate limit|too many/i.test(msg)) return new Error('Too many attempts. Wait a minute and try again.');
-  if (/failed to fetch|networkerror|load failed|fetch failed/i.test(msg)) return new Error('No connection. Try again when you are online.');
+  if ((err && err.network) || /failed to fetch|networkerror|load failed|fetch failed/i.test(msg)) {
+    const offline = typeof navigator !== 'undefined' && navigator && navigator.onLine === false;
+    if (offline) return new Error('No connection. Check your internet and try again.');
+    let host = '';
+    try { host = serverUrl ? new URL(serverUrl).host : ''; } catch (e) { /* no URL */ }
+    return new Error(`Cannot reach the cloud server${host ? ` (${host})` : ''}. Your internet works, so the server may be paused or down. Check the Supabase project, or try again later.`);
+  }
   return new Error(msg ? `Sign-in failed: ${msg}` : 'Sign-in failed.');
 }
 
@@ -153,7 +161,12 @@ function supabaseBackend(config) {
     return h;
   };
   const call = async (url, opts) => {
-    const res = await fetch(url, opts);
+    let res;
+    try { res = await fetch(url, opts); } catch (e) {
+      const err = new Error((e && e.message) || 'Failed to fetch');
+      err.network = true;
+      throw err;
+    }
     if (!res.ok) {
       let msg = `Request failed (${res.status})`;
       try {
@@ -255,6 +268,7 @@ function supabaseBackend(config) {
 export function createStore({ storage = defaultStorage, config = CONFIG, backend = null, now = () => new Date() } = {}) {
   const enabled = Boolean(config && config.supabaseUrl && config.supabaseAnonKey);
   const api = backend || (enabled ? supabaseBackend(config) : null);
+  const authError = (e) => friendlyAuthError(e, config && config.supabaseUrl);
 
   const getRaw = (k) => {
     try { return storage ? storage.getItem(k) : null; } catch (e) { return null; }
@@ -523,10 +537,10 @@ export function createStore({ storage = defaultStorage, config = CONFIG, backend
     if (!mail) throw new Error('Enter your email.');
     if (pass.length < 6) throw new Error('The password must be at least 6 characters.');
     let data;
-    try { data = await api.signUp(mail, pass); } catch (e) { throw friendlyAuthError(e); }
+    try { data = await api.signUp(mail, pass); } catch (e) { throw authError(e); }
     let session = data && data.access_token ? toSession(data) : null;
     if (!session) {
-      try { session = await api.signIn(mail, pass); } catch (e) { throw friendlyAuthError(e); }
+      try { session = await api.signIn(mail, pass); } catch (e) { throw authError(e); }
     }
     writeSession(session);
     setStatus('signed-in');
@@ -543,7 +557,7 @@ export function createStore({ storage = defaultStorage, config = CONFIG, backend
     if (!mail) throw new Error('Enter your email.');
     if (!String(password || '')) throw new Error('Enter your password.');
     let session;
-    try { session = await api.signIn(mail, String(password)); } catch (e) { throw friendlyAuthError(e); }
+    try { session = await api.signIn(mail, String(password)); } catch (e) { throw authError(e); }
     if (needsSecondFactor(session)) {
       pending = session;
       setRaw(PENDING_KEY, JSON.stringify(session));
@@ -621,7 +635,7 @@ export function createStore({ storage = defaultStorage, config = CONFIG, backend
       await loadLicence();
       return next.user;
     } catch (e) {
-      throw friendlyAuthError(e);
+      throw authError(e);
     }
   }
 
@@ -643,7 +657,7 @@ export function createStore({ storage = defaultStorage, config = CONFIG, backend
     if (!s) throw new Error('Sign in first.');
     let f;
     try { f = await api.enrollTotp(s.accessToken, 'TankForge'); }
-    catch (e) { throw friendlyAuthError(e); }
+    catch (e) { throw authError(e); }
     const totp = (f && f.totp) || {};
     if (!f || !f.id) throw new Error('Could not start 2FA. Try again.');
     return { id: f.id, secret: totp.secret || '', qr: totp.qr_code || '' };
@@ -665,7 +679,7 @@ export function createStore({ storage = defaultStorage, config = CONFIG, backend
       setStatus('signed-in');
       return next.user;
     } catch (e) {
-      throw friendlyAuthError(e);
+      throw authError(e);
     }
   }
 
@@ -674,7 +688,7 @@ export function createStore({ storage = defaultStorage, config = CONFIG, backend
     const s = await ensureSession();
     if (!s) throw new Error('Sign in first.');
     try { await api.unenrollTotp(s.accessToken, factorId); }
-    catch (e) { throw friendlyAuthError(e); }
+    catch (e) { throw authError(e); }
     return true;
   }
 
