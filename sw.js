@@ -2,7 +2,7 @@
 // It caches the static app shell so the page opens offline. It never touches
 // localStorage, IndexedDB, saved projects, or cross-origin requests (Supabase,
 // GitHub), so normal saves and cloud sync work exactly as before.
-const CACHE = 'tankforge-shell-v2';
+const CACHE = 'tankforge-shell-v3';
 const SHELL = [
   './',
   './index.html',

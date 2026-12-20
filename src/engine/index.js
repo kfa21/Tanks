@@ -70,7 +70,7 @@ export function defaultInput() {
     mix: false, sealPrimary: 'auto', sealSecondary: 'auto', hoursPerDay: 12, resOvr: {}, paintSpec: 'auto',
     // The base code edition, the shell method and the girder choice are stored
     // with the project, so an old file reopens on the basis it was made with.
-    shellMethod: 'one-foot', girderTop: 'auto', girderInt: 'auto',
+    shellMethod: 'auto', girderTop: 'auto', girderInt: 'auto',
     // Annex F internal design pressure, kPa gauge; 0 = atmospheric tank.
     designPressure: 0,
     clientScope: Object.fromEntries(CLIENT_SCOPE.map((s) => [s.id, false])),
@@ -161,7 +161,7 @@ export function normalizeInput(raw = {}) {
   // Code edition and shell method are resolved to a known value, so a stored
   // label from an older file still opens on the right basis.
   inp.codeEdition = findCodeEdition(inp.codeEdition).label;
-  inp.shellMethod = inp.shellMethod === 'vdp' ? 'vdp' : 'one-foot';
+  inp.shellMethod = ['vdp', 'one-foot', 'auto'].includes(inp.shellMethod) ? inp.shellMethod : 'auto';
   inp.girderTop = inp.girderTop || 'auto';
   inp.girderInt = inp.girderInt || 'auto';
   // Annex F design pressure, kPa gauge. Above 18 kPa the F.1.1 check fails.

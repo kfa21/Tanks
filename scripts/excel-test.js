@@ -418,8 +418,11 @@ function verifySingleTank(d, label) {
 }
 
 /* ---------------------------------------------------------------- tests */
+// Pinned to the one-foot method: the pilot price below is the hand-checked
+// one-foot basis. The automatic shell method has its own checks in selftest.
 const crude = computeDesign(normalizeInput({
   ...defaultInput(), fluidId: 'crude', tankType: 'efr', volume: 30000,
+  shellMethod: 'one-foot',
   projectName: 'Crude Oil Tank Farm', tankTag: 'TK-101',
 }));
 const diesel = computeDesign(defaultInput());

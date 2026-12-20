@@ -627,7 +627,7 @@ function shellTab(d) {
   return `
   ${viewHead('Shell course design', `${esc(ed.label)} · ${shell.methodLabel} method ${shell.method === 'vdp' ? `§${ed.vdp}` : `§${ed.ed}`} · ${esc(mat.name)} · ${inp.designMetalTemp} °C · Sd ${mat.Sd} MPa${mat.annexM ? ' (Annex M)' : ''} · St ${mat.St} MPa`)}
   <div class="kpis">
-    ${kpi('Method in use', shell.methodLabel, shell.method === 'vdp' ? `§${ed.vdp}: design point iterated per course` : `§${ed.ed}: design point at 0.3 m`)}
+    ${kpi('Method in use', shell.methodLabel, shell.auto ? 'auto: best permitted value for this tank' : shell.method === 'vdp' ? `§${ed.vdp}: design point iterated per course` : `§${ed.ed}: design point at 0.3 m`)}
     ${kpi('Courses', geo.nCourses, geo.courseOverride ? 'manual schedule' : `${inp.plateWidth} mm plate width`)}
     ${kpi('Max plate thickness', `${shell.maxT} mm`, `CA ${inp.ca} mm included`)}
     ${kpi('Shell steel', `${n1(shell.shellWeight / 1000)} t`, shell.method === 'vdp' && shell.savingKg > 0 ? `${n1(shell.savingKg / 1000)} t less than the one-foot method` : `${n0(shell.shellArea)} m² developed`)}
@@ -636,10 +636,12 @@ function shellTab(d) {
   ${card('Shell design method', `
     <label class="field"><span>Method — one per project, stored with it</span>
       <select data-field="shellMethod">
+        <option value="auto" ${inp.shellMethod === 'auto' ? 'selected' : ''}>Auto — best value for this tank</option>
         <option value="one-foot" ${inp.shellMethod === 'one-foot' ? 'selected' : ''}>One-foot method — §${esc(ed.ed)}</option>
         <option value="vdp" ${inp.shellMethod === 'vdp' ? 'selected' : ''}>Variable design point method — §${esc(ed.vdp)}</option>
       </select>
     </label>
+    ${shell.auto ? `<p class="muted small"><strong>${esc(shell.auto.why)}</strong></p>` : ''}
     <p class="muted small">The variable design point method is the full §${esc(ed.vdp)} procedure, iterated to convergence for every course: the bottom course from 5.6.4.4 capped at the one-foot value, the second course by the 5.6.4.5 ratio, and each upper course by 5.6.4.6 to 5.6.4.8 (design point x = min of x1, x2, x3, iterated until the thickness stops changing). It uses the same allowable stress, Table 5.6a minimum and hydrostatic test check as the one-foot method. Applicability 5.6.4.1: L = sqrt(500 D t) = ${n0(shell.vdp.info.L)} mm, L/H = ${n1(shell.vdp.info.LH)} against the limit ${n1(shell.vdp.info.limit)} — ${shell.vdp.info.applies51 ? 'permitted' : 'not permitted'}. ${inp.shellMethod === 'vdp' ? '' : 'The one-foot method is the more conservative of the two.'}</p>
     ${shell.method === 'vdp' ? `<p class="muted small">It gives a thinner plate in ${shell.thinnerCourses} of ${shell.courses.length} courses, ${n1(shell.savingKg / 1000)} t less steel (${shell.savingPct}% of the shell).</p>` : ''}
   `, 'the chosen method drives the BOQ, layouts, drawings and documents')}
@@ -1615,7 +1617,7 @@ function optimizeTab(d, opt) {
   ), `${opt.all.length} of ${opt.all.length} configurations shown`)}
   ${card('What is optimised', ul([
     'Height/diameter ratio from 0.28 to 0.80 and course plate width from 1800 to 3000 mm (11 × 5 = 55 configurations).',
-    'Every candidate is fully re-designed: shell thickness by API 650 one-foot method, bottom/annular, roof structure, foundation, bund, fire, CP, leak detection, weld quantities and full BOQ.',
+    'Every candidate is fully re-designed: shell thickness by the chosen or automatic API 650 shell method, bottom/annular, roof structure, foundation, bund, fire, CP, leak detection, weld quantities and full BOQ.',
     'Objective: minimum total installed cost (steel, civil, coatings, NDT, testing, systems), not steel weight alone.',
     'Candidates below the requested working capacity, above 30 m shell height or requiring plate over 60 mm are marked infeasible.',
     'Trade-off: wider plate reduces courses and weld length but increases plate bending cost; the optimizer prices both through the same rate library.',

@@ -146,6 +146,7 @@ function sidebarHTML(d) {
       ${CODE_EDITIONS.map((e) => `<option value="${esc(e.label)}" ${d.inp.codeEdition === e.label ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}
     </select></label>
     <label class="field"><span>Shell method</span><select data-field="shellMethod">
+      <option value="auto" ${d.inp.shellMethod === 'auto' ? 'selected' : ''}>Auto — best value for this tank</option>
       <option value="one-foot" ${d.inp.shellMethod === 'one-foot' ? 'selected' : ''}>One-foot method — 5.6.3.2</option>
       <option value="vdp" ${d.inp.shellMethod === 'vdp' ? 'selected' : ''}>Variable design point — 5.6.4</option>
     </select></label>
@@ -163,7 +164,7 @@ function sidebarHTML(d) {
         ${GIRDER_SECTIONS.map((s) => `<option value="${s.id}" ${d.inp.girderInt === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
       </select></label>
     </div>
-    <p class="hint">The edition sets the clause numbers in the report. The shell method and the girder choice are stored with the project.</p>
+    <p class="hint">${d.shell.auto ? `${esc(d.shell.auto.why)} ` : `${esc(d.shell.methodLabel)} method in use. `}The edition sets the clause numbers in the report. The shell method and the girder choice are stored with the project.</p>
   </div>
 
   <div class="side-group">

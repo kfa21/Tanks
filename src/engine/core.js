@@ -352,8 +352,27 @@ export function buildShell(geo, inp, mat) {
   const geoEff = headExtra > 0 ? { ...geo, liquidLevel: geo.liquidLevel + headExtra } : geo;
   const one = shellCourses(geoEff, inp, mat, 'one-foot');
   const vdp = vdpCourses(geoEff, inp, mat);
-  const method = inp.shellMethod === 'vdp' ? 'vdp' : 'one-foot';
+  // Auto: pick the shell method that gives the best value for the selected
+  // code edition, product and volume. The variable design point method is used
+  // when 5.6.4.1 permits it and it gives a lighter shell than the one-foot
+  // method, or when the one-foot method is not allowed above 61 m diameter
+  // (5.6.3.1). Otherwise the one-foot method is used. A saved project keeps
+  // the method it was made with; only 'auto' is resolved here.
+  const auto = inp.shellMethod === 'auto';
+  const vdpOK = vdp.vdpInfo.applies51;
+  const overOneFoot = geo.D > 61 + 1e-9;
+  const vdpChosen = inp.shellMethod === 'vdp' || (auto && vdpOK && (overOneFoot || vdp.shellWeight < one.shellWeight - 1e-9));
+  const method = vdpChosen ? 'vdp' : 'one-foot';
   const chosen = method === 'vdp' ? vdp : one;
+  const autoSavingKg = r2(one.shellWeight - vdp.shellWeight, 0);
+  const autoSavingPct = r2((autoSavingKg / Math.max(one.shellWeight, 1)) * 100, 1);
+  const autoWhy = method === 'vdp'
+    ? (overOneFoot && !(vdpOK && autoSavingKg > 0)
+      ? `Auto: variable design point method (§5.6.4). The one-foot method is not permitted above 61 m diameter (5.6.3.1).`
+      : `Auto: variable design point method (§5.6.4). It is permitted for this tank (L/H ${vdp.vdpInfo.LH} <= ${vdp.vdpInfo.limit}) and saves ${autoSavingKg} kg of shell steel (${autoSavingPct}% of the shell).`)
+    : !vdpOK
+      ? `Auto: one-foot method (§5.6.3.2). The variable design point method is not permitted here because L/H ${vdp.vdpInfo.LH} is above the 5.6.4.1 limit of ${vdp.vdpInfo.limit}.`
+      : `Auto: one-foot method (§5.6.3.2). The variable design point method is permitted but gives the same plate thicknesses for this product and volume.`;
   const plateLength = Number(inp.plateLength) || 6000;
   const courses = chosen.courses.map((c, i) => {
     const o = one.courses[i];
@@ -387,6 +406,7 @@ export function buildShell(geo, inp, mat) {
     courses, shellWeight: chosen.shellWeight, maxT: chosen.maxT,
     shellArea: r2(Math.PI * geo.D * geo.H, 1), plateLength,
     method, methodLabel: method === 'vdp' ? 'Variable design point' : 'One-foot',
+    auto: auto ? { active: true, chose: method, permitted: vdpOK, savingKg: autoSavingKg, savingPct: autoSavingPct, why: autoWhy } : null,
     oneFoot: { shellWeight: one.shellWeight, maxT: one.maxT, thickness: one.courses.map((c) => c.t) },
     vdp: { shellWeight: vdp.shellWeight, maxT: vdp.maxT, thickness: vdp.courses.map((c) => c.t), info: vdp.vdpInfo, iterations: vdp.courses.map((c) => (c.vdp ? c.vdp.iterations : 1)), xs: vdp.courses.map((c) => (c.vdp ? c.vdp.x : 300)) },
     savingKg,
@@ -1013,9 +1033,9 @@ export function buildChecks(geo, inp, mat, shell, roof, bottom, loads, anchor, f
   const overOneFoot = shell.method === 'one-foot' && geo.D > 61 + 1e-9;
   add('Shell design method', overOneFoot ? 'one-foot method only up to 61 m diameter (5.6.3.1)' : 'one method for the whole shell',
     `${shell.methodLabel} method${shell.method === 'vdp' ? ` (${thin} of ${shell.courses.length} courses thinner than the one-foot result, ${(shell.savingKg / 1000).toFixed(1)} t saved)` : ''}${overOneFoot ? `; D ${geo.D} m is above the 61 m one-foot limit` : ''}`,
-    shell.courses.every((c) => c.manual || c.t >= Math.max(c.tReq, c.tMin, c.tTest) - 1e-6) && !overOneFoot, shell.method === 'vdp'
+    shell.courses.every((c) => c.manual || c.t >= Math.max(c.tReq, c.tMin, c.tTest) - 1e-6) && !overOneFoot, `${shell.auto ? `${shell.auto.why} ` : ''}${shell.method === 'vdp'
       ? 'Variable design point: the design point is the greater of the course mid-height and 0.3 m above the bottom. The one-foot thickness is shown beside it for comparison, and the Table 5.6a minimum and the test check still apply to every course.'
-      : `One-foot method: the design point is 0.3 m above the bottom of each course. The variable design point thickness is shown beside it for comparison.${overOneFoot ? ' 5.6.3.1 does not allow the one-foot method above 61 m diameter; choose the variable design point method.' : ''}`);
+      : `One-foot method: the design point is 0.3 m above the bottom of each course. The variable design point thickness is shown beside it for comparison.${overOneFoot ? ' 5.6.3.1 does not allow the one-foot method above 61 m diameter; choose the variable design point method.' : ''}`}`);
   add('Shell minimum thickness (Table 5.6a)', `${minT} mm + CA ${inp.ca} mm`, `governing ${shell.maxT} mm`,
     shell.courses.every((c) => c.t >= minT + Number(inp.ca)), 'Table 5.6a is a nominal minimum. This build adds the corrosion allowance to it, which is stricter than the code.');
   add('Hydrostatic test thickness (5.6.1.1)', 't_prov >= t_test', shell.courses.every((c) => c.hydroTestOK) ? 'all courses OK' : 'increase plate thickness',

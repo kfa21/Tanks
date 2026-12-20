@@ -907,8 +907,31 @@ const shellBoqOK = oneBig.shell.oneFoot.thickness.join(',') === '25,25,20,18,15,
   && vdpBig.boq.total < oneBig.boq.total
   && vdpBig.boq.items.find((i) => i.code === 'A-01').qty < oneBig.boq.items.find((i) => i.code === 'A-01').qty;
 if (!shellBoqOK) { console.log('  FAIL the chosen shell method does not reach the BOQ'); failed++; }
-if (normalizeInput({ shellMethod: 'vdp' }).shellMethod !== 'vdp' || normalizeInput({ shellMethod: 'x' }).shellMethod !== 'one-foot') {
+if (normalizeInput({ shellMethod: 'vdp' }).shellMethod !== 'vdp' || normalizeInput({ shellMethod: 'one-foot' }).shellMethod !== 'one-foot'
+  || normalizeInput({ shellMethod: 'auto' }).shellMethod !== 'auto' || normalizeInput({}).shellMethod !== 'auto'
+  || normalizeInput({ shellMethod: 'x' }).shellMethod !== 'auto') {
   console.log('  FAIL shell method is not stored with the project'); failed++;
+}
+// Auto picks the best permitted shell method for the code, product and volume:
+// the large crude tank takes the lighter variable design point method, and a
+// small diesel tank stays on the one-foot method when it gives the same plate.
+const autoBig = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', shellMethod: 'auto' });
+const autoSmall = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 5000, shellMethod: 'auto' });
+console.log(`auto shell method: crude 30,000 m3 -> ${autoBig.shell.method} (${autoBig.shell.auto.why}) | diesel 5,000 m3 -> ${autoSmall.shell.method} (${autoSmall.shell.auto.why})`);
+if (autoBig.shell.method !== 'vdp' || autoBig.shell.auto.chose !== 'vdp' || autoBig.inp.shellMethod !== 'auto'
+  || autoBig.shell.shellWeight !== vdpBig.shell.vdp.shellWeight
+  || !autoBig.shell.auto.why.includes('saves')
+  || autoSmall.shell.method !== 'one-foot' || autoSmall.shell.auto.chose !== 'one-foot' || autoSmall.inp.shellMethod !== 'auto'
+  || !autoSmall.shell.auto.why.includes('same plate thicknesses')) {
+  console.log('  FAIL auto shell method does not pick the best permitted value'); failed++;
+}
+// A product with a higher density and corrosion allowance can change the pick:
+// the auto choice follows the product and the volume, not a fixed default.
+const autoDense = computeDesign({ ...defaultInput(), fluidId: 'brine', volume: 30000, tankType: 'efr', shellMethod: 'auto' });
+const autoDieselBig = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 30000, tankType: 'efr', shellMethod: 'auto' });
+if (autoDense.shell.method !== autoDense.shell.auto.chose || autoDieselBig.shell.method !== autoDieselBig.shell.auto.chose
+  || !autoDense.shell.auto.why || autoDense.inp.shellMethod !== 'auto') {
+  console.log('  FAIL auto shell method does not follow product and volume'); failed++;
 }
 // The hydrostatic test check and the Table 5.6a minimum still apply to the variable method.
 if (!vdpOn.shell.courses.every((c) => c.hydroTestOK && c.t >= 8)) { console.log('  FAIL variable method skipped the minimum or the test check'); failed++; }
@@ -1014,7 +1037,9 @@ const fixedG = computeDesign({ ...defaultInput(), fluidId: 'diesel', volume: 500
 if (fixedG.openTop || fixedG.top) { console.log('  FAIL fixed roof still designs a top ring'); failed++; }
 
 // Worked example: bottom plate minimum (API 650 5.4.1) and annular ring (5.5.1-5.5.3).
-const bEx = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr' });
+// Pinned to the one-foot method: these are hand checks for that basis. The
+// automatic shell method is checked on its own below.
+const bEx = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', shellMethod: 'one-foot' });
 const bot = bEx.bottom;
 console.log(`\nbottom/annular: tBottom ${bot.tBottom} mm (min ${bot.calc.bottom.minThickness}), annular ${bot.annular} ${bot.wAnn}x${bot.tAnn} mm, trigger ${bot.calc.annular.trigger.requiredByCode}`);
 // Bottom plate minimum check.
@@ -1223,8 +1248,8 @@ if (!(bEx.mat.id === 'A36' && bEx.materialAuto && bEx.materialAuto.fromId === 'A
   && bEx.materialChecks.rows.every((r) => r.status !== 'fail')
   && bEx.materialAdvice.autoSelected && bEx.materialAdvice.ok)) { console.log('  FAIL automatic material selection for the crude tank is missing or wrong'); failed++; }
 // An explicit permitted grade is never changed (A516-70 crude, A36 crude).
-const a516Crude = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', materialId: 'A516-70' });
-const a36Crude = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', materialId: 'A36' });
+const a516Crude = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', materialId: 'A516-70', shellMethod: 'one-foot' });
+const a36Crude = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 30000, tankType: 'efr', materialId: 'A36', shellMethod: 'one-foot' });
 if (!(a516Crude.mat.id === 'A516-70' && !a516Crude.materialAuto && a516Crude.materialChecks.ok
   && a36Crude.mat.id === 'A36' && !a36Crude.materialAuto && a36Crude.materialChecks.ok
   && a36Crude.boq.total === 138725392 && a516Crude.boq.total === 142591653
