@@ -1202,7 +1202,7 @@ function init() {
     if (t.dataset && t.dataset.courseThk !== undefined) {
       const i = Number(t.dataset.courseThk);
       const thk = [...(state.input.courseThk || [])];
-      thk[i] = Number(t.value) || 0;
+      thk[i] = Math.round((Number(t.value) || 0) * 100) / 100;
       state.input.courseThk = thk;
       recompute();
       return;
@@ -1318,6 +1318,16 @@ function init() {
         state.input.courseThk = [];
         recompute();
         toast('Manual course schedule cleared');
+      } else if (a === 'clear-thickness-overrides') {
+        state.input.courseOverride = false;
+        state.input.courseCount = 0;
+        state.input.courseWidths = [];
+        state.input.courseThk = [];
+        state.input.tBottomManual = false; state.input.tBottom = 0;
+        state.input.tAnnManual = false; state.input.tAnn = 0;
+        state.input.tRoofManual = false; state.input.tRoof = 0;
+        recompute();
+        toast('Plate thickness overrides cleared');
       } else if (a === 'auto-recommended') {
         state.input.autoSet = '';
         recompute();

@@ -287,6 +287,22 @@ console.log(`\nmanual schedule: ${widths.join('/')} mm widths, ${thks.join('/')}
 if (!manOK) { console.log('  FAIL manual course / thickness overrides not applied'); failed++; }
 if (!man.shell.courses.every((c) => c.manual && c.governedBy === 'manual override')) { console.log('  FAIL manual flag not set on courses'); failed++; }
 
+// Manual plate thickness accepts two decimal places, and the roof override
+// works on a floating roof as well as a fixed roof.
+const dec = computeDesign({
+  ...defaultInput(), fluidId: 'diesel', volume: 2000, tankType: 'fixed-cone',
+  tBottomManual: true, tBottom: 8.25, tAnnManual: true, tAnn: 10.75, tRoofManual: true, tRoof: 6.25,
+});
+const decOK = dec.bottom.tBottom === 8.25 && dec.bottom.tAnn === 10.75 && dec.roof.deckT === 6.25;
+console.log(`two-decimal overrides: bottom ${dec.bottom.tBottom} mm, annular ${dec.bottom.tAnn} mm, roof ${dec.roof.deckT} mm`);
+if (!decOK) { console.log('  FAIL two-decimal plate thickness overrides not applied'); failed++; }
+
+const efrBase = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 20000, tankType: 'efr' });
+const efrOvr = computeDesign({ ...defaultInput(), fluidId: 'crude', volume: 20000, tankType: 'efr', tRoofManual: true, tRoof: 6.5 });
+const efrOK = efrOvr.roof.deckT === 6.5 && efrOvr.roof.roofManual && efrOvr.roof.weight > efrBase.roof.weight;
+console.log(`floating roof override: deck ${efrBase.roof.deckT} -> ${efrOvr.roof.deckT} mm, roof weight ${Math.round(efrBase.roof.weight)} -> ${Math.round(efrOvr.roof.weight)} kg`);
+if (!efrOK) { console.log('  FAIL roof plate override not applied to a floating roof'); failed++; }
+
 const thin = computeDesign({
   ...defaultInput(), fluidId: 'diesel', volume: 2000, tankType: 'fixed-cone',
   courseOverride: true, courseCount: 3, courseWidths: [2400, 2000, 1600], courseThk: [4, 4, 4],

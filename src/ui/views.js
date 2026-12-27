@@ -1,6 +1,6 @@
 // HTML renderers for each workspace tab.
 import * as DW from '../render/drawings.js';
-import { PLATE_THICKNESS, findCodeEdition, CODE_EDITIONS } from '../data/standards.js';
+import { findCodeEdition, CODE_EDITIONS } from '../data/standards.js';
 import { CITIES, cityLabel } from '../data/cities.js';
 import { transportModes } from '../engine/commercial.js';
 import { buildNozzleSchedule } from '../engine/nozzleSchedule.js';
@@ -9,7 +9,7 @@ import { buildNozzleSchedule } from '../engine/nozzleSchedule.js';
 // the pages of the open category. A new page adds one line here.
 export const TAB_GROUPS = [
   { id: 'overview', label: 'Overview', tabs: ['farm', 'design', 'ai'] },
-  { id: 'engineering', label: 'Engineering', tabs: ['shell', 'roof', 'layouts', 'drawings', 'model3d'] },
+  { id: 'engineering', label: 'Engineering', tabs: ['shell', 'roof', 'overrides', 'layouts', 'drawings', 'model3d'] },
   { id: 'systems', label: 'Systems & civil', tabs: ['civil', 'systems', 'attachments', 'nozzles', 'boi'] },
   { id: 'execution', label: 'Execution', tabs: ['weld', 'itp', 'method', 'schedule', 'resources', 'materials', 'consumables', 'painting', 'insulation', 'ndt'] },
   { id: 'commercial', label: 'Commercial', tabs: ['boq', 'optimize', 'proposal', 'payment', 'logistics', 'automation'] },
@@ -17,7 +17,7 @@ export const TAB_GROUPS = [
 ];
 
 const TAB_LABEL = {
-  farm: 'Tank farm', design: 'Design', ai: 'AI reader', shell: 'Shell design', roof: 'Roof & bottom',
+  farm: 'Tank farm', design: 'Design', ai: 'AI reader', shell: 'Shell design', roof: 'Roof & bottom', overrides: 'Overrides',
   layouts: 'Plate layouts', drawings: 'Drawings', model3d: '3D model', civil: 'Civil & bund',
   systems: 'Fire / CP / leak', attachments: 'Attachments', nozzles: 'Nozzle schedule', boi: 'Brought-out items', weld: 'Weld plan',
   itp: 'ITP & QC', method: 'Methodology', schedule: 'Schedule', resources: 'Manpower & equipment',
@@ -73,11 +73,14 @@ const dl = (pairs) => `<dl class="dl">${pairs.map(([k, v]) => `<div><dt>${k}</dt
 
 const pct = (v) => `${Math.round((Number(v) || 0) * 100)}%`;
 
-const editNum = (label, name, manualName, inp, autoVal, disabled = false) => `<label class="field"><span>${label}</span>
+const editNum = (label, name, manualName, inp, autoVal, disabled = false) => {
+  const val = inp[manualName] && Number(inp[name]) > 0 ? Number(inp[name]) : Number(autoVal);
+  return `<label class="field"><span>${label}</span>
   <div class="inline">
-    <input type="number" data-field="${name}" value="${inp[manualName] && Number(inp[name]) > 0 ? inp[name] : autoVal}" step="1" min="4" max="80" ${inp[manualName] ? '' : 'disabled'} ${disabled ? 'disabled' : ''}>
+    <input type="number" data-field="${name}" value="${Number.isFinite(val) ? val.toFixed(2) : ''}" step="0.01" min="0" max="80" ${inp[manualName] ? '' : 'disabled'} ${disabled ? 'disabled' : ''}>
     <label class="mini"><input type="checkbox" data-check="${manualName}" ${inp[manualName] ? 'checked' : ''} ${disabled ? 'disabled' : ''}> override</label>
   </div></label>`;
+};
 
 /* ------------------------------------------------------------------- design */
 function clauseTable(rows) {
@@ -656,24 +659,7 @@ function shellTab(d) {
     ['Thickness, bottom to top', shell.oneFoot.thickness.join(' / '), shell.vdp.thickness.join(' / '), ''],
     ['In use', shell.method === 'one-foot' ? badge(true, 'selected') : '—', shell.method === 'vdp' ? badge(true, 'selected') : '—', ''],
   ], 'compact num'), 'both always computed, so the comparison is live')}
-  ${card('Manual course schedule', `
-    <label class="field check"><input type="checkbox" data-check="courseOverride" ${inp.courseOverride ? 'checked' : ''}> Override the number of courses, each course width and each course thickness</label>
-    <div class="two">
-      <label class="field"><span>Number of courses</span><input type="number" data-course-count="1" min="1" max="40" step="1" value="${geo.nCourses}" ${inp.courseOverride ? '' : 'disabled'}></label>
-      <label class="field"><span>Shell height (sum of widths)</span><input type="text" value="${n2(geo.H)} m" disabled></label>
-    </div>
-    <div class="tbl-wrap"><table class="course-edit"><thead><tr><th>Course</th><th>Width (mm)</th><th>Thickness (mm)</th><th>Required (mm)</th><th>Status</th></tr></thead><tbody>
-      ${shell.courses.map((c, i) => `<tr>
-        <td>C${c.no}</td>
-        <td><input type="number" data-course-width="${i}" value="${Math.round(c.height * 1000)}" min="300" max="4000" step="50" ${inp.courseOverride ? '' : 'disabled'}></td>
-        <td><select data-course-thk="${i}" ${inp.courseOverride ? '' : 'disabled'}>${PLATE_THICKNESS.map((t) => `<option value="${t}" ${t === c.t ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
-        <td>${n2(c.tReq)}<br><span class="muted small">Table 5.6a min + CA ${n2(c.tMin)}</span></td>
-        <td>${c.manual ? badge(c.manualOK, 'manual OK', 'below required') : '<span class="muted">auto</span>'}</td>
-      </tr>`).join('')}
-    </tbody></table></div>
-    <p class="muted small">Widths set the shell height (currently ${n2(geo.H)} m); the volume check flags any shortfall against the required ${n0(inp.volume)} m³. Each thickness is still checked against the one-foot method and the Table 5.6a minimum.</p>
-    ${inp.courseOverride ? '<button class="link" data-action="reset-courses">Clear the manual schedule</button>' : ''}
-  `, inp.courseOverride ? `${geo.nCourses} courses, manual` : 'automatic from volume and plate width')}
+  <p class="muted small">Manual course schedule and plate thickness overrides are on the <button class="link" data-tab="overrides">Overrides</button> page.</p>
   ${card('Course schedule — chosen method', tbl(
     ['Course', 'Bottom elev. (m)', 'Height (m)', 'H (m)', 'Design point (m)', 'Head to design point (m)', 't design (mm)', 't test (mm)', 't design + CA (mm)', 'Table 5.6a min + CA (mm)', 't provided (mm)', 'Governed by', 'Plates', 'Weight (kg)'],
     shell.courses.map((c) => [c.no, n2(c.elevBottom), n2(c.height), n2(c.Hx), n2(c.designPoint), n2(c.hd), n2(c.tDesign), n2(c.tTest), n2(c.tReq), n2(c.tMin),
@@ -843,16 +829,7 @@ function roofTab(d) {
     ])}
     <p class="muted small">Fixed-roof plates: 5 mm nominal plus the corrosion allowance (§5.10.2.2). A 4.8 mm plate may be used only with purchaser approval (§5.3.5). Self-supporting cone and dome roofs follow §5.10.5 and §5.10.6. Floating-roof deck plates: 4.8 mm nominal minimum (App. C.3.3.2), with any deck corrosion allowance by purchaser agreement (C.3.1.2).</p>
   `, roof.calc.roofPlate.clause)}
-  ${card('Plate thickness overrides', `
-    <div class="two">
-      ${editNum('Bottom plate <em>mm</em>', 'tBottom', 'tBottomManual', inp, bottom.tBottomAuto)}
-      ${editNum('Annular plate <em>mm</em>', 'tAnn', 'tAnnManual', inp, bottom.tAnnAuto, !bottom.annular)}
-    </div>
-    <div class="two">
-      ${editNum('Roof plate <em>mm</em>', 'tRoof', 'tRoofManual', inp, roof.tRoofAuto || roof.deckT, roof.type !== 'fixed')}
-    </div>
-    <p class="muted small">Manual values are used as entered from standard mill plate and are still checked against the minimum (bottom 6 mm + CA, fixed-roof plate 5 mm + CA, annular per Table 5.1a). Floating-roof deck plate is set by API 650 App. C and the vendor, so the roof override applies to fixed roofs only.</p>
-  `, 'still checked against minimums')}
+  <p class="muted small">Thickness overrides for the bottom, annular and roof plates are on the <button class="link" data-tab="overrides">Overrides</button> page.</p>
   ${d.roofSel ? card('Roof selection vs product', `
     <p><strong>${esc(d.roofSel.recommendedName)}</strong> &nbsp;${badge(d.roofSel.ok, 'Selected roof is suitable', 'Review selection')}</p>
     <p class="muted">${esc(d.roofSel.why)}</p>
@@ -904,6 +881,62 @@ function roofTab(d) {
     <div><h4 class="fig-title">Roof layout</h4>${DW.roofLayoutSVG(d)}</div>
     <div><h4 class="fig-title">Bottom & annular layout</h4>${DW.bottomLayoutSVG(d)}</div>
   </div>`;
+}
+
+/* ------------------------------------------------------------------ overrides */
+function overridesTab(d) {
+  const { inp, geo, shell, bottom, roof } = d;
+  return `
+  ${viewHead('Overrides', 'Manual geometry, shell course schedule and plate thickness overrides in one place')}
+  <div class="kpis">
+    ${kpi('Geometry', inp.overrideD > 0 || inp.overrideH > 0 ? `${n2(geo.D)} × ${n2(geo.H)} m` : 'automatic', inp.overrideD > 0 || inp.overrideH > 0 ? 'manual diameter / height' : 'best H/D for the volume')}
+    ${kpi('Course schedule', geo.courseOverride ? `${geo.nCourses} courses` : 'automatic', geo.courseOverride ? 'manual widths and thicknesses' : `${inp.plateWidth} mm plate width`)}
+    ${kpi('Plate thickness', inp.tBottomManual || inp.tAnnManual || inp.tRoofManual ? 'manual' : 'automatic', `bottom ${bottom.tBottom} mm · annular ${bottom.annular ? `${bottom.tAnn} mm` : '—'} · roof ${roof.deckT} mm`)}
+  </div>
+  ${card('Geometry overrides', `
+    <div class="two">
+      <label class="field"><span>Diameter <em>m</em></span><input type="number" data-field="overrideD" value="${inp.overrideD || ''}" step="0.01" min="0"></label>
+      <label class="field"><span>Height <em>m</em></span><input type="number" data-field="overrideH" value="${inp.overrideH || ''}" step="0.01" min="0"></label>
+    </div>
+    <div class="two">
+      <label class="field"><span>Liquid level <em>m</em></span><input type="number" data-field="overrideLevel" value="${inp.overrideLevel || ''}" step="0.01" min="0"></label>
+    </div>
+    <p class="muted small">Leave a field at 0 for automatic. A diameter or height override fixes that dimension; the other follows the volume.</p>
+    <button class="link" data-action="clear-overrides">Reset diameter / height / level overrides</button>
+  `, 'diameter, height and liquid level')}
+  ${card('Manual course schedule', `
+    <label class="field check"><input type="checkbox" data-check="courseOverride" ${inp.courseOverride ? 'checked' : ''}> Override the number of courses, each course width and each course thickness</label>
+    <div class="two">
+      <label class="field"><span>Number of courses</span><input type="number" data-course-count="1" min="1" max="40" step="1" value="${geo.nCourses}" ${inp.courseOverride ? '' : 'disabled'}></label>
+      <label class="field"><span>Shell height (sum of widths)</span><input type="text" value="${n2(geo.H)} m" disabled></label>
+    </div>
+    <div class="tbl-wrap"><table class="course-edit"><thead><tr><th>Course</th><th>Width (mm)</th><th>Thickness (mm)</th><th>Required (mm)</th><th>Status</th></tr></thead><tbody>
+      ${shell.courses.map((c, i) => {
+        const thk = Number(inp.courseThk && inp.courseThk[i]) > 0 ? Number(inp.courseThk[i]) : c.t;
+        return `<tr>
+        <td>C${c.no}</td>
+        <td><input type="number" data-course-width="${i}" value="${Math.round(c.height * 1000)}" min="300" max="4000" step="50" ${inp.courseOverride ? '' : 'disabled'}></td>
+        <td><input type="number" data-course-thk="${i}" value="${Number(thk).toFixed(2)}" min="0" max="80" step="0.01" ${inp.courseOverride ? '' : 'disabled'}></td>
+        <td>${n2(c.tReq)}<br><span class="muted small">Table 5.6a min + CA ${n2(c.tMin)}</span></td>
+        <td>${c.manual ? badge(c.manualOK, 'manual OK', 'below required') : '<span class="muted">auto</span>'}</td>
+      </tr>`;
+      }).join('')}
+    </tbody></table></div>
+    <p class="muted small">Type any plate thickness in mm to two decimal places. Widths set the shell height (currently ${n2(geo.H)} m); the volume check flags any shortfall against the required ${n0(inp.volume)} m³. Each thickness is still checked against the one-foot method and the Table 5.6a minimum.</p>
+    ${inp.courseOverride ? '<button class="link" data-action="reset-courses">Clear the manual schedule</button>' : ''}
+  `, inp.courseOverride ? `${geo.nCourses} courses, manual` : 'automatic from volume and plate width')}
+  ${card('Plate thickness overrides', `
+    <div class="two">
+      ${editNum('Bottom plate <em>mm</em>', 'tBottom', 'tBottomManual', inp, bottom.tBottomAuto)}
+      ${editNum('Annular plate <em>mm</em>', 'tAnn', 'tAnnManual', inp, bottom.tAnnAuto, !bottom.annular)}
+    </div>
+    <div class="two">
+      ${editNum('Roof plate <em>mm</em>', 'tRoof', 'tRoofManual', inp, roof.tRoofAuto || roof.deckT)}
+    </div>
+    <p class="muted small">Type any plate thickness in mm to two decimal places. Manual values are used as entered and are still checked against the minimum (bottom 6 mm + CA, annular per Table 5.1a, fixed-roof plate 5 mm + CA, floating-roof deck 4.8 mm nominal). For a double-deck floating roof the value applies to both decks.</p>
+    <button class="link" data-action="clear-thickness-overrides">Clear all plate thickness overrides</button>
+  `, 'still checked against minimums')}
+  `;
 }
 
 /* ------------------------------------------------------------------ layouts */
@@ -1939,6 +1972,7 @@ export function renderView(tab, d, opt) {
     case 'automation': return automationTab(d);
     case 'shell': return shellTab(d);
     case 'roof': return roofTab(d);
+    case 'overrides': return overridesTab(d);
     case 'attachments': return attachmentsTab(d);
     case 'nozzles': return nozzleScheduleTab(d);
     case 'boi': return boiTab(d);

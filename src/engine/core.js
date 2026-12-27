@@ -798,22 +798,29 @@ export function buildRoof(tt, geo, inp, mat, shell) {
     const deckArea = (Math.PI * deckDia * deckDia) / 4;
     // Double deck: two full decks on a deep rim with sealed compartments (API 650 App. C).
     const kgPerM2 = doubleDeck ? 112 : 64;
-    const deckT = 5;
-    const lowerDeckT = doubleDeck ? 5 : 0;
+    const deckTAuto = 5;
+    const roofManual = !!(inp.tRoofManual && Number(inp.tRoof) > 0);
+    const deckT = roofManual ? Number(inp.tRoof) : deckTAuto;
+    const lowerDeckT = doubleDeck ? deckT : 0;
     const pontoonT = 6;
     const rimDepth = doubleDeck ? 1.2 : 0.6;
     const bulkheads = doubleDeck ? Math.max(16, Math.ceil((Math.PI * deckDia) / 3.6)) : 0;
     const compartments = bulkheads;   // one sealed bay between each pair of bulkheads
-    const weight = deckArea * kgPerM2;
+    // Keep the structure weight of the base roof model, so a deck thickness
+    // override moves only the deck plate weight.
+    const basePlateWeight = deckArea * (deckTAuto + (doubleDeck ? deckTAuto : 0) + (doubleDeck ? 0.6 : 1.0)) * STEEL_DENSITY;
+    const structureWeight = deckArea * kgPerM2 - basePlateWeight;
     const plateWeight = deckArea * (deckT + lowerDeckT + (doubleDeck ? 0.6 : 1.0)) * STEEL_DENSITY;
+    const weight = plateWeight + structureWeight;
     roof = {
       type: 'external-floating',
       shape: doubleDeck ? 'Floating roof (double deck + pontoon)' : 'Floating roof (single deck + pontoon)',
       doubleDeck, decks: doubleDeck ? 2 : 1,
       deckDia, deckArea: r2(deckArea, 1), deckT, lowerDeckT, pontoonT, rimGap, rimSpace: 0.2,
+      tRoofAuto: deckTAuto, roofManual, tRoofMinOK: deckT >= 4.8 - 1e-9,
       rimDepth: r2(rimDepth, 2), bulkheads, compartments,
       plateArea: r2(deckArea * (doubleDeck ? 1.24 : 1.12), 1), plateWeight: r2(plateWeight, 0),
-      structureWeight: r2(weight - plateWeight, 0), weight: r2(weight, 0),
+      structureWeight: r2(structureWeight, 0), weight: r2(weight, 0),
       rise: 0, slope: doubleDeck ? 0.9 : 0, slopeRatio: doubleDeck ? 64 : 0,
       drains: doubleDeck ? 4 : 2, drainSize: '4" (100 NB)', vents: 2, legs: 0,
       columns: 0, rafters: 0, supported: false, kgPerM2,
@@ -826,15 +833,21 @@ export function buildRoof(tt, geo, inp, mat, shell) {
     const deckDia = r2(D - 2 * 0.25, 2);
     const deckArea = (Math.PI * deckDia * deckDia) / 4;
     const kgPerM2 = alu ? 18 : 42;
-    const deckT = alu ? 1.2 : 5;
+    const deckTAuto = alu ? 1.2 : 5;
+    const roofManual = !!(inp.tRoofManual && Number(inp.tRoof) > 0);
+    const deckT = roofManual ? Number(inp.tRoof) : deckTAuto;
     const weight = deckArea * kgPerM2;
+    const basePlateWeight = alu ? 0 : deckArea * deckTAuto * STEEL_DENSITY;
+    const plateWeight = alu ? 0 : deckArea * deckT * STEEL_DENSITY;
+    const structureWeight = weight - basePlateWeight;
     roof = {
       type: alu ? 'internal-floating-alu' : 'internal-floating-steel',
       shape: alu ? 'Aluminium internal floating roof' : 'Steel internal floating roof',
       deckDia, deckArea: r2(deckArea, 1), deckT, rimGap: 0.25, rimSpace: 0.25,
-      plateArea: r2(deckArea * 1.1, 1), plateWeight: alu ? 0 : r2(deckArea * deckT * STEEL_DENSITY, 0),
-      structureWeight: r2(weight - (alu ? 0 : deckArea * deckT * STEEL_DENSITY), 0),
-      weight: r2(weight, 0), rise: 0, slope: 0, drains: 2, drainSize: '3" (80 NB)',
+      tRoofAuto: deckTAuto, roofManual, tRoofMinOK: deckT >= 4.8 - 1e-9,
+      plateArea: r2(deckArea * 1.1, 1), plateWeight: alu ? 0 : r2(plateWeight, 0),
+      structureWeight: r2(structureWeight, 0),
+      weight: r2(alu ? weight : plateWeight + structureWeight, 0), rise: 0, slope: 0, drains: 2, drainSize: '3" (80 NB)',
       vents: 2, legs: Math.max(6, Math.ceil(deckArea / 12)), columns: 0, rafters: 0,
       supported: false, kgPerM2,
       description: alu
