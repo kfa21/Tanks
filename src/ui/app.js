@@ -592,7 +592,51 @@ function renderMain() {
   document.querySelector('.content').scrollTop = 0;
 }
 
+// An edit rebuilds the sidebar, the view and the tab bar, so the browser loses
+// the focused field and the scroll position. These helpers find the same field
+// again after the rebuild. A Tab key press also records where focus should go
+// next (a field in the rebuilt parts, or a header/footer control if the last
+// field was left), so the page does not jump back to the top.
+const KEY_ATTRS = new Set([
+  'data-field', 'data-check', 'data-scope', 'data-tf', 'data-tfc', 'data-tfs', 'data-auto',
+  'data-res', 'data-rate', 'data-course-count', 'data-course-width', 'data-course-thk', 'data-filter-city',
+  'data-tab', 'data-group',
+]);
+const KEY_ROOTS = ['#sidebarBody', '#view', '#tabs'];
+let tabTarget = null;
+let tabTargetTimer = 0;
+
+// A field in a part that recompute rebuilds is found again by its key.
+function editKey(el) {
+  if (!el || !el.closest) return null;
+  const root = KEY_ROOTS.find((r) => el.closest(r));
+  if (!root) return null;
+  for (const name of el.getAttributeNames()) {
+    if (KEY_ATTRS.has(name)) return { root, attr: name, value: el.getAttribute(name) };
+  }
+  return null;
+}
+
+// A target is a key for a rebuilt field, or a plain element (header, footer)
+// that the rebuild does not replace.
+function focusTarget(t) {
+  if (!t) return;
+  let el = t.el;
+  if (!el) {
+    const root = document.querySelector(t.root);
+    const esc = window.CSS && CSS.escape ? CSS.escape : (s) => String(s).replace(/"/g, '\\"');
+    el = root && root.querySelector(`[${t.attr}="${esc(t.value)}"]`);
+  }
+  if (el && el.isConnected && !el.disabled) el.focus({ preventScroll: true });
+}
+
 function recompute() {
+  const side = document.querySelector('.sidebar');
+  const content = document.querySelector('.content');
+  const sideScroll = side ? side.scrollTop : 0;
+  const contentScroll = content ? content.scrollTop : 0;
+  const target = tabTarget || editKey(document.activeElement);
+  tabTarget = null;
   state.input = activeTank().input;
   state.designs = new Map();
   for (const t of state.tanks) {
@@ -610,6 +654,9 @@ function recompute() {
   renderProjectSelect();
   renderTankSelect();
   renderBasis(state.design);
+  if (side) side.scrollTop = sideScroll;
+  if (content) content.scrollTop = contentScroll;
+  focusTarget(target);
 }
 
 /* ------------------------------------------------------------------ events */
@@ -637,8 +684,6 @@ function seedOverrides(name) {
 }
 
 function setField(name, el) {
-  const contentEl = document.querySelector('.content');
-  const scrollTop = contentEl ? contentEl.scrollTop : 0;
   const isCheck = el.type === 'checkbox';
   let v = isCheck ? el.checked : el.value;
   if (!isCheck && el.type !== 'text' && el.type !== 'date' && el.tagName !== 'SELECT') {
@@ -650,19 +695,15 @@ function setField(name, el) {
   if (!editTank(state.tanks, state.activeId, name, v)) return;
   if (name === 'ratio') state.input.ratioManual = Number(v) > 0;
   recompute();
-  if (contentEl) contentEl.scrollTop = scrollTop;
 }
 
 // A change in a farm card edits that tank, not the active one.
 function applyTankField(attr, el) {
   const [id, name] = String(attr).split('::');
-  const contentEl = document.querySelector('.content');
-  const scrollTop = contentEl ? contentEl.scrollTop : 0;
   let v = el.type === 'checkbox' ? el.checked : el.value;
   if (el.type !== 'text' && el.type !== 'date' && el.tagName !== 'SELECT') v = v === '' ? 0 : Number(v);
   if (!editTank(state.tanks, id, name, v)) return;
   recompute();
-  if (contentEl) contentEl.scrollTop = scrollTop;
 }
 
 function addTank() {
@@ -1161,6 +1202,22 @@ function init() {
     renderMain();
   });
 
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target;
+    if (!t || !t.closest || !(t.closest('#sidebarBody') || t.closest('#view'))) return;
+    // The whole page, so Tab off the last field moves on to the footer or the
+    // tab bar, not back into the panel.
+    const items = [...document.querySelectorAll('input, select, textarea, button, a[href]')]
+      .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length > 0);
+    const i = items.indexOf(t);
+    if (i < 0) return;
+    const next = items[i + (e.shiftKey ? -1 : 1)];
+    tabTarget = next ? (editKey(next) || { el: next }) : null;
+    clearTimeout(tabTargetTimer);
+    if (tabTarget) tabTargetTimer = setTimeout(() => { tabTarget = null; }, 500);
+  });
+
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.dataset && t.dataset.tf) { applyTankField(t.dataset.tf, t); return; }
@@ -1232,10 +1289,7 @@ function init() {
       const ovr = { ...(state.input.resOvr || {}) };
       ovr[id] = { ...(ovr[id] || {}), [key]: v };
       state.input.resOvr = ovr;
-      const box = document.querySelector('.content');
-      const keep = box ? box.scrollTop : 0;
       recompute();
-      if (box) box.scrollTop = keep;
       return;
     }
     if (t.dataset && t.dataset.field) {
@@ -1265,26 +1319,42 @@ function init() {
     }
   });
 
-  // Searchable city lists in the Transport plan: hide options that do not match
-  // the typed text, and hide a region group when all of its cities are hidden.
-  // The selected city stays visible, so the list always shows the city that
-  // the route and cost above it are built from.
-  function filterCities(select, query) {
-    if (!select) return;
-    const needle = String(query || '').trim().toLowerCase();
-    [...select.options].forEach((o) => {
-      const match = !needle || o.text.toLowerCase().includes(needle);
-      o.hidden = !match && o.value !== select.value;
-    });
-    [...select.querySelectorAll('optgroup')].forEach((g) => {
-      g.hidden = [...g.children].every((o) => o.hidden);
-    });
+  // Searchable city lists in the Transport plan: show a list of matching
+  // cities under the search box, so typing gives a visible result. Pick a
+  // match to set the city; the select below stays for browsing by region.
+  function filterCities(input) {
+    const name = input.dataset.filterCity;
+    const select = document.querySelector(`select[data-field="${name}"]`);
+    const list = document.querySelector(`[data-city-matches="${name}"]`);
+    if (!select || !list) return;
+    const query = input.value.trim();
+    const needle = query.toLowerCase();
+    if (!needle) { list.hidden = true; list.innerHTML = ''; return; }
+    const matches = [...select.options].filter((o) => o.text.toLowerCase().includes(needle));
+    const shown = matches.slice(0, 12);
+    list.innerHTML = shown.length
+      ? shown.map((o) => `<button type="button" class="city-match" data-city-pick="${esc(o.value)}" data-city-for="${esc(name)}">${esc(o.text)}</button>`).join('')
+        + (matches.length > shown.length ? `<div class="city-more">${matches.length - shown.length} more matches — keep typing</div>` : '')
+      : `<div class="city-more">No city or country matches “${esc(query)}”</div>`;
+    list.hidden = false;
   }
+
+  // Enter picks the first match; ArrowDown moves into the list.
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (!t.dataset || !t.dataset.filterCity) return;
+    const list = document.querySelector(`[data-city-matches="${t.dataset.filterCity}"]`);
+    const first = list && !list.hidden ? list.querySelector('[data-city-pick]') : null;
+    if (e.key === 'Escape' && list) { list.hidden = true; return; }
+    if (!first) return;
+    if (e.key === 'Enter') { e.preventDefault(); first.click(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); first.focus(); }
+  });
 
   document.addEventListener('input', (e) => {
     const t = e.target;
     if (t.dataset && t.dataset.filterCity) {
-      filterCities(document.querySelector(`select[data-field="${t.dataset.filterCity}"]`), t.value);
+      filterCities(t);
     }
     if (t.dataset && t.dataset.range === 'ratio') {
       const el = document.getElementById('ratioVal');
@@ -1302,6 +1372,15 @@ function init() {
   });
 
   document.addEventListener('click', (e) => {
+    const pick = e.target && e.target.closest && e.target.closest('[data-city-pick]');
+    if (pick) {
+      const select = document.querySelector(`select[data-field="${pick.dataset.cityFor}"]`);
+      if (select) {
+        select.value = pick.dataset.cityPick;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return;
+    }
     const t = (e.target && e.target.closest && e.target.closest('[data-action]')) || e.target;
     if (t.dataset && t.dataset.action) {
       const a = t.dataset.action;
@@ -1372,12 +1451,9 @@ function init() {
       } else if (a === 'select-tank') {
         const tank = state.tanks.find((x) => x.id === t.dataset.tank);
         if (tank) {
-          const contentEl = document.querySelector('.content');
-          const scrollTop = contentEl ? contentEl.scrollTop : 0;
           state.activeId = tank.id;
           state.input = tank.input;
           recompute();
-          if (contentEl) contentEl.scrollTop = scrollTop;
           toast(`Selected ${tank.input.tankTag}`);
         }
       } else if (a === 'print-tank') {

@@ -511,13 +511,14 @@ const CITY_GROUPS = [...new Set(CITIES.map((c) => c.region))]
   .map((region) => ({ region, cities: CITIES.filter((c) => c.region === region) }));
 
 function citySelect(label, name, value) {
-  return `<label class="field"><span>${label}</span>
+  return `<div class="field"><span>${label}</span>
     <input type="search" class="city-filter" data-filter-city="${name}" placeholder="Search city or country" autocomplete="off" aria-label="Search ${esc(label)}">
-    <select data-field="${name}">
+    <div class="city-matches" data-city-matches="${name}" hidden></div>
+    <select data-field="${name}" aria-label="${esc(label)}">
     ${CITY_GROUPS.map((g) => `<optgroup label="${esc(g.region)}">${g.cities
       .map((c) => `<option value="${c.id}" ${String(value) === c.id ? 'selected' : ''}>${esc(cityLabel(c))}</option>`)
       .join('')}</optgroup>`).join('')}
-  </select></label>`;
+  </select></div>`;
 }
 
 function logisticsTab(d) {
