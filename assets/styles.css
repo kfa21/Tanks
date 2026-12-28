@@ -967,7 +967,10 @@ table.num td .inp.res { margin-left: auto; }
 .farm-grid .field.check { color: #334155; font-size: 12px; }
 .farm-checks { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
 .farm-table { max-height: none; margin-bottom: 14px; }
+.farm-table tbody tr[data-action] { cursor: pointer; }
+.farm-table tbody tr[data-action]:hover td { background: #f4f7fb; }
 .farm-table tbody tr.active td { background: #fff7e7; }
+.farm-table tbody tr.active:hover td { background: #fff2d8; }
 .farm-table tr.tot td { background: #eef2f7; border-top: 2px solid var(--line-2); }
 @media (max-width: 720px) {
   .farm-grid { grid-template-columns: 1fr 1fr; }

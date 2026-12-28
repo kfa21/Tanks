@@ -133,6 +133,22 @@ export function buildRoofSelection(tt, fluid, roof, geo) {
   };
 }
 
+// Indicative unit weights (kg per unit) for the attachment register. They feed
+// the weight column in the BOQ and the shop-fabricated list; they are planning
+// estimates, not checked design values.
+const APP_UNIT_KG = {
+  'APP-01': 260, 'APP-02': 190, 'APP-03': 175, 'APP-04': 150, 'APP-05': 60, 'APP-06': 40,
+  'APP-07': (D) => (D >= 20 ? 115 : D <= 8 ? 45 : 70), 'APP-08': (D) => (D >= 20 ? 115 : D <= 8 ? 45 : 70),
+  'APP-09': 60, 'APP-10': 70, 'APP-11': 45, 'APP-12': 35, 'APP-13': 50, 'APP-14': 15,
+  'APP-15': 40, 'APP-16': 55, 'APP-17': 40, 'APP-18': 20, 'APP-19': 12, 'APP-20': 15, 'APP-21': 120,
+  'APP-22': 80, 'APP-23': 140, 'APP-24': 25, 'APP-25': 18, 'APP-26': 10, 'APP-27': 5, 'APP-28': 8, 'APP-29': 6,
+  'APP-30': 45, 'APP-31': 12, 'APP-32': 55, 'APP-33': 55, 'APP-34': 8, 'APP-35': 8, 'APP-36': 4,
+  'APP-37': 320, 'APP-38': 55, 'APP-39': 350, 'APP-40': (D, H) => 220 + 8 * H, 'APP-41': (D, H) => 200 + 110 * H,
+  'APP-42': (D, H) => 70 + 28 * H, 'APP-43': 250, 'APP-44': 60, 'APP-45': 45, 'APP-46': 24, 'APP-47': 24, 'APP-48': 58,
+  'APP-49': 1200, 'APP-50': 40, 'APP-51': 45, 'APP-52': 120, 'APP-53': 180, 'APP-54': 55, 'APP-55': 35,
+  'APP-56': 180, 'APP-57': 110, 'APP-58': 45, 'APP-59': 3, 'APP-60': 2, 'APP-61': 2, 'APP-62': 1.2,
+};
+
 // ------------------------------------------------------------- appurtenances
 export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   const D = geo.D;
@@ -253,6 +269,10 @@ export function buildAppurtenances(geo, tt, inp, fluid, vent) {
   add('Earthing & miscellaneous', 'APP-60', 'Tank nameplate', 'SS nameplate with design data, capacity table and calibration reference', 1, 'each', 9500);
   if (isFloating) add('Earthing & miscellaneous', 'APP-61', 'Earthing shunts', 'SS braid between roof and shell, with clamps', 8, 'each', 4500);
   if (insulated) add('Earthing & miscellaneous', 'APP-62', 'Insulation support clips & bands', 'Galvanised clips, bands and spacers for shell and roof insulation', Math.PI * D * H + geo.area, 'm2', 320);
+  for (const a of items) {
+    const k = APP_UNIT_KG[a.code];
+    a.kg = typeof k === 'function' ? r2(k(D, H), 1) : (k === undefined ? null : k);
+  }
   return items;
 }
 
@@ -313,6 +333,18 @@ const SHOP_SHARE = {
 };
 const shopShareOf = (group) => (SHOP_SHARE[group] !== undefined ? SHOP_SHARE[group] : 0);
 
+// Indicative unit weights (kg per unit) for BOQ lines that are not in kg.
+// A missing code gives no weight and the BOQ shows "—" for that service line.
+const BOQ_UNIT_KG = {
+  'H-01': 4, 'H-02': 4,
+  'C-02': 2300, 'C-03': 2400, 'C-06': 1700, 'C-07': 1900,
+  'D-01': 2400, 'D-02': 2.5,
+  'E-01': 1.05, 'E-02': 25, 'E-03': 65, 'E-04': 35, 'E-05': 85, 'E-06': 2,
+  'F-01': 25, 'F-02': 65, 'F-03': 3,
+  'G-01': 3, 'G-03': 15, 'G-04': 2,
+  'I-03': 4.5,
+};
+
 export function buildBoq(ctx) {
   const { geo, inp, tt, fluid, mat, shell, bottom, roof, civil, bund, fire, cp, leak, seals, inspection, appurts, quantities, weld, rates } = ctx;
   const items = [];
@@ -346,9 +378,11 @@ export function buildBoq(ctx) {
     if (scope.instrumentation && d === 'instrument') return 'instrumentation';
     return null;
   };
-  const add = (code, group, desc, unit, qty, rate) => {
+  const add = (code, group, desc, unit, qty, rate, kgEach) => {
     const q = r2(qty, 2);
     if (!(q > 0)) return;
+    const kg = kgEach !== undefined ? kgEach : unit === 'kg' ? 1 : (BOQ_UNIT_KG[code] === undefined ? null : BOQ_UNIT_KG[code]);
+    const weight = kg == null ? null : r2(q * kg, 0);
     // per-line rate override captured from the BOQ table (stored in base currency)
     const override = rates && Object.prototype.hasOwnProperty.call(rates, code) ? Number(rates[code]) : NaN;
     const r = Number.isFinite(override) && override > 0 ? override : rate;
@@ -365,6 +399,7 @@ export function buildBoq(ctx) {
     const shopAmount = r2(worksAmount * shopShare, 0);
     items.push({
       code, group, desc, unit, qty: q, rate: r2(r, 0), amount, discipline: discOf(code, group),
+      weight, kg: kg == null ? null : r2(kg, 2),
       worksShare: share, worksAmount, shopShare, shopAmount, siteWorksAmount: r2(worksAmount - shopAmount, 0),
       supplyAmount: r2(amount - worksAmount, 0), supplyRate: r2(r * (1 - share), 0),
     });
@@ -383,7 +418,7 @@ export function buildBoq(ctx) {
   add('A-05', 'Tank steelwork', 'Roof structure (rafters, columns, ring beams, wind girder)', 'kg', roof.structureWeight, rates.steelStruct);
   add('A-06', 'Tank steelwork', 'Roof perimeter handrail, toe plate & platform (stairway priced under APP-41)', 'kg', quantities.handrailKg, rates.steelStruct);
   add('A-07', 'Tank steelwork', 'Anchor bolts, chairs & templates', 'kg', ctx.anchor.weight, rates.anchorBolt);
-  if (aluRoof) add('A-08', 'Tank steelwork', 'Aluminium internal floating roof (complete with pontoons, legs, fittings)', 'm2', roof.deckArea, rates.aluIfr);
+  if (aluRoof) add('A-08', 'Tank steelwork', 'Aluminium internal floating roof (complete with pontoons, legs, fittings)', 'm2', roof.deckArea, rates.aluIfr, roof.weight / Math.max(roof.deckArea, 1));
   // Wind girders are sized by the code method, so their weight is priced on its
   // own lines and counted in the steel tonnage.
   if (ctx.girder && ctx.girder.top) {
@@ -398,7 +433,7 @@ export function buildBoq(ctx) {
   }
 
   // B - appurtenances
-  for (const a of appurts) add(a.code, 'Appurtenances', `${a.desc} - ${a.spec}`, a.unit, a.qty, a.rate * (rates.steelPlate / 118 || 1));
+  for (const a of appurts) add(a.code, 'Appurtenances', `${a.desc} - ${a.spec}`, a.unit, a.qty, a.rate * (rates.steelPlate / 118 || 1), a.kg);
   if (seals.required) {
     add('H-01', 'Seals', `Primary rim seal — ${seals.primaryName}`, 'm', seals.primary, rates[seals.primaryRateKey] || seals.primaryRate);
     add('H-02', 'Seals', `Secondary rim seal — ${seals.secondaryName}`, 'm', seals.secondary, seals.secondaryRateKey ? rates[seals.secondaryRateKey] || seals.secondaryRate : 0);
@@ -529,8 +564,17 @@ export function buildBoq(ctx) {
   }));
   const excludedTotal = r2(clientScope.reduce((a, s) => a + s.amount, 0), 0);
 
+  // Shop-fabricated BOQ lines that are not brought out: tank steelwork (except
+  // the vendor aluminium roof) and the shop-fabricated attachments. The BOQ tab
+  // shows them as their own section with their weight.
+  const fabricated = items.filter((i) => (i.group === 'Tank steelwork' && i.code !== 'A-08')
+    || (i.group === 'Appurtenances' && SHOP_FABRICATED.has(i.code)));
+  const fabricatedWeight = r2(fabricated.reduce((a, i) => a + (i.weight || 0), 0), 0);
+  const weightTotal = r2(items.reduce((a, i) => a + (i.weight || 0), 0), 0);
+
   return {
     items, groups, subtotal, supplySubtotal, worksSubtotal, engineering, mobilisation, contingency, tax,
+    fabricated, fabricatedWeight, weightTotal,
     taxPct: taxRate, total, coating, clientScope, excludedTotal,
     costPerM3: r2(total / Math.max(geo.working, 1), 0),
     currency: rates.currency, fx: rates.fx,

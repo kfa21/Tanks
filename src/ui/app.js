@@ -389,7 +389,7 @@ function farmHTML() {
   const M = (v) => fmtMoney(v, boq);
   const table = `<div class="tbl-wrap farm-table"><table>
     <thead><tr><th>Tank</th><th>Product</th><th>Configuration</th><th>D × H m</th><th>Gross m³</th><th>Working m³</th><th>Steel t</th><th>Package</th><th>Cost / m³</th><th>Share</th></tr></thead>
-    <tbody>${rows.map(({ t, d }) => `<tr class="${t.id === state.activeId ? 'active' : ''}">
+    <tbody>${rows.map(({ t, d }) => `<tr class="${t.id === state.activeId ? 'active' : ''}" data-action="select-tank" data-tank="${t.id}" title="Click to select this tank">
       <td><b>${esc(d.inp.tankTag)}</b></td>
       <td>${esc(d.fluid.name)}</td>
       <td>${esc(d.tt.short)}</td>
@@ -1302,7 +1302,7 @@ function init() {
   });
 
   document.addEventListener('click', (e) => {
-    const t = e.target;
+    const t = (e.target && e.target.closest && e.target.closest('[data-action]')) || e.target;
     if (t.dataset && t.dataset.action) {
       const a = t.dataset.action;
       if (a === 'clear-overrides') {
@@ -1368,6 +1368,17 @@ function init() {
           state.tab = 'design';
           recompute();
           toast(`Editing ${tank.input.tankTag}`);
+        }
+      } else if (a === 'select-tank') {
+        const tank = state.tanks.find((x) => x.id === t.dataset.tank);
+        if (tank) {
+          const contentEl = document.querySelector('.content');
+          const scrollTop = contentEl ? contentEl.scrollTop : 0;
+          state.activeId = tank.id;
+          state.input = tank.input;
+          recompute();
+          if (contentEl) contentEl.scrollTop = scrollTop;
+          toast(`Selected ${tank.input.tankTag}`);
         }
       } else if (a === 'print-tank') {
         const d = state.designs.get(t.dataset.tank);

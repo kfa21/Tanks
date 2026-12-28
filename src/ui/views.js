@@ -1370,22 +1370,31 @@ function scheduleTab(d) {
 /* ---------------------------------------------------------------------- boq */
 function boqTab(d) {
   const { boq } = d;
+  const wTxt = (w) => (w == null ? '<span class="muted">—</span>' : n0(w));
   const rows = [];
   let lastGroup = '';
   for (const i of boq.items) {
     if (i.group !== lastGroup) {
-      rows.push([`<td colspan="6" class="grp">${esc(i.group)}</td>`]);
+      rows.push([`<td colspan="8" class="grp">${esc(i.group)}</td>`]);
       lastGroup = i.group;
     }
     rows.push([
-      esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty),
+      esc(i.code), esc(i.desc), esc(i.unit), n2(i.qty), wTxt(i.weight),
       `<input class="inp rate" data-rate="${esc(i.code)}" value="${boq.fx < 0.2 ? Math.round(i.rate * boq.fx * 1000) / 1000 : Math.round(i.rate * boq.fx)}" inputmode="decimal" step="any">`,
       fmtMoney(i.amount, boq),
       fmtMoney(i.supplyAmount ?? i.amount, boq),
     ]);
   }
-  rows.push(['<td colspan="5" class="grp">Materials &amp; vendor supply carried into the price</td><td class="grp">—</td>', `<td class="grp">${fmtMoney(boq.supplySubtotal, boq)}</td>`]);
-  const body = `<div class="tbl-wrap"><table class="boq"><thead><tr><th>Code</th><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Amount</th><th>Supply</th></tr></thead><tbody>${rows.map((r) => (r.length === 1 ? `<tr>${r[0]}</tr>` : `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`)).join('')}</tbody></table></div>`;
+  rows.push(['<td colspan="6" class="grp">Materials &amp; vendor supply carried into the price</td><td class="grp">—</td>', `<td class="grp">${fmtMoney(boq.supplySubtotal, boq)}</td>`]);
+  const body = `<div class="tbl-wrap"><table class="boq"><thead><tr><th>Code</th><th>Description</th><th>Unit</th><th>Qty</th><th>Weight (kg)</th><th>Rate</th><th>Amount</th><th>Supply</th></tr></thead><tbody>${rows.map((r) => (r.length === 1 ? `<tr>${r[0]}</tr>` : `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`)).join('')}</tbody></table></div>
+  <p class="muted small">Weight is an estimate in kg: line quantity × unit weight, for planning only. “—” marks a service line that has no weight.</p>`;
+  const fab = boq.fabricated || [];
+  const fabW = fab.reduce((a, i) => a + (i.weight || 0), 0);
+  const fabAmt = fab.reduce((a, i) => a + i.amount, 0);
+  const fabRows = fab.map((i) => [esc(i.code), esc(i.desc), `${n2(i.qty)} ${esc(i.unit)}`, wTxt(i.weight), fmtMoney(i.amount, boq)]);
+  fabRows.push(['<b>Total</b>', '', '', `<b>${n0(fabW)} kg</b>`, `<b>${fmtMoney(fabAmt, boq)}</b>`]);
+  const fabTable = `${tbl(['Code', 'Item', 'Qty', 'Weight (kg)', 'Amount'], fabRows, 'compact num')}
+    <p class="muted small">Shop-fabricated BOQ lines only: tank steelwork (except the vendor aluminium roof) and the attachments marked shop fabricated. Vendor-supplied and proprietary items are on the Brought-out items tab.</p>`;
 
   return `
   ${viewHead('Bill of Quantities', `Parametric estimate · ${boq.items.length} line items · rates editable`,
@@ -1406,6 +1415,7 @@ function boqTab(d) {
     <p class="muted small">${fmtMoney(boq.excludedTotal, boq)} of work is listed above and is not in the total. Untick a service in the sidebar to bring it back into the price. The proposal names the same services under exclusions.</p>`,
     'client supplies these services') : ''}
   ${card('BOQ line items', body, 'supply rate in the selected currency — edit and press Enter')}
+  ${card('Fabricated in our shop — not brought out', fabTable, `${fab.length} lines · ${n1(fabW / 1000)} t`)}
   ${card('Discipline split & rate per tonne', `
     <div class="grid2">
       ${tbl(['Discipline', 'Lines', 'Direct amount', 'Share'], boq.discipline.map((r) => [esc(r.label), r.lines, fmtMoney(r.amount, boq), pct(r.share)]), 'compact num')}
