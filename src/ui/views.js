@@ -57,8 +57,8 @@ const badge = (ok, label, failLabel) => {
   return `<span class="badge ${ok ? 'ok' : 'warn'}">${text}</span>`;
 };
 
-function tbl(head, rows, cls = '') {
-  return `<div class="tbl-wrap"><table class="${cls}"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+function tbl(head, rows, cls = '', wrapCls = '') {
+  return `<div class="tbl-wrap ${wrapCls}"><table class="${cls}"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
 const kpi = (label, value, note = '') => `<div class="kpi"><div class="kpi-label">${esc(label)}</div><div class="kpi-value">${value}</div>${note ? `<div class="kpi-note">${note}</div>` : ''}</div>`;
@@ -1393,7 +1393,7 @@ function boqTab(d) {
   const fabAmt = fab.reduce((a, i) => a + i.amount, 0);
   const fabRows = fab.map((i) => [esc(i.code), esc(i.desc), `${n2(i.qty)} ${esc(i.unit)}`, wTxt(i.weight), fmtMoney(i.amount, boq)]);
   fabRows.push(['<b>Total</b>', '', '', `<b>${n0(fabW)} kg</b>`, `<b>${fmtMoney(fabAmt, boq)}</b>`]);
-  const fabTable = `${tbl(['Code', 'Item', 'Qty', 'Weight (kg)', 'Amount'], fabRows, 'compact num')}
+  const fabTable = `${tbl(['Code', 'Item', 'Qty', 'Weight (kg)', 'Amount'], fabRows, 'compact num', 'full')}
     <p class="muted small">Shop-fabricated BOQ lines only: tank steelwork (except the vendor aluminium roof) and the attachments marked shop fabricated. Vendor-supplied and proprietary items are on the Brought-out items tab.</p>`;
 
   return `

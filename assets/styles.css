@@ -517,6 +517,7 @@ body.side-hidden .sidebar { display: none; }
 
 /* ------------------------------------------------------------------ tables */
 .tbl-wrap { overflow: auto; max-height: 66vh; border: 1px solid var(--line); border-radius: 8px; }
+.tbl-wrap.full { max-height: none; }
 table { width: 100%; border-collapse: collapse; font-size: 12.2px; background: #fff; }
 thead th {
   position: sticky; top: 0; z-index: 1;
